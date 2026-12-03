@@ -12,7 +12,7 @@ import { encodePdfNativeWire } from "@mrnote/core/web/lib/engine-host/pdf-native
 import { readablePdfEngineError } from "../pdf-native-remote";
 import { rethrow } from "./pdf-native-planners";
 
-type ExportMethod = "export.plan" | "export" | "export.redact";
+type ExportMethod = "export.plan" | "export" | "export.redact" | "export.stamp";
 
 /** Measurements written after the bake (and after any redacted-page swap). */
 export type FlattenExportMeasurementsInput = Server.FlattenExportMeasurements;

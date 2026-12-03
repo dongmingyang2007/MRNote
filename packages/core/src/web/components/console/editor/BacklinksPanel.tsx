@@ -88,6 +88,8 @@ interface BacklinksPanelProps {
   ) => Promise<{ items: BacklinkItem[] }>;
   onOpenSource: (sourcePageId: string) => void;
   onClose: () => void;
+   
+  notebookId?: string | null;
 }
 
 interface BacklinksState {
@@ -96,12 +98,7 @@ interface BacklinksState {
   error: string | null;
 }
 
-export default function BacklinksPanel({
-  pageId,
-  fetchBacklinks,
-  onOpenSource,
-  onClose,
-}: BacklinksPanelProps) {
+export default function BacklinksPanel({ pageId, fetchBacklinks, onOpenSource, onClose }: BacklinksPanelProps) {
   const t = useTranslations("console-notebooks");
   const [state, setState] = useState<BacklinksState>({
     pageId,
@@ -206,6 +203,7 @@ export default function BacklinksPanel({
             </button>
           ))
         )}
+        {null}
       </div>
     </OfficeTaskPane>
   );

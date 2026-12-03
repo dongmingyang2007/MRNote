@@ -4378,6 +4378,11 @@ export const OFFICE_ICON_GEOMETRY = Object.freeze({
     { element: "path", role: "ink-soft", d: "M8 7h8M8 11h8M8 15h5" },
     { element: "path", role: "accent", emphasis: true, d: "M5 6h14" },
   ],
+  "spreadsheet.view.database": [
+    { element: "rect", role: "paper", x: 3.5, y: 4, width: 17, height: 16, rx: 1.2 },
+    { element: "path", role: "ink-soft", d: "M3.5 8.6h17M9.2 4v4.6M14.8 4v4.6" },
+    { element: "path", role: "accent", d: "M6 11.2h5v6H6zM13 11.2h5v6h-5z" },
+  ],
   "view.reading": [
     {
       element: "path",
@@ -4842,6 +4847,83 @@ export const OFFICE_ICON_GEOMETRY = Object.freeze({
       d: "M18.6 2.5v3.3M17 4.1h3.3M20.1 7.1l1.5 1.5",
     },
     { element: "path", role: "warm", d: "M3.2 22h11.6" },
+  ],
+  
+  "canvas.select": [
+    { element: "path", role: "paper", d: "M6.5 3.5v15.2l4-3.7 2.7 5.9 2.7-1.2-2.7-5.8h5.3z" },
+  ],
+  "canvas.arrange": [
+    { element: "rect", role: "paper", x: 3.5, y: 4, width: 7.5, height: 6.5, rx: 1.4 },
+    { element: "rect", role: "paper", x: 13, y: 4, width: 7.5, height: 6.5, rx: 1.4 },
+    { element: "rect", role: "paper", x: 3.5, y: 13.5, width: 7.5, height: 6.5, rx: 1.4 },
+    { element: "rect", role: "accent-soft-fill", x: 13, y: 13.5, width: 7.5, height: 6.5, rx: 1.4 },
+    { element: "rect", role: "accent", emphasis: true, x: 13, y: 13.5, width: 7.5, height: 6.5, rx: 1.4 },
+    { element: "path", role: "ink-soft", d: "M3.8 6.6h6.9M13.3 6.6h6.9M3.8 16.1h6.9" },
+  ],
+  "canvas.lines": [
+    { element: "rect", role: "paper", x: 3, y: 3.5, width: 8, height: 7, rx: 1.4 },
+    { element: "rect", role: "paper", x: 13, y: 13.5, width: 8, height: 7, rx: 1.4 },
+    { element: "path", role: "accent", emphasis: true, d: "M11 7h2.6a3.4 3.4 0 0 1 3.4 3.4v3.1" },
+    { element: "circle", role: "accent", emphasis: true, cx: 17, cy: 13.5, r: 0.6 },
+    { element: "path", role: "ink-soft", d: "M5 6h4M15 16.5h4" },
+  ],
+  "canvas.board": [
+    { element: "path", role: "paper", d: "M3.5 4.5h11v7.2l-3.8 3.8H3.5z" },
+    { element: "path", role: "ink-soft", d: "M10.7 15.5v-3.8h3.8M6 8h6M6 10.8h4" },
+    { element: "circle", role: "accent-soft-fill", cx: 16.2, cy: 15.8, r: 4.6 },
+    { element: "circle", role: "accent", emphasis: true, cx: 16.2, cy: 15.8, r: 4.6 },
+  ],
+  "canvas.minimap": [
+    { element: "rect", role: "paper", x: 3, y: 4.5, width: 18, height: 15, rx: 2 },
+    { element: "path", role: "ink-soft", d: "M5.5 8h3.5M5.5 15.5h2.5M15.5 16.5h3" },
+    { element: "rect", role: "accent-soft-fill", x: 10, y: 8.5, width: 7.5, height: 6, rx: 1 },
+    { element: "rect", role: "accent", emphasis: true, x: 10, y: 8.5, width: 7.5, height: 6, rx: 1 },
+  ],
+  "canvas.closeAll": [
+    { element: "path", role: "ink-soft", d: "M7.5 6.5V5A1.5 1.5 0 0 1 9 3.5h10A1.5 1.5 0 0 1 20.5 5v8.5A1.5 1.5 0 0 1 19 15h-1.5" },
+    { element: "rect", role: "paper", x: 3.5, y: 7.5, width: 13.5, height: 13, rx: 1.5 },
+    { element: "path", role: "warm", emphasis: true, d: "M7.8 11.8l4.9 4.9M12.7 11.8l-4.9 4.9" },
+  ],
+  "canvas.layout.tabs": [
+    { element: "rect", role: "paper", x: 3.5, y: 7, width: 17, height: 13.5, rx: 1.5 },
+    { element: "rect", role: "accent-soft-fill", x: 3.5, y: 3.5, width: 7.5, height: 3.5, rx: 1 },
+    { element: "path", role: "accent", emphasis: true, d: "M4 7V4.5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1V7" },
+    { element: "path", role: "ink-soft", d: "M13 5.2h5.5M7 11h10M7 14h10M7 17h6" },
+  ],
+  "canvas.layout.canvas": [
+    { element: "rect", role: "paper", x: 2.8, y: 3.5, width: 7, height: 5.5, rx: 1.2 },
+    { element: "rect", role: "paper", x: 14.2, y: 8, width: 7, height: 5.5, rx: 1.2 },
+    { element: "rect", role: "paper", x: 6.5, y: 15, width: 7, height: 5.5, rx: 1.2 },
+    { element: "path", role: "accent", emphasis: true, d: "M9.8 6.2h2.2a2.2 2.2 0 0 1 2.2 2.2v.6M17.7 13.5v1.6a2 2 0 0 1-2 2h-2.2" },
+  ],
+  "canvas.shareWorkspace": [
+    { element: "circle", role: "paper", cx: 8.5, cy: 8, r: 3.2 },
+    { element: "path", role: "ink", d: "M2.8 19.5a5.7 5.7 0 0 1 11.4 0" },
+    { element: "circle", role: "ink-soft", cx: 14.6, cy: 7.6, r: 2.5 },
+    { element: "path", role: "ink-soft", d: "M15.6 13.2a4.6 4.6 0 0 1 2.6 1.4" },
+    { element: "path", role: "accent", emphasis: true, d: "M19 16v5M16.5 18.5h5" },
+  ],
+  "canvas.fit": [
+    { element: "path", role: "ink", d: "M3.5 8.5v-5h5M15.5 3.5h5v5M20.5 15.5v5h-5M8.5 20.5h-5v-5" },
+    { element: "rect", role: "accent-soft-fill", x: 7.5, y: 8, width: 9, height: 8, rx: 1.2 },
+    { element: "rect", role: "accent", emphasis: true, x: 7.5, y: 8, width: 9, height: 8, rx: 1.2 },
+  ],
+  "canvas.frame": [
+    { element: "path", role: "ink", d: "M3.5 9V6M3.5 18v-3M20.5 9V6M20.5 18v-3M6.5 20.5h3M14.5 20.5h3" },
+    { element: "rect", role: "paper", x: 3.5, y: 6, width: 17, height: 14.5, rx: 1.5 },
+    { element: "rect", role: "accent-soft-fill", x: 3.5, y: 2.8, width: 8, height: 3, rx: 1 },
+    { element: "path", role: "accent", emphasis: true, d: "M4.8 4.3h5.4" },
+  ],
+  "canvas.embed": [
+    { element: "rect", role: "paper", x: 3, y: 4, width: 18, height: 16, rx: 2 },
+    { element: "path", role: "ink-soft", d: "M3.5 8h17" },
+    { element: "rect", role: "accent-soft-fill", x: 6.5, y: 10.5, width: 11, height: 6.5, rx: 1 },
+    { element: "path", role: "accent", emphasis: true, d: "M9 13h6M9 15h4" },
+  ],
+  "canvas.connector": [
+    { element: "circle", role: "paper", cx: 5.5, cy: 18.5, r: 2.2 },
+    { element: "rect", role: "paper", x: 16, y: 3.5, width: 5, height: 5, rx: 1 },
+    { element: "path", role: "accent", emphasis: true, d: "M7.7 18.5H12a1.5 1.5 0 0 0 1.5-1.5V7.5A1.5 1.5 0 0 1 15 6h1" },
   ],
 } satisfies Record<OfficeSemanticIconId, OfficeIconGeometry>);
 

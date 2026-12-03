@@ -213,10 +213,18 @@ class ObjectLineCaretView {
     view.dom.addEventListener("blur", this.schedule);
     view.dom.addEventListener("compositionstart", this.onCompositionStart);
     view.dom.addEventListener("compositionend", this.onCompositionEnd);
-    doc.addEventListener("scroll", this.schedule, true);
-    doc.defaultView?.addEventListener("resize", this.schedule);
+    doc.addEventListener("scroll", this.onViewport, true);
+    doc.defaultView?.addEventListener("resize", this.onViewport);
     this.schedule();
   }
+
+  // A scroll or resize moves a caret that is drawn, or one this editor may draw (it has the focus); an unfocused
+  // editor with nothing drawn has nothing to place (every editor of the page asked for a frame on every scroll of any
+  
+  private readonly onViewport = () => {
+    if (this.caret.hidden && !this.view.hasFocus()) return;
+    this.schedule();
+  };
 
   update(view: EditorView): void {
     this.view = view;
@@ -294,8 +302,8 @@ class ObjectLineCaretView {
     this.view.dom.removeEventListener("blur", this.schedule);
     this.view.dom.removeEventListener("compositionstart", this.onCompositionStart);
     this.view.dom.removeEventListener("compositionend", this.onCompositionEnd);
-    doc.removeEventListener("scroll", this.schedule, true);
-    doc.defaultView?.removeEventListener("resize", this.schedule);
+    doc.removeEventListener("scroll", this.onViewport, true);
+    doc.defaultView?.removeEventListener("resize", this.onViewport);
     this.view.dom.removeAttribute(COMPOSING_ATTR);
     this.caret.remove();
   }

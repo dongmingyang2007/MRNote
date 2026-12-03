@@ -70,6 +70,37 @@
 }
 
 /*
+ * A band in the flow (not set as a float at its paragraph): its stage holds
+ * the shape's offset by a hair of padding, not by a formatting context. As a
+ * flow root it could not stand beside a float, so its paragraph's own square
+ * wrapped icons pushed it below them, the whole drop added under them: on
+ * R493-D50's mode 14 cover the "Article views" rule's figure grew from 48 to
+ * 79 px, "View related" to 170 px, and the cover ran onto page 2 (Word: one
+ * page). A Top and Bottom shape wraps nothing and is wrapped by nothing.
+ * R496-D03 (Word 8 pages) 11 -> 9-10, R472-D06 (Word 9) 9-10 -> 8-10. A/B: inject
+ * `figure[data-float-band] > div:first-child { display: flow-root }`.
+ */
+.root[data-float-band="true"]:not([data-band-float="true"]) > .stage {
+  display: block;
+  padding-top: 0.01px;
+}
+
+/* A Top and Bottom shape stands as wide as the column, its shape drawn in a
+   part of it. The room beside the shape is the page's, not the shape's: a
+   press, a drag or a hover there reaches the text or the page under it, as
+   beside any other shape, and the caret comes where the press was; only the
+   shape itself takes the pointer (R494-D36's cover, clickband: a press
+   beside a band landed in its figure, a selection with no caret in it). */
+.root[data-float-band="true"],
+.root[data-float-band="true"] > .stage {
+  pointer-events: none;
+}
+
+.root[data-float-band="true"] > .stage > * {
+  pointer-events: auto;
+}
+
+/*
  * An In Line with Text drawing read from a Word file, alone in its paragraph
  * (a SmartArt diagram, a drawing group): Word draws it as that paragraph's
  * one line, with only the paragraph's own spacing around it. The 12px above

@@ -1,5 +1,22 @@
 "use client";
 
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
+/**
+ * A card on the whiteboard: an object of any editor, shown by the shared embedded-object host
+ * (CONTRACTS §11.6, `lib/workspace-objects/embed-host.ts`) in a box the card sizes itself.
+ *
+ * - Not active: the object's snapshot (what an export draws), live as the source changes.
+ * - Double-click, Enter on the selected card or "edit in place": the object's own editor, in the
+ *   card's box; a press outside or Esc returns to the snapshot. One card of the board at a time.
+ * - The host is made once per card and never remounted when the card moves or is resized: only
+ *   the card's outer box changes (WhiteboardLayer writes its transform and width).
+ * - The card keeps the object's address only. What the host learns -- the object's own size -- is
+ *   written to the card quietly (not a step of the undo); a title or picture never is.
+ */
 import { useEffect, useRef } from "react";
 import { useLocale, useMessages, useTimeZone, useTranslations } from "next-intl";
 
@@ -13,6 +30,7 @@ import { objectIconSvg } from "@/components/console/editor/native-document/objec
 import type { BoardElement } from "@/lib/mrnote-workspace/whiteboard/model";
 import type { BoardStore } from "@/lib/mrnote-workspace/whiteboard/store";
 
+/** An object edited where it is shown (CONTRACTS 11.6b item 1): a database view or record, a document block. */
 export function editedInCard(address: ReturnType<typeof parseObjectAddress>): boolean {
   const kind = address?.anchor?.kind;
   return kind === "database.view" || kind === "database.record" || kind === "document.block";
@@ -69,10 +87,10 @@ export function BoardCard({ store, element, notebookId }: { store: BoardCardStor
         return { address, kind: "", width: Number(own?.w) || 0, height: Number(own?.h) || 0, title: "", snapshot: "", sourceVersion: "" };
       },
       editable: () => store.editable,
-
+      // a card is an embed; locked as read-only by the card's own setting (CONTRACTS 2.x)
       locked: () => latest.current.data.locked === true,
       contextElement: () => host,
-
+      // A layout object is edited beside the canvas (CONTRACTS 11.6b items 2 and 6): the panel slides out over the
       // canvas's right part, below its top bar. The shell is the canvas's fixed frame (positioned, not scrolled):
       // the panel stays put while the board pans or zooms under it.
       sidePanelContainer: () => host.closest<HTMLElement>(".wm-canvas-shell"),

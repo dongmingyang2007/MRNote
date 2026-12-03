@@ -157,6 +157,34 @@ function countSectionBreaks(doc: ProseMirrorNode): number {
   return count;
 }
 
+/** Harness switch (`window.__docsCarrierBreakOnSectionDeleteOff = true`):
+ * deleting a section break whose carrier's page break the mark swallowed
+ * shows no page break (as before; A/B). */
+function carrierBreakOnSectionDeleteOff(): boolean {
+  return typeof window !== "undefined" &&
+    (window as Window & { __docsCarrierBreakOnSectionDeleteOff?: boolean }).__docsCarrierBreakOnSectionDeleteOff === true;
+}
+
+/**
+ * The paragraph right before a section break whose carrier -- the empty
+ * paragraph the import folded into the break -- ends with a page break the
+ * section mark swallows (`source.sectionMarkSwallowsPageBreak`, API reading
+ * generation 520): Word lays out no break there while the mark stands, and
+ * the break breaks the page once the section break is deleted (the
+ * carrier's mark is an ordinary one then; Word 16.0 probe k23-carrier-break,
+ * corpus R547-D79). Only such a paragraph standing directly on its page.
+ */
+function swallowedCarrierBreakHolder(doc: ProseMirrorNode, breakPos: number): FlowBlock | null {
+  if (carrierBreakOnSectionDeleteOff()) return null;
+  const blocks = flowBlocks(doc);
+  const index = blocks.findIndex((block) => block.pos === breakPos);
+  const previous = index > 0 ? blocks[index - 1] : null;
+  if (!previous || (previous.node.type.name !== "paragraph" && previous.node.type.name !== "heading")) return null;
+  if (previous.parent.type.name !== "pageBlock" && previous.parent.type.name !== "doc") return null;
+  const source = previous.node.attrs.source as { sectionMarkSwallowsPageBreak?: unknown } | null | undefined;
+  return source && typeof source === "object" && source.sectionMarkSwallowsPageBreak === 1 ? previous : null;
+}
+
 function deleteLiveSectionBreak(
   editor: Editor,
   direction: SectionBreakDeleteDirection,
@@ -193,8 +221,21 @@ function deleteLiveSectionBreak(
   }
 
   try {
-    const transaction = live.tr
-      .delete(resolved.pos, resolved.pos + resolved.node.nodeSize)
+    const transaction = live.tr;
+    const holder = swallowedCarrierBreakHolder(live.doc, resolved.pos);
+    const pageBreakType = live.schema.nodes.pageBreak;
+    if (holder && pageBreakType) {
+      // The carrier's page break, in the section break's place; the
+      // paragraph no longer stands before a mark that swallows one.
+      const source = { ...(holder.node.attrs.source as Record<string, unknown>) };
+      delete source.sectionMarkSwallowsPageBreak;
+      transaction
+        .setNodeMarkup(holder.pos, undefined, { ...holder.node.attrs, source })
+        .replaceWith(resolved.pos, resolved.pos + resolved.node.nodeSize, pageBreakType.create());
+    } else {
+      transaction.delete(resolved.pos, resolved.pos + resolved.node.nodeSize);
+    }
+    transaction
       .setDocAttribute("sectionLayouts", update.layouts)
       .setMeta(COLLABORATIVE_DOCUMENT_SECTION_MUTATION_META, {
         type: "delete",

@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiGet, apiPost } from "@/lib/api";
 
 import type { BoardElement, BoardOp, BoardOpResult } from "./model";
@@ -38,6 +42,8 @@ export interface BoardWriteAnswer {
 export function writeBoardOps(notebookId: string, ops: BoardOp[], mutationId: string): Promise<BoardWriteAnswer> {
   return apiPost<BoardWriteAnswer>(`${base(notebookId)}/ops`, { mutation_id: mutationId, ops });
 }
+
+// ---- pictures (CONTRACTS §16 C): notebook attachments on the notebook's hidden canvas page ----------------------
 
 /** The page the canvas's pictures are uploaded to (made the first time; editors only). */
 export async function canvasImageHost(notebookId: string): Promise<string> {

@@ -61,25 +61,57 @@ export function normalizeHyperlinkDetail(raw: string | undefined): string {
 export const SPREADSHEET_THEME_HYPERLINK_INDEX = 10;
 
 /**
- * Excel's built-in Hyperlink cell style: the theme's Hyperlink colour and a
- * single underline. Inserting a link stamps it the way Excel does, but only
- * the facets the cell has not set itself: a font colour or underline already
- * on the cell stays. The colour stays bound to the theme slot, so a theme
- * switch recolours the link as it recolours Excel's.
+ * The font keys of a cell's style that Excel's Hyperlink cell style replaces:
+ * the style includes the font, so the cell's whole font becomes the style's.
  */
+const HYPERLINK_STYLE_FONT_KEYS = [
+  "bold",
+  "italic",
+  "underline",
+  "underlineStyle",
+  "strikethrough",
+  "superscript",
+  "subscript",
+  "fontFamily",
+  "fontSize",
+  "nativeFontSize",
+  "themeFontRole",
+  "fontScheme",
+  "fontRecord",
+  "fontInkAutomatic",
+  "fontNotNormal",
+  "cellFontBold",
+  "cellFontItalic",
+  "cellFontUnderline",
+  "cellFontSuperscript",
+  "cellFontSubscript",
+] as const;
+
+
+
+
+
+
+
+
+
+
+
+
+
 export function withHyperlinkCellStyle(
   style: SpreadsheetCell["style"] | undefined,
   hyperlinkColor: string,
 ): NonNullable<SpreadsheetCell["style"]> {
   const next: NonNullable<SpreadsheetCell["style"]> = { ...(style ?? {}) };
-  if (!next.color) {
-    next.color = hyperlinkColor;
-    next.themeColors = {
-      ...(next.themeColors ?? {}),
-      color: { theme: SPREADSHEET_THEME_HYPERLINK_INDEX, rgb: hyperlinkColor },
-    };
-  }
-  if (!next.underline) next.underline = true;
+  const own = next as Record<string, unknown>;
+  for (const key of HYPERLINK_STYLE_FONT_KEYS) delete own[key];
+  next.color = hyperlinkColor;
+  next.themeColors = {
+    ...(next.themeColors ?? {}),
+    color: { theme: SPREADSHEET_THEME_HYPERLINK_INDEX, rgb: hyperlinkColor },
+  };
+  next.underline = true;
   return next;
 }
 
@@ -152,6 +184,11 @@ export function updateCellHyperlink<S extends CellButtonsSheet>(
   if (href) {
     if (!previous.hyperlink && hyperlinkColor) {
       nextCell.style = withHyperlinkCellStyle(previous.style, hyperlinkColor);
+      // The style's font is the whole text's: a rich text's runs go, its
+      // words kept (Excel stores the linked cell's text as a plain string,
+      
+      delete nextCell.runs;
+      delete (nextCell as { endRunStyle?: unknown }).endRunStyle;
     }
     // Changing the target invalidates the imported ScreenTip/display extras
     // (they described the OLD link); an unchanged target keeps them.

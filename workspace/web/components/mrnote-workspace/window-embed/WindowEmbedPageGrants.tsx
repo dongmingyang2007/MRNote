@@ -1,5 +1,21 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useState } from "react";
 import { FileText, X } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -28,7 +44,7 @@ export function WindowEmbedPageGrants({
   client,
   onChanged,
 }: {
-
+  /** The window whose sharing sheet this is (the owner's). */
   descriptorId: string;
   authorityEpoch: number;
   disabled?: boolean;
@@ -50,7 +66,7 @@ export function WindowEmbedPageGrants({
     used.readEmbedPageGrants(descriptorId, authorityEpoch, { signal: controller.signal })
       .then((embeds) => {
         if (controller.signal.aborted) return;
-
+        // (a grant its owner took back is listed by the server with its revoked_at: it reaches no one, and is not shown)
         setRows(embeds.flatMap((embed) => embed.pageGrants.filter(pageGrantIsActive).map((grant) => ({ key: `${embed.descriptorId}:${grant.pageId}`, embed, grant }))));
         setGone(new Set());
       })

@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
@@ -45,6 +48,10 @@ const refsOf = (cites: number[] | undefined) => (cites ?? []).filter((ref) => Nu
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+
+
+
+
 export function dueLabel(due: string, words: string, thisYear = new Date().getFullYear()): string {
   const found = /^(\d{4})-(\d{2})-(\d{2})/u.exec(due);
   if (!found) return due;
@@ -64,7 +71,7 @@ function pointInline(point: SummaryPoint): Json[] {
   if (assignee && content.length) {
     content = point.assignee_id
       ? [mention("person", point.assignee_id, assignee), { type: "text", text: " " }, ...content]
-
+      
       : [{ type: "text", text: `@${assignee}`, marks: [{ type: "bold" }] }, { type: "text", text: " " }, ...content];
   }
   const due = String(point.due ?? "").trim();
@@ -187,7 +194,7 @@ export function applyMeetingSummary(editor: Editor, input: { meetingId: string; 
   });
   let notesPart = notes ?? partType.createAndFill({ part: "notes" });
   if (!notesPart) return false;
-
+  
   // 待改进 / 行动 left blank under a written summary; the server's write does the same, document.with_summary)
   try {
     const json = notesPart.toJSON() as { content?: unknown[] };
@@ -277,6 +284,7 @@ export function setMeetingAttrs(editor: Editor, meetingId: string | null, pos: n
   editor.view.dispatch(editor.state.tr.setNodeMarkup(target.pos, undefined, next).setMeta("addToHistory", false).setMeta(SAVED_WITHOUT_HISTORY_META, true));
   return true;
 }
+
 
 /** An agenda's lines as the notes write them: "10:00–10:05  开场：评审目标 (5 min) · 刘总". */
 export function agendaLines(items: readonly AgendaItem[], locale: string): string[] {

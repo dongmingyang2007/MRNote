@@ -23,6 +23,8 @@ export function setKeepInTrayOnClose(on: boolean): void {
 
 let tray: Tray | null = null;
 let showing: Promise<void> | null = null;
+/** The app is quitting: the icon went (destroyTray) and is not made again. */
+let gone = false;
 
 export interface TrayActions {
   readonly name: string;
@@ -43,6 +45,8 @@ export function showTray(actions: TrayActions): Promise<void> {
     } catch {
       // An empty icon still gives the menu.
     }
+    // The app began to quit while the icon was read: no icon now.
+    if (gone) return;
     tray = new Tray(icon);
     tray.setToolTip(actions.name);
     setTrayMenu(actions);
@@ -64,4 +68,17 @@ function setTrayMenu(actions: TrayActions): void {
 /** The tray's menu again, in the app's language now (a tray not shown: nothing). */
 export function relabelTray(actions: TrayActions): void {
   if (tray && !tray.isDestroyed()) setTrayMenu(actions);
+}
+
+/**
+ * The tray icon gone, as the app quits (will-quit). Left to the process's
+ * end, Windows kept it in the notification area until the pointer passed
+ * over it, and while the services stopped (up to 7 s) its Open could still
+ * make a window. Never shown again in this run (the app is leaving).
+ */
+export function destroyTray(): void {
+  gone = true;
+  const current = tray;
+  tray = null;
+  if (current && !current.isDestroyed()) current.destroy();
 }

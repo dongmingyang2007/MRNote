@@ -1,4 +1,4 @@
-
+ 
 
 .dialog {
   max-width: 640px;
@@ -126,7 +126,7 @@
   cursor: pointer;
 }
 
-
+ 
 .panel {
   display: flex;
   flex-direction: column;
@@ -250,12 +250,12 @@
   background: color-mix(in srgb, var(--error, #dc2626) 6%, transparent);
 }
 
-
+ 
 .card[data-attention] {
   border-color: var(--error, #dc2626);
 }
 
-
+ 
 .runNote {
   animation: runNoteIn 180ms ease-out;
 }

@@ -1502,6 +1502,12 @@ export interface DocumentShapeAttrs {
    */
   groupFill?: DocumentShapeGroupFill;
   /**
+   * Members Word parks off every page (offset 2147483647 EMU on both axes;
+   * the API's reading 448), each with its place among the members
+   * (`memberIndex`). Drawn nowhere, never edited; carried for the writers.
+   */
+  groupParkedMembers?: readonly unknown[];
+  /**
    * The catalog SmartArt this group IS (the engine kind, e.g. `basic-list`).
    * It is the identity the Docs SmartArt contextual tab recognises, and it is
    * what the DOCX writer stamps into the group's `wpg:grpSpPr/a:extLst` so an
@@ -3510,6 +3516,11 @@ export function normalizeDocumentShapeAttrs(
   // The group's own fill, worn by its `fillFromGroup` members; one that does
   // not normalize is dropped (its members then draw their fallback colour).
   const groupFill = normalizeDocumentShapeGroupFill(attrs.groupFill) ?? undefined;
+  // Members Word parks off every page (the API's reading 448), carried as
+  // the page holds them: nothing here draws or edits them.
+  const groupParkedMembers = Array.isArray(attrs.groupParkedMembers)
+    ? (attrs.groupParkedMembers as readonly unknown[])
+    : undefined;
   // A SmartArt identity is only an identity when the WHOLE group carries it:
   // one kind, one group id, and an identity on every member. A half-stamped
   // group is an ordinary shape group, never a diagram the SmartArt tools own.
@@ -3560,6 +3571,7 @@ export function normalizeDocumentShapeAttrs(
     groupCoordinateWidthEmu: coordinateWidthEmu,
     groupCoordinateHeightEmu: coordinateHeightEmu,
     ...(groupFill ? { groupFill } : {}),
+    ...(groupParkedMembers ? { groupParkedMembers } : {}),
     ...(identified ? { smartArtKind, smartArtGroupId } : {}),
     ...(identified && smartArtStyle !== null ? { smartArtStyle } : {}),
     ...(identified && smartArtRightToLeft

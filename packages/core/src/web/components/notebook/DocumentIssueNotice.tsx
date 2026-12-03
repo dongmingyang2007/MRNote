@@ -32,6 +32,8 @@ export interface DocumentIssue {
   tone?: "warning" | "error";
   testId?: string;
   action?: { label: string; onClick: () => void; disabled?: boolean };
+  /** A second way out beside `action` (shown only with it). */
+  secondaryAction?: { label: string; onClick: () => void; disabled?: boolean; testId?: string };
 }
 
 const HostContext = createContext<{
@@ -561,6 +563,17 @@ function ActiveNotice({
                   onClick={issue.action.onClick}
                 >
                   {issue.action.label}
+                </button>
+              ) : null}
+              {issue.action && issue.secondaryAction ? (
+                <button
+                  type="button"
+                  className={styles.action}
+                  data-testid={issue.secondaryAction.testId}
+                  disabled={issue.secondaryAction.disabled}
+                  onClick={issue.secondaryAction.onClick}
+                >
+                  {issue.secondaryAction.label}
                 </button>
               ) : null}
             </li>

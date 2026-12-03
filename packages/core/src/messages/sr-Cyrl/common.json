@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Прилагођено",
  "zoom.levels": "Нивои зумирања",
+ "webBuild.staleTitle": "Сајт је ажуриран",
+ "webBuild.reload": "Поново учитај страницу",
  "dialog.close": "Затвори",
  "toast.close": "Затвори обавештење",
  "button.confirm": "У реду",

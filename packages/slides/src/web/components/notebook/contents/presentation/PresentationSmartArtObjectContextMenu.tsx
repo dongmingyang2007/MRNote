@@ -19,6 +19,7 @@ import { OfficeSmartArtContextMenu, openOfficeSmartArtLayoutGallery, type Office
 import { readSmartArtBlockMarker } from "@mrnote/core/web/lib/presentation-smartart.ts";
 import type { OfficeSmartArtDesignTabDiagram, OfficeSmartArtDesignTabLabels, OfficeSmartArtDesignTabPreserved } from "@mrnote/core/web/components/office-ribbon/OfficeSmartArtDesignTab.tsx";
 import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { PointerContextMenuEntry } from "@mrnote/core/web/components/ui/PointerContextMenu.tsx";
 import type { PresentationChartContextElement } from "@/lib/presentation-chart-context-element";
 import type { embeddedPresentationAutosave } from "../../../../lib/presentation-embedded-session";
 import type { PresentationBlock } from "@mrnote/core/web/components/console/editor/native-document/documentCommands.ts";
@@ -26,6 +27,8 @@ import type { PresentationWebRibbonTab } from "../../../../lib/presentation/ribb
 
 /** The window bindings this tab reads, passed through unchanged. */
 export interface PresentationSmartArtObjectContextMenuCtl {
+   
+  extraEntries?: readonly PointerContextMenuEntry[];
   smartArtDesignLabels: OfficeSmartArtDesignTabLabels;
   smartArtContextMenuLabels: OfficeSmartArtContextMenuLabels;
   smartArtTextPaneOpen: boolean;
@@ -79,6 +82,7 @@ export function PresentationSmartArtObjectContextMenu({ ctl }: { ctl: Presentati
     selectPresentationRibbonTab,
     presentationSmartArtPreserved,
     presentationSmartArtDiagram,
+    extraEntries,
   } = ctl;
   return (
             <OfficeSmartArtContextMenu
@@ -86,6 +90,7 @@ export function PresentationSmartArtObjectContextMenu({ ctl }: { ctl: Presentati
               y={blockContextMenu.y}
               onClose={() => setBlockContextMenu(null)}
               testIdPrefix="presentation"
+              {...(extraEntries?.length ? { extraEntries } : {})}
               labels={smartArtContextMenuLabels}
               designLabels={smartArtDesignLabels}
               diagram={presentationSmartArtDiagram}

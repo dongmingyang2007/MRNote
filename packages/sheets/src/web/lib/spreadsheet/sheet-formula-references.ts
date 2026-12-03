@@ -32,6 +32,7 @@
  * untouched sheet keeps its identity (no re-render, no spurious save).
  */
 
+import { chartBindingRangeFollowingRefs } from "@mrnote/core/web/lib/spreadsheet/chart.ts";
 import { breakDataTableReferences } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
 import { spreadsheetCellIsText } from "@mrnote/core/web/lib/spreadsheet/entry-parse.ts";
 import {
@@ -249,7 +250,17 @@ function rewriteChart(chart: unknown, rewrite: FormulaRewrite): unknown {
   return {
     ...chart,
     ...(seriesRefs !== chart.seriesRefs ? { seriesRefs } : {}),
-    ...(bindingChanged ? { binding: { ...binding, seriesRefs: bindingRefs } } : {}),
+    // Its rectangle with them, where it was theirs (a chart on another sheet
+    
+    ...(bindingChanged
+      ? {
+          binding: chartBindingRangeFollowingRefs(
+            { ...binding, seriesRefs: bindingRefs },
+            Array.isArray(binding.seriesRefs) ? binding.seriesRefs : [],
+            Array.isArray(bindingRefs) ? bindingRefs : [],
+          ),
+        }
+      : {}),
   };
 }
 

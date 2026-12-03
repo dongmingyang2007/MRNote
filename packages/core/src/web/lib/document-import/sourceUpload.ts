@@ -35,6 +35,7 @@ import { reportDirectUploadOutcome, type DirectUploadFallback } from "./direct-u
 import { lazyFileReader } from "./lazy-file";
 import { desktopLocalFileToken, linkDesktopOriginal } from "../desktop-local-files";
 import { FILE_ACCESS_REQUIRED_CODE } from "../file-access-repair";
+import { invalidatePageWritable } from "../collab/page-writable";
 import { beginTransfer } from "../transfer-store";
 import { fetchWithUploadProgress, reportUploadTo } from "../upload-progress-fetch";
 
@@ -570,23 +571,8 @@ async function uploadInParts(
 ): Promise<SourceUploadSession> {
   let session: SourceUploadSession | null = null;
   try {
-    session = await apiPost<SourceUploadSession>(
-      `/api/v1/notebooks/${encodeURIComponent(notebookId)}/source-uploads`,
-      {
-        filename: file.name,
-        media_type: file.type || "application/octet-stream",
-        size_bytes: file.size,
-        ...(purpose.kind === "page" ? {} : { purpose: purpose.kind }),
-        ...(purpose.kind === "attachment" ? { page_id: purpose.pageId } : {}),
-      },
-      { signal: options.signal },
-    );
-    options.onProgress?.(0, file.size);
-    if (await fillPartsFromLocalFile(session, file, options.signal)) {
-      options.onProgress?.(file.size, file.size);
-    } else {
-      await sendParts(session, file, (sent) => options.onProgress?.(sent, file.size), options.signal);
-    }
+    session = await openSourceUpload(notebookId, file, purpose, options.signal);
+    await sendWholeFile(session, file, options);
     return session;
   } catch (error) {
     if (session) cancelSourceUpload(session);
@@ -594,13 +580,261 @@ async function uploadInParts(
   }
 }
 
-function cancelSourceUpload(session: Pick<SourceUploadSession, "upload_id" | "workspace_id">): void {
+/** The upload's session, its storage reserved; no part sent yet. */
+async function openSourceUpload(
+  notebookId: string,
+  file: SourceFileLike,
+  purpose: SourceUploadPurpose,
+  signal?: AbortSignal,
+): Promise<SourceUploadSession> {
+  return apiPost<SourceUploadSession>(
+    `/api/v1/notebooks/${encodeURIComponent(notebookId)}/source-uploads`,
+    {
+      filename: file.name,
+      media_type: file.type || "application/octet-stream",
+      size_bytes: file.size,
+      ...(purpose.kind === "page" ? {} : { purpose: purpose.kind }),
+      ...(purpose.kind === "attachment" ? { page_id: purpose.pageId } : {}),
+    },
+    { signal },
+  );
+}
+
+/** Every part of the session sent (or filled from the desktop's own copy). */
+async function sendWholeFile(session: SourceUploadSession, file: SourceFileLike, options: UploadInPartsOptions): Promise<void> {
+  options.onProgress?.(0, file.size);
+  if (await fillPartsFromLocalFile(session, file, options.signal)) {
+    options.onProgress?.(file.size, file.size);
+  } else {
+    await sendParts(session, file, (sent) => options.onProgress?.(sent, file.size), options.signal);
+  }
+}
+
+// ── a long deck's first slides, sent ahead of the file ───────────────────────
+//
+// The server plans a deck's first part from byte ranges of the file
+// (`app/services/pptx_first_slides_import.py`): the browser sends the
+// package's tail, then whatever ranges the plan names, and never reads the
+// package itself (the bundle's ooxml-package-io rule). Once the plan is
+// ready the page is made from those bytes while the whole file is still
+// going up; it opens at once, and the whole read completes it. Any refusal
+// or failure on the way leaves the import as it always was.
+
+/** A deck the server may make from its first slides: by name or type, and
+ * past the size the server asks it for (its own rule decides the rest). */
+const DECK_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const FIRST_SLIDES_MIN_BYTES = 4 * 1024 * 1024;
+/** The package's tail the first round sends (the server's own bound). */
+const FIRST_SLIDES_TAIL_BYTES = 512 * 1024;
+/** One request's frame at most (the server refuses a larger one). */
+const FIRST_SLIDES_FRAME_MAX_BYTES = 16 * 1024 * 1024;
+const FIRST_SLIDES_MAX_ROUNDS = 8;
+
+export function mayImportFirstSlidesAhead(file: Pick<SourceFileLike, "name" | "type" | "size">): boolean {
+  return file.size >= FIRST_SLIDES_MIN_BYTES && (/\.pptx$/i.test(file.name) || file.type === DECK_MEDIA_TYPE);
+}
+
+interface FirstSlidesPlanAnswer {
+  readonly want?: readonly (readonly [number, number])[];
+  readonly ready?: boolean;
+  readonly declined?: string;
+}
+
+/** The frame the plan and the first part's start read: a 4-byte big-endian
+ * header length, the JSON header, the tail, then each range in order. */
+async function firstSlidesFrame(
+  file: SourceFileLike,
+  tail: Blob,
+  ranges: readonly (readonly [number, number])[],
+  extra: Record<string, unknown> = {},
+): Promise<Blob | null> {
+  const header = new TextEncoder().encode(
+    JSON.stringify({ size: file.size, tail_len: tail.size, ranges: ranges.map(([start, end]) => [start, end]), ...extra }),
+  );
+  const length = new Uint8Array(4);
+  new DataView(length.buffer).setUint32(0, header.byteLength, false);
+  const pieces: Blob[] = [];
+  let total = 4 + header.byteLength + tail.size;
+  for (const [start, end] of ranges) {
+    total += end - start;
+    if (total > FIRST_SLIDES_FRAME_MAX_BYTES) return null;
+    pieces.push(await file.readPart(start, end));
+  }
+  if (total > FIRST_SLIDES_FRAME_MAX_BYTES) return null;
+  return new Blob([length, header, tail, ...pieces], { type: "application/octet-stream" });
+}
+
+async function postFirstSlidesFrame<T>(path: string, frame: Blob, session: SourceUploadSession, signal?: AbortSignal): Promise<T> {
+  const response = await apiFetchRaw(
+    path,
+    sessionInit(session, { method: "POST", body: frame, headers: { "Content-Type": "application/octet-stream" }, signal }),
+  );
+  return (await response.json()) as T;
+}
+
+/** What the plan's rounds gathered before the upload was named. */
+interface FirstSlidesPlanned {
+  readonly tail: Blob;
+  readonly have: ReadonlyMap<number, number>;
+  readonly declined: boolean;
+}
+
+/** A server with no plan route that names no upload answered so once: it is
+ * not asked again in this page's life. */
+let planBeforeUploadUnsupported = false;
+
+export function forgetPlanBeforeUploadForTests(): void {
+  planBeforeUploadUnsupported = false;
+}
+
+
+
+
+
+
+
+
+
+
+async function planFirstSlidesBeforeUpload(
+  notebookId: string,
+  file: SourceFileLike,
+  signal?: AbortSignal,
+): Promise<FirstSlidesPlanned | null> {
+  if (planBeforeUploadUnsupported) return null;
+  try {
+    const tail = await file.readPart(Math.max(0, file.size - FIRST_SLIDES_TAIL_BYTES), file.size);
+    const have = new Map<number, number>();
+    for (let round = 0; round < FIRST_SLIDES_MAX_ROUNDS; round += 1) {
+      const frame = await firstSlidesFrame(file, tail, [...have.entries()].sort((a, b) => a[0] - b[0]));
+      if (!frame) return null;
+      const response = await apiFetchRaw(`/api/v1/notebooks/${encodeURIComponent(notebookId)}/first-slides-plan`, {
+        method: "POST",
+        body: frame,
+        headers: { "Content-Type": "application/octet-stream" },
+        signal,
+      });
+      const answer = (await response.json()) as FirstSlidesPlanAnswer;
+      if (typeof answer.declined === "string") return { tail, have, declined: true };
+      if (answer.ready === true) return { tail, have, declined: false };
+      const want = Array.isArray(answer.want) ? answer.want : [];
+      let added = 0;
+      for (const [start, end] of want) {
+        if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && 0 <= start && start < end && end <= file.size && have.get(start) !== end) {
+          have.set(start, end);
+          added += 1;
+        }
+      }
+      if (added === 0) return null;
+    }
+    return null;
+  } catch (error) {
+    const status = (error as { status?: unknown } | null)?.status;
+    if (status === 404 || status === 405) planBeforeUploadUnsupported = true;
+    return null;
+  }
+}
+
+/**
+ * The import started from the deck's first slides, the file not yet sent:
+ * its job (the page made, ``page_ready``), or null when the server declines
+ * or anything fails on the way (the caller imports as before). An abort is
+ * thrown.
+ */
+async function startFromFirstSlides(
+  notebookId: string,
+  session: SourceUploadSession,
+  file: SourceFileLike,
+  importFields: Record<string, unknown>,
+  signal?: AbortSignal,
+  planned: FirstSlidesPlanned | null = null,
+): Promise<SourceImportJob | null> {
+  // Declined already, asked before the upload was named: the file goes up.
+  if (planned?.declined) return null;
+  const base = `/api/v1/notebooks/${encodeURIComponent(notebookId)}/source-uploads/${encodeURIComponent(session.upload_id)}/first-slides`;
+  try {
+    // What the rounds asked beside the upload's opening gathered is sent in
+    // this one's first round: planned whole, it is answered with the job.
+    const tail = planned?.tail ?? (await file.readPart(Math.max(0, file.size - FIRST_SLIDES_TAIL_BYTES), file.size));
+    const have = new Map<number, number>(planned?.have ?? []);
+    for (let round = 0; round < FIRST_SLIDES_MAX_ROUNDS; round += 1) {
+      const ranges = [...have.entries()].sort((a, b) => a[0] - b[0]);
+      // Each round carries the import's fields and asks to start once the
+      // plan is ready: the round that completes it is answered with the job,
+      // and the frame (3 MB of a 33 MB deck) is not sent a second time to
+      // start it. A server before that answers "ready", and is sent it.
+      const frame = await firstSlidesFrame(file, tail, ranges, { import: importFields, start: true });
+      if (!frame) return null;
+      const answer = await postFirstSlidesFrame<FirstSlidesPlanAnswer & Partial<SourceImportJob>>(`${base}/plan`, frame, session, signal);
+      if (typeof answer.job_id === "string") return answer as SourceImportJob;
+      if (answer.ready === true) {
+        const start = await firstSlidesFrame(file, tail, ranges, { import: importFields });
+        if (!start) return null;
+        const job = await postFirstSlidesFrame<SourceImportJob>(base, start, session, signal);
+        return job && typeof job.job_id === "string" ? job : null;
+      }
+      const want = Array.isArray(answer.want) ? answer.want : [];
+      let added = 0;
+      for (const [start, end] of want) {
+        if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && 0 <= start && start < end && end <= file.size && have.get(start) !== end) {
+          have.set(start, end);
+          added += 1;
+        }
+      }
+      if (added === 0) return null;
+    }
+    return null;
+  } catch (error) {
+    if (isAbort(error) || signal?.aborted) throw error;
+    return null;
+  }
+}
+
+/** Whether a first-slides job's page opens now. */
+function firstSlidesPageReady(job: SourceImportJob): boolean {
+  return job.page_ready === true && typeof job.page_id === "string" && job.page_id.length > 0 &&
+    (job.status === "queued" || job.status === "running");
+}
+
+/**
+ * After the page opened from the first slides: the whole file sent and the
+ * import completed (the server reads it all into the page), in the
+ * background; the page is the author's meanwhile. A failure gives the
+ * upload back: the server then removes a page nobody edited and keeps an
+ * edited one, offering the same file chosen again.
+ */
+function completeAfterFirstSlides(
+  notebookId: string,
+  session: SourceUploadSession,
+  file: SourceFileLike,
+  importFields: Record<string, unknown>,
+  pageId: string,
+): Promise<void> {
+  return (async () => {
+    try {
+      await sendWholeFile(session, file, {});
+      await apiPost<SourceImportJob>(
+        `/api/v1/notebooks/${encodeURIComponent(notebookId)}/source-imports`,
+        { upload_id: session.upload_id, ...importFields },
+        sessionInit(session),
+      );
+    } catch {
+      await cancelSourceUpload(session);
+      // The server has just removed the page if nobody edited it (or kept it,
+      // naming the file to choose again): the window open on it asks now,
+      // not at its next minute's check, and says the import was cancelled.
+      invalidatePageWritable(pageId, session.workspace_id ?? undefined);
+    }
+  })();
+}
+
+function cancelSourceUpload(session: Pick<SourceUploadSession, "upload_id" | "workspace_id">): Promise<void> {
   // Give the reserved storage back; the server reclaims the parts.
-  void apiDelete(
+  return apiDelete(
     `/api/v1/source-uploads/${encodeURIComponent(session.upload_id)}`,
     undefined,
     sessionInit(session),
-  ).catch(() => undefined);
+  ).then(() => undefined, () => undefined);
 }
 
 /** A stored file of a notebook (a DataItem), as an editor inserts one. */
@@ -663,9 +897,24 @@ export async function uploadPageAttachmentInParts(
   }
 }
 
+ 
+export interface ImportPlacement {
+  readonly parentPageId?: string | null;
+  readonly sidebarSection?: "shared" | "private";
+}
+
+/** The request fields of a placement: a parent wins over a section; nothing when none is given. */
+export function importPlacementFields(placement: ImportPlacement | undefined): { parent_page_id?: string; sidebar_section?: "shared" | "private" } {
+  if (placement?.parentPageId) return { parent_page_id: placement.parentPageId };
+  if (placement?.sidebarSection) return { sidebar_section: placement.sidebarSection };
+  return {};
+}
+
 export interface ImportSourceFileOptions {
   readonly title: string;
   readonly folderId?: string | null;
+   
+  readonly placement?: ImportPlacement;
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: SourceImportProgress) => void;
   /** A delimited file's Automatic Data Conversion switches, "1111" in
@@ -684,22 +933,46 @@ export async function importSourceFile(
   options: ImportSourceFileOptions,
 ): Promise<SourceImportJob> {
   let session: SourceUploadSession | null = null;
+  // Until every part is in, a failure gives the upload back (as
+  // uploadInParts does); after, only an abort does.
+  let sent = false;
+  const importFields: Record<string, unknown> = {
+    title: options.title,
+    ...(options.folderId ? { folder_id: options.folderId } : {}),
+    ...importPlacementFields(options.placement),
+    ...(options.csvConversions ? { csv_conversions: options.csvConversions } : {}),
+  };
   try {
-    session = await uploadInParts(notebookId, file, { kind: "page" }, {
+    const uploading = {
       signal: options.signal,
-      onProgress: (sent, total) =>
+      onProgress: (sent: number, total: number) =>
         options.onProgress?.({ phase: "uploading", sentBytes: sent, totalBytes: total }),
-    });
+    };
+    if (mayImportFirstSlidesAhead(file)) {
+      // The plan is asked beside the upload's opening, not after it.
+      const planning = planFirstSlidesBeforeUpload(notebookId, file, options.signal);
+      session = await openSourceUpload(notebookId, file, { kind: "page" }, options.signal);
+      const ahead = await startFromFirstSlides(notebookId, session, file, importFields, options.signal, await planning);
+      if (ahead && firstSlidesPageReady(ahead)) {
+        // The deck opens from its first slides; the rest goes up behind it.
+        const pageId = String(ahead.page_id);
+        void completeAfterFirstSlides(notebookId, session, file, importFields, pageId);
+        if (file.localFile) linkDesktopOriginal(pageId, file.localFile, notebookId);
+        return { ...ahead, page_type: ahead.page_type ?? "presentation", outcome: ahead.outcome ?? "editable" };
+      }
+      // Declined (or its page not made): the file goes up as always, and
+      // its import (a first part's run waiting for it included) starts
+      // once it is all there.
+      await sendWholeFile(session, file, uploading);
+    } else {
+      session = await uploadInParts(notebookId, file, { kind: "page" }, uploading);
+    }
+    sent = true;
     const started = session;
     options.onProgress?.({ phase: "converting", sentBytes: file.size, totalBytes: file.size });
     const job = await apiPost<SourceImportJob>(
       `/api/v1/notebooks/${encodeURIComponent(notebookId)}/source-imports`,
-      {
-        upload_id: started.upload_id,
-        title: options.title,
-        ...(options.folderId ? { folder_id: options.folderId } : {}),
-        ...(options.csvConversions ? { csv_conversions: options.csvConversions } : {}),
-      },
+      { upload_id: started.upload_id, ...importFields },
       sessionInit(started, { signal: options.signal }),
     );
     const finished = await followImport(notebookId, job, options.signal, (current) => {
@@ -739,9 +1012,41 @@ export async function importSourceFile(
       ? { ...finished, page_type: finished.page_type ?? "presentation", outcome: finished.outcome ?? "editable" }
       : finished;
   } catch (error) {
-    if (session && (isAbort(error) || options.signal?.aborted)) {
+    if (session && (isAbort(error) || options.signal?.aborted || !sent)) {
       cancelSourceUpload(session);
     }
+    throw asImportError(error, file);
+  }
+}
+
+/** How choosing the deck's file again went: its unread slides being read
+ * from it, another file (nothing changed), or refused otherwise. */
+export type DeckRefillResult = "refilling" | "mismatch" | "declined";
+
+/**
+ * A deck page kept after its file's upload stopped (``sourceMissing``),
+ * completed from the same file chosen again: it goes up whole, then the
+ * server checks it is that file (its first slides' entries) and reads the
+ * unread slides from it. Another file is refused and its upload given back.
+ */
+export async function refillDeckFromFile(
+  notebookId: string,
+  jobId: string,
+  file: SourceFileLike,
+  options: UploadInPartsOptions = {},
+): Promise<DeckRefillResult> {
+  const session = await uploadInParts(notebookId, file, { kind: "page" }, options);
+  try {
+    await apiPost(
+      `/api/v1/notebooks/${encodeURIComponent(notebookId)}/source-imports/${encodeURIComponent(jobId)}/refill`,
+      { upload_id: session.upload_id },
+      sessionInit(session, { signal: options.signal }),
+    );
+    return "refilling";
+  } catch (error) {
+    cancelSourceUpload(session);
+    if (isApiRequestError(error) && error.code === "first_slides_refill_mismatch") return "mismatch";
+    if (isApiRequestError(error) && error.status === 409) return "declined";
     throw asImportError(error, file);
   }
 }

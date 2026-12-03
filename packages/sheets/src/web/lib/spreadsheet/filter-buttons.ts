@@ -40,6 +40,10 @@ export interface FilterButtonSheet {
   filters?: Record<string, string[]>;
   colorFilters?: Record<string, string[]>;
   conditionFilters?: Record<string, ConditionFilter>;
+  /** The file's AutoFilter is filtering by a criterion the page holds no copy
+   *  of (a colour, an icon; reading 1196): the rows it hid reach the page as
+   *  hidden by hand. */
+  autoFilterUnreadCriteria?: true;
   /** An in-place Advanced Filter's result (its own hidden rows). */
   advancedFilterState?: unknown;
   /** Rows hidden by hand (0-based; lib/spreadsheet/manual-hidden). */
@@ -180,9 +184,14 @@ export function autoFilterToggledSheet<S extends FilterButtonSheet>(
     delete next.filters;
     delete next.colorFilters;
     delete next.conditionFilters;
+    delete next.autoFilterUnreadCriteria;
     // Filter off shows every row the filter hid and every row hidden by hand
     
-    return filtering(sheet) ? withAutoFilterRowsShown(next, autoFilter) : next;
+    // file's AutoFilter filtering by a criterion the page did not read is
+    
+    return filtering(sheet) || sheet.autoFilterUnreadCriteria === true
+      ? withAutoFilterRowsShown(next, autoFilter)
+      : next;
   }
   const range = autoFilterRangeForToggle(sheet, active, selection, merges);
   if (

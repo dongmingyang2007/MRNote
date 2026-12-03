@@ -3,11 +3,11 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFStream, PDFString } from "pdf-lib";
+import { PDFArray, PDFBool, PDFDict, PDFHexString, PDFName, PDFNumber, PDFStream, PDFString } from "pdf-lib";
+import { loadPdfRefusingEncrypted } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 
 import { parseManagedNativeTableShadow, type ManagedNativeTableRecord } from "./managed-table";
 import type { PdfChart } from "./managed-chart";
-import { pdfLibParseSpeed } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
 
 const MAX_OBJECTS = 200;
 const MAX_XOBJECTS = 20_000;
@@ -60,7 +60,7 @@ export async function readPortableManagedObjects(
   sourceBytes: Uint8Array,
   pageNumber: number,
 ): Promise<PortableManagedObjects> {
-  const pdf = await PDFDocument.load(sourceBytes, { parseSpeed: pdfLibParseSpeed(), updateMetadata: false, ignoreEncryption: false });
+  const pdf = await loadPdfRefusingEncrypted(sourceBytes, { updateMetadata: false });
   if (pdf.isEncrypted || !Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > pdf.getPageCount()) {
     return { tables: [], charts: [] };
   }

@@ -68,6 +68,12 @@ contextBridge.exposeInMainWorld("mraiDesktop", {
   /** The documents this window was opened for; ``keep`` leaves them for a
    * later take (the notebook the open page leads to imports them). */
   takeOpenFiles: (keep?: boolean) => ipcRenderer.invoke("mrai:take-open-files", keep === true),
+  /** An AI meeting note's computer sound: the next getDisplayMedia of this window gets loopback audio (../system-audio.ts). */
+  prepareSystemAudio: () => ipcRenderer.invoke("mrai:prepare-system-audio"),
+  /** The keys the app held for a Word document handed to this page, since the
+   * hand-over (src/classic/handover-keys.ts): taken once, as the page's own
+   * hold of them starts. */
+  takeHandoverKeys: () => ipcRenderer.invoke("mrai:take-handover-keys"),
   /** The notebook the window shows (null: none to come back to): a document
    * double-clicked to start the app is loaded straight into it
    * (src/classic/main.ts openRouteFor). */

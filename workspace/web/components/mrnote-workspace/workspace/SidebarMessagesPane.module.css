@@ -1,0 +1,11 @@
+/* The sidebar's 消息 view: the Messages window's list, its full height. */
+.slot {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.slot:empty {
+  display: none;
+}

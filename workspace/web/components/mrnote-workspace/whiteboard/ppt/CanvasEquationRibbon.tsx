@@ -1,5 +1,10 @@
 "use client";
 
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 /**
  * The canvas's Equation tab (CANVAS-PPT-PORT P1): PowerPoint's own (`PresentationEquationContextRibbon`, the shared
  * Office equation ribbon) in the canvas's single-frame ribbon, at the bottom over the dock -- shown while an equation

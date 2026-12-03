@@ -1,5 +1,20 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 
@@ -41,7 +56,7 @@ interface PageMeta {
   readonly created_by_name: string;
   readonly updated_at: string | null;
   readonly created_at?: string | null;
-
+   
   readonly verified?: boolean;
 }
 
@@ -53,6 +68,7 @@ type QuickRow =
   | { readonly key: string; readonly kind: "ask"; readonly question: string };
 
 export type EditedWithin = "any" | "week" | "month" | "year";
+ 
 export type QuickSort = "best" | "edited_new" | "edited_old" | "created_new" | "created_old";
 export const QUICK_SORTS: readonly QuickSort[] = ["best", "edited_new", "edited_old", "created_new", "created_old"];
 const EDITED_DAYS: Record<EditedWithin, number> = { any: 0, week: 7, month: 30, year: 365 };
@@ -108,6 +124,7 @@ export function QuickFind({
   // the highlighted row, by its key: results that come in later arrive around it, never in its place
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
+  
   // sorts (best matches, last edited or created, newest or oldest first)
   const [kind, setKind] = useState<"all" | "document" | "spreadsheet" | "presentation" | "pdf" | "database">("all");
   const [hereOnly, setHereOnly] = useState(false);
@@ -150,7 +167,7 @@ export function QuickFind({
 
   // the AI's answer in the box: after a pause of 600 ms on what reads as a question (or Enter on "Ask AI"). A name
   // looked for ("客户反馈", "budget plan") is a search, not a question: asking the AI on it spent a charged turn on
-
+  
   useEffect(() => {
     if (!answerer || !looksLikeQuestion(trimmed)) {
       setAsked(null);
@@ -198,6 +215,7 @@ export function QuickFind({
           : sort === "created_new" ? createdOf(b) - createdOf(a)
             : sort === "created_old" ? (createdOf(a) || Infinity) - (createdOf(b) || Infinity)
               : 0;
+    
     const needle = trimmed.toLocaleLowerCase();
     const inTitle = (title: string | null | undefined) => !titleOnly || String(title ?? "").toLocaleLowerCase().includes(needle);
     const ofKind = (pageType: string | null | undefined, variant?: string | null) =>
@@ -232,7 +250,8 @@ export function QuickFind({
       ...tableRows,
       ...fileRows,
     ];
-
+    
+    
     // workspace's meeting page)
     return looksLikeQuestion(trimmed) ? [...ask, ...found] : [...found, ...ask];
   }, [creatorId, edited, files, filtered, hereOnly, hits, kind, meta, notebookId, pages, records, sort, t, titleOnly, trimmed]);

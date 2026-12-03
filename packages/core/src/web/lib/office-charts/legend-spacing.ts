@@ -52,6 +52,24 @@ export function officeLegendKeyPx(fontPx: number, family: unknown): number {
 /** A key in a legend of lines: 19.2 pt long at any size. */
 export const OFFICE_LEGEND_LINE_KEY_PX = 19.2 * PT;
 
+/**
+ * From the plot to the names of a workbook's side legend of lines (pt), at any
+ * size and in any face. Windows Excel, worksheet charts of three series with
+ * an automatic plot beside an automatic right legend (lookwin lw196/p196):
+ *
+ *   names               line chart      line + markers
+ *   Calibri 10 pt         36.37             36.37
+ *   Calibri 14 pt         36.44             36.44
+ *   Calibri 20 pt         36.54             36.54
+ *   Palatino 20 pt          --              36.49
+ *
+ * measured from the axis line's end to the names' ink: 12.65 pt to the keys'
+ * painted extent, the 19.2 pt key under a 2.25 pt line, and the name. A
+ * legend of filled keys follows the em rule (13.1 pt and two keys' widths:
+ * 23.35 / 27.82 / 34.51 pt at 10 / 14 / 20 pt).
+ */
+export const WORKBOOK_LINED_SIDE_LEGEND_PLOT_TO_NAME_PT = 36.5;
+
 /** From a key to its name (px): half a filled key less 0.37 pt; 2.03 pt after a line's. */
 export function officeLegendKeyToNamePx(keyPx: number, lined: boolean): number {
   return lined ? 2.03 * PT : keyPx / 2 - 0.37 * PT;

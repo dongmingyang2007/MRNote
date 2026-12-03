@@ -31,6 +31,13 @@ import {
   type ListLevelSuffix,
 } from "./listLevelDefinition";
 import { fragmentCarries } from "./paged/fragmentRoles";
+import {
+  listDrawsAsNumbering,
+  mayBeRestyledNumberedParagraph,
+  paragraphStyleNumPr,
+  paragraphStylesById,
+  restyledParagraphListNumbering,
+} from "./restyledParagraphNumbering";
 
 export interface HeadingListNumber {
   readonly label: string;
@@ -190,6 +197,9 @@ export function noteOrderedListRestart(
   itemAttrs: ReadonlyArray<Record<string, unknown> | null | undefined>,
   restarts: Map<string, ListRestartSinceHeading>,
   last: { chain: string | null },
+  /** The list counts on from a restyled paragraph's number before it
+   *  (`restyledListContinues`): it opens no count of its own. */
+  continuesRestyled = false,
 ): void {
   const items = itemAttrs.filter((item) => item?.pageSplitItemContinuation !== true).length;
   if (!fragmentCarries("listLabel", attrs ?? undefined)) {
@@ -203,7 +213,7 @@ export function noteOrderedListRestart(
   if (!chain) return;
   const rawLevel = attrs?.listLevel;
   const level = typeof rawLevel === "number" && Number.isInteger(rawLevel) && rawLevel >= 0 && rawLevel <= 8 ? rawLevel : 0;
-  if (attrs?.listContinue === true) {
+  if (attrs?.listContinue === true || continuesRestyled) {
     const open = restarts.get(chain);
     if (open && open.level === level) open.count += items;
     return;
@@ -213,14 +223,41 @@ export function noteOrderedListRestart(
   restarts.set(chain, { level, value, count: items });
 }
 
+/** The numbering of the last restyled paragraph a walk numbered, until the
+ *  next top-level ordered list (restyledParagraphNumbering). */
+export interface RestyledCount {
+  listChain: string | null;
+  definition: unknown;
+}
+
+/**
+ * Whether the ordered list `attrs` counts on from the restyled paragraph
+ * before it (`pending`), as Word counts one numbering instance whatever the
+ * paragraphs' styles: the next top-level list of that numbering -- of its
+ * chain, or one the import gave no chain whose levels draw as its -- that
+ * states no start of its own (a list continuing anyway, or one Restart
+ * Numbering set, keeps what it states).
+ */
+export function restyledListContinues(
+  attrs: Record<string, unknown> | null | undefined,
+  pending: RestyledCount | null,
+): boolean {
+  if (!pending || !attrs || attrs.listContinue === true) return false;
+  if (attrs.listRestart != null || (typeof attrs.start === "number" && attrs.start !== 1)) return false;
+  const chain = typeof attrs.listChain === "string" ? attrs.listChain : null;
+  if (chain) return chain === pending.listChain;
+  return listDrawsAsNumbering(attrs.listDefinition, pending.definition);
+}
+
 function noteOrderedList(
   node: ProseMirrorNode,
   restarts: Map<string, ListRestartSinceHeading>,
   last: { chain: string | null },
+  continuesRestyled = false,
 ): void {
   const itemAttrs: Record<string, unknown>[] = [];
   node.forEach((item) => itemAttrs.push(item.attrs as Record<string, unknown>));
-  noteOrderedListRestart(node.attrs as Record<string, unknown>, itemAttrs, restarts, last);
+  noteOrderedListRestart(node.attrs as Record<string, unknown>, itemAttrs, restarts, last, continuesRestyled);
 }
 
 /** Word's gallery name of a manual table of contents' content control. */
@@ -250,30 +287,16 @@ export function manualTocTitleListNumbering(
   docAttrs: Record<string, unknown> | null | undefined,
   headingNumberings: Iterable<unknown>,
 ): Record<string, unknown> | null {
-  const definitions = docAttrs?.styleDefinitions as { styles?: unknown } | undefined;
-  const styles = Array.isArray(definitions?.styles) ? (definitions.styles as Record<string, unknown>[]) : [];
-  const byId = new Map<string, Record<string, unknown>>();
-  let tocHeading: Record<string, unknown> | null = null;
-  for (const style of styles) {
-    if (!style || typeof style !== "object" || style.type !== "paragraph" || typeof style.styleId !== "string") continue;
-    if (!byId.has(style.styleId)) byId.set(style.styleId, style);
-    if (!tocHeading && typeof style.name === "string" && style.name.trim().toLowerCase() === "toc heading") tocHeading = style;
-  }
-  // Word's own TOC Heading (toc_word_catalog.json) is based on "Heading1".
-  let style: Record<string, unknown> | undefined = tocHeading ?? byId.get("Heading1");
-  let numPr: { numId: number; ilvl: number } | null = null;
-  const seen = new Set<Record<string, unknown>>();
-  while (style && !seen.has(style)) {
-    seen.add(style);
-    const own = style.numPr as { numId?: unknown; ilvl?: unknown } | undefined;
-    if (own && typeof own === "object" && typeof own.numId === "number") {
-      if (own.numId <= 0) return null;
-      const ilvl = typeof own.ilvl === "number" && Number.isInteger(own.ilvl) ? own.ilvl : 0;
-      numPr = { numId: own.numId, ilvl: Math.min(Math.max(ilvl, 0), 8) };
+  const byId = paragraphStylesById(docAttrs);
+  let tocHeadingId: string | null = null;
+  for (const [id, style] of byId) {
+    if (typeof style.name === "string" && style.name.trim().toLowerCase() === "toc heading") {
+      tocHeadingId = id;
       break;
     }
-    style = typeof style.basedOn === "string" ? byId.get(style.basedOn) : undefined;
   }
+  // Word's own TOC Heading (toc_word_catalog.json) is based on "Heading1".
+  const numPr = paragraphStyleNumPr(byId, tocHeadingId ?? "Heading1");
   if (!numPr) return null;
   for (const numbering of headingNumberings) {
     if (!numbering || typeof numbering !== "object") continue;
@@ -289,6 +312,7 @@ export function manualTocTitleListNumbering(
 const HOLDS_LIST_NUMBERED = new SheetFact(
   (node) =>
     node.type.name === "heading" ||
+    mayBeRestyledNumberedParagraph(node) ||
     (node.type.name === "blockContentControl" && node.attrs.docPartGallery === MANUAL_TOC_GALLERY),
 );
 
@@ -297,6 +321,7 @@ const HOLDS_LIST_NUMBERED_OR_LIST = new SheetFact(
   (node) =>
     node.type.name === "heading" ||
     node.type.name === "orderedList" ||
+    mayBeRestyledNumberedParagraph(node) ||
     (node.type.name === "blockContentControl" && node.attrs.docPartGallery === MANUAL_TOC_GALLERY),
 );
 
@@ -324,9 +349,30 @@ export function headingListNumbers(doc: ProseMirrorNode): ReadonlyMap<number, He
     }
     return titleNumbering ? { source: { listNumbering: titleNumbering } } : null;
   };
-  (countRestarts ? HOLDS_LIST_NUMBERED_OR_LIST : HOLDS_LIST_NUMBERED).descendants(doc, (node, pos) => {
+  // The numbering of the last restyled paragraph numbered, for the next
+  // top-level ordered list (restyledListContinues).
+  let restyled: RestyledCount | null = null;
+  (countRestarts ? HOLDS_LIST_NUMBERED_OR_LIST : HOLDS_LIST_NUMBERED).descendants(doc, (node, pos, parent) => {
     if (countRestarts && node.type.name === "orderedList") {
-      noteOrderedList(node, restarts, lastList);
+      noteOrderedList(node, restarts, lastList, restyledListContinues(node.attrs as Record<string, unknown>, restyled));
+      restyled = null;
+      return false;
+    }
+    // An imported paragraph restyled with a style that numbers
+    // (restyledParagraphNumbering): one item of that numbering, as Word
+    // counts it, drawn and counted like a numbered heading.
+    const restyledNumbering = node.isTextblock && !node.attrs?.source?.listNumbering
+      ? restyledParagraphListNumbering(doc, node, parent)
+      : null;
+    if (restyledNumbering) {
+      if (fragmentCarries("listLabel", node.attrs)) {
+        const number = numberer({ source: { listNumbering: restyledNumbering } }, node.content.size === 0);
+        if (number) numbers.set(pos, number);
+        restyled = {
+          listChain: typeof restyledNumbering.listChain === "string" ? restyledNumbering.listChain : null,
+          definition: restyledNumbering.definition,
+        };
+      }
       return false;
     }
     // A list in another list's item numbers within it, as the table of

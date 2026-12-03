@@ -52,6 +52,29 @@ const COLLABORATIVE_DOCUMENT_ATTR_KEYS = Object.freeze(
   ),
 );
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export const ROOM_STATED_DOCUMENT_ATTRS: ReadonlySet<string> = new Set(["documentDates", "reviewAllResolved"]);
+
+export function isRoomStatedDocumentAttr(key: string): boolean {
+  return ROOM_STATED_DOCUMENT_ATTRS.has(key);
+}
+
 export interface CollaborativeDocumentAttrsPatch {
   readonly values: Readonly<Record<string, unknown>>;
   readonly removed: readonly string[];
@@ -411,6 +434,11 @@ function encodeCollaborativeDocumentAttrs(
 ): Record<string, JsonValue> {
   const encoded: Record<string, JsonValue> = {};
   for (const key of COLLABORATIVE_DOCUMENT_ATTR_KEYS) {
+    if (ROOM_STATED_DOCUMENT_ATTRS.has(key)) {
+      // Never this view's to write: the room's own statement, or none.
+      if (Object.prototype.hasOwnProperty.call(previous, key)) encoded[key] = previous[key];
+      continue;
+    }
     const raw = jsonClone(attrs[key]);
     if (raw === undefined) continue;
     encoded[key] = encodeCollaborativeValue(
@@ -497,16 +525,36 @@ function changedDocumentAttrs(
   return { values: Object.freeze(values), removed };
 }
 
+/** `encoded` without the attributes this view never writes. */
+function withoutRoomStated(
+  encoded: Readonly<Record<string, JsonValue>>,
+): Readonly<Record<string, JsonValue>> {
+  if (![...ROOM_STATED_DOCUMENT_ATTRS].some((key) => Object.prototype.hasOwnProperty.call(encoded, key))) {
+    return encoded;
+  }
+  return Object.fromEntries(Object.entries(encoded).filter(([key]) => !ROOM_STATED_DOCUMENT_ATTRS.has(key)));
+}
+
+/** A key of the shared map no write of this view removes: an attribute it
+ * never writes, or one it does not know at all (a newer build's). */
+function keptInRoom(key: string): boolean {
+  return ROOM_STATED_DOCUMENT_ATTRS.has(key) || !Object.prototype.hasOwnProperty.call(DOCUMENT_ATTRIBUTE_CAPABILITIES, key);
+}
+
 function writeCollaborativeDocumentAttrs(
   map: Y.Map<unknown>,
-  next: Readonly<Record<string, JsonValue>>,
-  previous: Readonly<Record<string, JsonValue>>,
+  nextStated: Readonly<Record<string, JsonValue>>,
+  previousStated: Readonly<Record<string, JsonValue>>,
 ): boolean {
+  // Whatever the two say of an attribute this view never writes, the room
+  // keeps its own: the key is in neither side of the write (left alone).
+  const next = withoutRoomStated(nextStated);
+  const previous = withoutRoomStated(previousStated);
   const seedStructured = needsStructuredSeed(map, next);
   if (!seedStructured && jsonEquals(previous, next)) return false;
   let touched = seedStructured;
   const write = () => {
-    if (seedStructured) applyJsonToYMap(map, next);
+    if (seedStructured) applyJsonToYMap(map, next, keptInRoom);
     else touched = applyJsonDelta(map, next, previous);
   };
   if (map.doc) map.doc.transact(write, LOCAL_DOCUMENT_ATTRS_ORIGIN);
@@ -519,6 +567,37 @@ export function readCollaborativeDocumentAttrs(
 ): Readonly<Record<string, unknown>> {
   return decodeCollaborativeDocumentAttrs(encodedAttrsFromMap(map));
 }
+
+/** Whether `key` is a document attribute this build does not know at all (a
+ * newer build's): no editor here holds it, and the room keeps it. */
+export function isUnknownDocumentAttr(key: string): boolean {
+  return !Object.prototype.hasOwnProperty.call(DOCUMENT_ATTRIBUTE_CAPABILITIES, key);
+}
+
+/**
+ * The document attributes the room holds that this build does not know: a
+ * newer build's, read as the room states them (the same reading as a known
+ * attribute's value). The view cannot hold them; the room's projection and
+ * the body a save sends carry them as they are (document-page-causal-model),
+ * and no write of this view touches them (writeCollaborativeDocumentAttrs).
+ * Until web protocol 4 a page refused to read such a room at all.
+ */
+export function readPassedThroughDocumentAttrs(
+  map: Y.Map<unknown>,
+): Readonly<Record<string, unknown>> {
+  let unknown = false;
+  for (const key of map.keys()) if (isUnknownDocumentAttr(key)) { unknown = true; break; }
+  if (!unknown) return NO_PASSED_THROUGH_ATTRS;
+  const raw = yToJson(map);
+  const passed: Record<string, unknown> = {};
+  if (isRecord(raw)) {
+    for (const [key, value] of Object.entries(raw)) {
+      if (isUnknownDocumentAttr(key) && value !== undefined) passed[key] = decodeCollaborativeValue(value as JsonValue);
+    }
+  }
+  return Object.freeze(passed);
+}
+const NO_PASSED_THROUGH_ATTRS: Readonly<Record<string, unknown>> = Object.freeze({});
 
 export function publishCollaborativeDocumentAttrs(
   map: Y.Map<unknown>,
@@ -626,6 +705,7 @@ export function bindCollaborativeDocumentAttrs(
       const missing = COLLABORATIVE_DOCUMENT_ATTR_KEYS.filter(
         (key) =>
           attrs[key] !== undefined &&
+          !ROOM_STATED_DOCUMENT_ATTRS.has(key) &&
           !Object.prototype.hasOwnProperty.call(previousEncoded, key),
       );
       if (missing.length === 0 && !needsStructuredSeed(map, previousEncoded)) {

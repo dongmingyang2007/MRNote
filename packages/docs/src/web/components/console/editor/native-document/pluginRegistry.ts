@@ -34,6 +34,7 @@ import { PasteIntoList } from "./pasteIntoList";
 import { PlainTextBlankLines } from "./plainTextPaste";
 import { JustifiedSpaceShrink } from "./justifiedSpaceShrink";
 import { DocumentEngineLineBreaks } from "./documentEngineLineBreaks";
+import ParagraphEndCaretAnchor from "./paragraphEndCaretAnchor";
 import { FloatingTableAnchor } from "@mrnote/core/web/components/console/editor/native-document/floatingTableAnchor.ts";
 import { CellPictureHost } from "./cellPictureHost";
 import { SectionLineGrid } from "@mrnote/core/web/components/console/editor/native-document/sectionLineGrid.ts";
@@ -45,6 +46,7 @@ import { isSavableDocumentUrl } from "@mrnote/core/web/lib/document-url-rules.ts
 import { documentShapeRelativeHeight } from "@mrnote/core/web/lib/document-shapes.ts";
 import { Extension, InputRule, mergeAttributes } from "@tiptap/core";
 import { createDocumentPictureObjectsExtension } from "@mrnote/core/web/lib/document-picture-objects-upload.ts";
+import { createDocumentWebPicturesExtension } from "./documentWebPictures";
 import { installProseMirrorResilience, staleTransactionRebasePlugin } from "@mrnote/core/web/lib/editor/prosemirror-resilience.ts";
 import { ReactCommitSelectionGuard } from "@mrnote/core/web/lib/editor/react-commit-selection-guard.ts";
 import { PendingDomSelection } from "@mrnote/core/web/lib/editor/pending-dom-selection.ts";
@@ -53,8 +55,10 @@ import { InkLightLayer } from "@mrnote/core/web/components/console/editor/native
 import { SaveTextWarmup } from "./paged/saveTextWarmup";
 import StarterKit from "@tiptap/starter-kit";
 import { DocumentHardBreakRunFormat } from "@mrnote/core/web/components/console/editor/native-document/documentHardBreakRunFormat.ts";
+import { AtomCommentCarrier } from "./atomCommentCarrier";
 import { AtomTrackedInsertionCarrier } from "./atomTrackedInsertionCarrier";
 import { DocumentInlineAtomRunStyle } from "@mrnote/core/web/components/console/editor/native-document/inlineAtomRunStyle.ts";
+import { DocumentInlineAtomRoomMarks } from "@mrnote/core/web/components/console/editor/native-document/inlineAtomRoomMarks.ts";
 import { DocumentDomReadParser } from "./documentDomReadParser";
 import Image from "@tiptap/extension-image";
 import HorizontalRule from "@tiptap/extension-horizontal-rule";
@@ -753,6 +757,10 @@ interface NativeDocumentPluginRegistryOptions {
    * matching Word and the tests that build the registry with no options.
    */
   getAutoCorrectEnabled?: () => boolean;
+  /** Whether this window holds the page's write access now (NoteEditor's
+   * shell write gate): housekeeping that saves (a `data:` picture moved to
+   * the page's picture objects) waits for it. */
+  getWriteAllowed?: () => boolean;
   /**
    * The print surface (DocumentPrintSurface): nobody reads the pages while
    * they are laid out, so the page ledger lays the far ones out at once
@@ -760,6 +768,8 @@ interface NativeDocumentPluginRegistryOptions {
    * `false` (the editor's pace).
    */
   printSurface?: boolean;
+  /** The interface locale, for values the object graph formats (live fields). */
+  getLocale?: () => string;
 }
 
 function createCodeBlockExtension(lowlight: Lowlight): AnyExtension {
@@ -2400,18 +2410,7 @@ const DocumentTableDesignAuthorityCommands = Extension.create({
   },
 });
 
-export function createNativeDocumentPluginRegistry({
-  lowlight,
-  pageId,
-  placeholder,
-  translate,
-  notebookId,
-  getNotebookId,
-  disableHistory = false,
-  guestMode = false,
-  getAutoCorrectEnabled,
-  printSurface = false,
-}: NativeDocumentPluginRegistryOptions): NativeDocumentPluginRegistry {
+export function createNativeDocumentPluginRegistry({ lowlight, pageId, placeholder, translate, notebookId, getNotebookId, disableHistory = false, guestMode = false, getAutoCorrectEnabled, getWriteAllowed, printSurface = false }: NativeDocumentPluginRegistryOptions): NativeDocumentPluginRegistry {
   const resolveNotebookId = (): string | null =>
     getNotebookId ? getNotebookId() : (notebookId ?? null);
   const equationCopy = equationRibbonCopy(translate);
@@ -2442,6 +2441,12 @@ export function createNativeDocumentPluginRegistry({
     rotate: translate("presentation.rotateHandle"),
     followLink: followLinkHint(translate("editor.imageLinkHint"), isMacPlatform()),
     drawing: translate("editor.imageDrawing"),
+    webPicture: {
+      embed: translate("editor.webPictureEmbed"),
+      embedding: translate("editor.webPictureEmbedding"),
+      notEmbedded: translate("editor.webPictureNotEmbedded"),
+      failed: translate("editor.webPictureFailed"),
+    },
   };
   const documentShapeLabels = {
     shape: translate("document.shape.label"),
@@ -2595,9 +2600,15 @@ export function createNativeDocumentPluginRegistry({
         DocumentHardBreakRunFormat,
         // A tracked insertion on an inline atom, carried through the room (WUA 045/228).
         AtomTrackedInsertionCarrier,
+        // The comment ranges a field or cross-reference stands in, carried
+        // through the room the same way (corpus R520-D05, R08-D31).
+        AtomCommentCarrier,
         // A field's, cross-reference's or phonetic guide's own formatting
         // rides on its `runStyle` attribute, which the room and Word keep.
         DocumentInlineAtomRunStyle,
+        // Any other mark of an inline atom (a bookmark around a field or a
+        // footnote reference) rides on its `roomMarks` through the room (R545-D02).
+        DocumentInlineAtomRoomMarks,
         // The caret after a field or cross-reference is drawn.
         DocumentInlineAtomCaret,
         // Keep Source Formatting pastes a paragraph's formatting with its mark.
@@ -3523,6 +3534,10 @@ export function createNativeDocumentPluginRegistry({
         FormattingMarks.configure({
           presentation: formattingMarksPresentation((key) => translate(key)),
         }),
+        // WebKit: a collapsed caret at a paragraph's end keeps a place on its
+        // line (a widget of no width), so a key typed there is not put at the
+        // next paragraph's start. View only, never document content.
+        ParagraphEndCaretAnchor,
         // Paged EDITING seams (view-only sheet boundaries BETWEEN top-level
         // blocks, driven by the layout snapshot). ADDITIVE: without the host
         // dispatching seams the plugin renders nothing and the document is
@@ -3592,7 +3607,24 @@ export function createNativeDocumentPluginRegistry({
         // An inserted, pasted or dropped picture is stored beside the page
         // and named by digest (lib/document-picture-objects-upload), so a
         // page of photos never outgrows the page budget and stops saving.
-        ...(guestMode ? [] : [createDocumentPictureObjectsExtension({ getPageId: () => pageId })]),
+        ...(guestMode ? [] : [createDocumentPictureObjectsExtension({ getPageId: () => pageId, canWrite: getWriteAllowed })]),
+        // A picture pasted from a web page names its address: the paste
+        // fetches it into the page; one the page already names is fetched by
+        // its own "Embed picture" button (documentWebPictures).
+        ...(guestMode
+          ? []
+          : [
+              createDocumentWebPicturesExtension({
+                getPageId: () => pageId,
+                onPasteUnavailable: (count) =>
+                  toast({
+                    title: translate("editor.webPicturesPasteUnavailable", { count }),
+                    description: translate("editor.webPicturesPasteUnavailableHint"),
+                  }),
+                onEmbedUnavailable: () =>
+                  toast({ title: translate("editor.webPictureFailed"), variant: "destructive" }),
+              }),
+            ]),
         // The editor's last document versions, so a transaction made on one
         // of them is rebased rather than refused (lib/editor/prosemirror-resilience).
         Extension.create({ name: "staleTransactionRebase", addProseMirrorPlugins: () => [staleTransactionRebasePlugin()] }),
@@ -3732,6 +3764,15 @@ export function createNativeDocumentPluginRegistry({
           },
         }),
       ],
+    },
+    {
+      
+      id: "host-nodes",
+      extensions: [],
+    },
+    {
+      id: "host-node-stand-ins",
+      extensions: [],
     },
     {
       id: "wikilink-suggestion",

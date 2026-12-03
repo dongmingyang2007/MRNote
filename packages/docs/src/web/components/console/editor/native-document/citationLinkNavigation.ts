@@ -7,7 +7,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
-import { openCitationHref, parseCitationHref } from "@mrnote/core/web/lib/answer-citation-links.ts";
+import { openAppPageHref, openCitationHref, parseCitationHref } from "@mrnote/core/web/lib/answer-citation-links.ts";
 
 /**
  * An AI answer's citation pasted or applied into a document (lib/answer-report)
@@ -23,11 +23,14 @@ function followCitationLink(view: EditorView, event: MouseEvent): boolean {
   const anchor = target.closest<HTMLAnchorElement>("a[href]");
   if (!anchor || !view.dom.contains(anchor)) return false;
   const href = anchor.getAttribute("href") || "";
-  if (!parseCitationHref(href)) return false;
+  
+  // its subpage) opens that page's window the same way.
+  const cited = parseCitationHref(href) !== null;
+  if (!cited && true) return false;
   const follow = event.metaKey || event.ctrlKey || event.button === 1 || !view.editable;
   if (!follow) return false;
   event.preventDefault();
-  return openCitationHref(href);
+  return cited ? openCitationHref(href) : openAppPageHref(href);
 }
 
 export const CitationLinkNavigation = Extension.create({

@@ -113,6 +113,11 @@ interface EditorProps {
    * pre-set to specific people.
    */
   suggestedViewerUserIds?: readonly string[];
+  
+
+
+
+  extraSections?: ReactNode;
 }
 
 interface Props extends EditorProps {
@@ -259,6 +264,7 @@ function PagePermissionEditorScope({
   heading,
   onAccountRetired,
   shell,
+  extraSections,
 }: EditorScopeProps) {
   const t = useTranslations("console-notebooks");
   const [loaded, setLoaded] = useState<{
@@ -1002,6 +1008,7 @@ function PagePermissionEditorScope({
       {staleRecipients ? (
         <p className={styles.hint}>{t("pageCollab.sheet.staleRecipients")}</p>
       ) : null}
+      {extraSections}
       <Reveal show={Boolean(error)} className={sheetStyles.fold}>
         {error ? (
           <p className={styles.error} role="alert">

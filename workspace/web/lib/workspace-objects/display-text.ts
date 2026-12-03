@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { ObjectSnapshot } from "./adapters";
 
 const STARTS_WITH_RECORD = /^[ \t]*\[\[MRNOTE_/u;

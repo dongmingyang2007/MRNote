@@ -412,3 +412,31 @@
     inset: min(0px, calc((100% - var(--touch-hit-min, 44px)) / 2));
   }
 }
+
+ 
+.inline[data-compact="true"] {
+  width: auto;
+  padding: 0 2px;
+}
+
+.inline[data-compact="true"] .track {
+  width: auto;
+  cursor: default;
+}
+
+.inline[data-compact="true"] .rail {
+  display: none;
+}
+
+.inline[data-compact="true"] .thumb.thumb {
+  position: relative;
+  top: auto;
+  left: auto;
+  translate: none;
+  cursor: pointer;
+}
+
+ 
+:global(html[data-desk-moving]) .inline {
+  backdrop-filter: none !important;
+}

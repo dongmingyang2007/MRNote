@@ -17,6 +17,7 @@
  */
 
 import presentationChrome from "@mrnote/core/web/lib/presentation/presentation-window-shell.module.css";
+import { useMeasuredLeadingVersion } from "@mrnote/core/web/lib/presentation/measured-leading.ts";
 import { hasLayoutGeometry } from "@mrnote/core/web/lib/presentation-object-buttons.ts";
 import type { PresentationTableBlock, PresentationBlock } from "@mrnote/core/web/components/console/editor/native-document/documentCommands.ts";
 import {
@@ -539,7 +540,15 @@ const PresentationCanvasTableCell = memo(function PresentationCanvasTableCell({
           }
         } else {
           const previous = L().tableCellInputRefs.current.get(key);
-          if (previous) detachedTableCellFields.set(key, previous);
+          if (previous) {
+            detachedTableCellFields.set(key, previous);
+            // Only the same commit's attach reads it (the ref detached and
+            // attached around the same field); a field that does not come
+            // back (its window closed) is not kept by this module (M1-3).
+            queueMicrotask(() => {
+              if (detachedTableCellFields.get(key) === previous) detachedTableCellFields.delete(key);
+            });
+          }
           if (
             previous?.isConnected &&
             previous.contains(previous.ownerDocument.activeElement) &&
@@ -1114,6 +1123,8 @@ export function PresentationCanvasTableBlock({ ctl }: { ctl: PresentationCanvasT
   // A built-in style the table names but does not carry draws from the served
   // gallery looks: draw again when they land.
   useOfficeDataVersion("presentation-table-styles");
+  // And when the browser's half boxes of its cells' faces are measured (GAP K9f): this table alone.
+  useMeasuredLeadingVersion();
   // The controls every cell's handlers read when they run (see
   // `PresentationCanvasTableCell`): set as each render commits.
   const liveCtl = useRef(ctl);

@@ -334,7 +334,7 @@
   background: linear-gradient(90deg, transparent 3px, color-mix(in srgb, var(--console-accent, #0d9488) 40%, transparent) 3px, color-mix(in srgb, var(--console-accent, #0d9488) 40%, transparent) 5px, transparent 5px);
 }
 
-
+ 
 .filtersMeasure {
   position: absolute;
   top: 0;

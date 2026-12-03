@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import {
   objectEditorKindOf,
   parseObjectAddress,
@@ -54,6 +57,10 @@ export interface ObjectSnapshotOptions {
    * (their values, as shown), whatever the adapter otherwise draws for it.
    */
   form?: "cells";
+  
+
+
+
 
   pixelRatio?: number;
 }
@@ -98,6 +105,10 @@ export type ObjectSnapshot = {
       rowHeights?: number[];
     }
   | { type: "image"; src: string; alt: string }
+  
+
+
+
 
   | { type: "error"; reason: string; code?: string }
   /** Sanitised by the HOST before it is shown (lib/workspace-objects/sanitize). */
@@ -115,27 +126,54 @@ export type ObjectSnapshot = {
 export interface ObjectMountContext {
   /** False: the surrounding document is read-only; mount must not edit. */
   editable: boolean;
-
+  /**
+   * Where the editor is mounted: in the block itself (absent: as before), or in the side panel beside the page
+   * (CONTRACTS 11.6b item 2) -- there the editor takes its compact form: no full ribbon (a single-line one or only
+   * its own few tools), no connection / permission bar of a window; it shows and selects the addressed object.
+   */
   surface?: "block" | "side-panel";
   theme: "light" | "dark";
   /** The address of the block hosting this mount (for the references table). */
   hostAddress: ObjectAddress | null;
   /** The mount's content size changed; the host re-measures for pagination. */
   onResize?: (size: { width: number; height: number }) => void;
+  
+
+
+
 
   onStatus?: (status: ObjectStatus | "syncing" | "synced" | ObjectSaveStatus | ObjectSaveWord, detail?: ObjectSaveDetail) => void;
-
+  /**
+   * v1.2 (CONTRACTS §2): the page-level context for an editor mounted as a
+   * React root of its own. Wrap what you render in it and the tree has what
+   * a notebook window gives its editor: the workspace scope of the object's
+   * notebook (PageWorkspaceScopeProvider; the page's authority and writable
+   * state read through it) and the host's translations. Adapters need no
+   * wrapper of their own. Absent on a host older than v1.2: render as before.
+   */
   withPageContext?: (children: import("react").ReactNode) => import("react").ReactNode;
   /** v1.2: the host page's own workspace scope (null while unknown). For adapters that are not React. */
   pageWorkspaceId?: string | null;
-
+  /**
+   * The embed is locked as read-only (CONTRACTS 2.x / 17.8), apart from whether the page may be changed
+   * (`editable`): an object whose use is not an edit of the page (an AI window) is shown, unusable, only
+   * when locked. Absent on older hosts (read as not locked). Delivered again through `update`.
+   */
   locked?: boolean;
 }
 
+/**
+ * The save state of a mounted editor, reported through `onStatus` (CONTRACTS 11.6b): `saving` while a save is under
+ * way, `saved` when everything is saved, `unsaved` when there are changes not yet saved, `failed` when a save did not
+ * go through (`reason`: words for the person, in the page's language).
+ */
 export interface ObjectSaveStatus {
   save: "saving" | "saved" | "unsaved" | "failed";
   reason?: string;
 }
+
+
+
 
 export type ObjectSaveWord = "saving" | "saved" | "unsaved" | "save-failed";
 export interface ObjectSaveDetail {
@@ -147,11 +185,14 @@ export interface ObjectSaveDetail {
 export interface ObjectMount {
   /** Remove everything the mount added and release its listeners. */
   destroy(): void;
-
+  /**
+   * Save what is not yet saved, now; resolves true when everything is saved (CONTRACTS 11.6b: the side panel calls it
+   * before it closes or holds another object, and stays open when it answers false).
+   */
   flush?(): Promise<boolean>;
   /** Try the failed save again (the host's "Retry"). */
   retry?(): void;
-
+   
   retrySave?(): void;
   /**
    * Move keyboard focus into the mounted editor; with `at` (a point in the page, CSS px from the viewport), with the
@@ -172,6 +213,11 @@ export type ObjectExportFallback =
   | { type: "value"; text: string; value: string | number | boolean | null; numberFormat?: string; href?: string }
   /** The editor writes its own native part (a chart with cached data, an OLE-free table). */
   | { type: "native"; part: string; payload: unknown; href?: string };
+
+
+
+
+
 
 export interface ObjectRevealView {
   mode: "canvas" | "classic";
@@ -239,7 +285,18 @@ export interface ObjectAdapter {
   reveal(address: ObjectAddress, options: ObjectRevealOptions): Promise<boolean>;
   /** A read-only rendering for mirrors and hover previews. */
   snapshot(address: ObjectAddress, options: ObjectSnapshotOptions): Promise<ObjectSnapshot>;
-
+  /**
+   * The box an embedded object of this address most likely has, in CSS px,
+   * said at once and from the address alone (no I/O): the host holds it
+   * while the node does not yet carry the object's real size, so a block
+   * seen for the first time does not start as a strip and grow when its
+   * snapshot arrives (CONTRACTS 11.6 rule 4). The real size, from the first
+   * snapshot's `intrinsic`, replaces it and is kept in the node. Absent or
+   * null: the host has nothing to hold. `exact: true` says the size is the
+   * object's own (its address states it, or this browser has measured it
+   * before): a node made now is given it at once (`referenceNode`), so the
+   * document never holds an embedded object without its size.
+   */
   provisionalBox?(address: ObjectAddress): { width: number; height: number; exact?: boolean } | null;
   /**
    * For an address whose object cannot be told any more ("unlocated"): have
@@ -278,6 +335,11 @@ export interface ObjectAdapter {
 const adapters = new Map<ObjectEditorKind, ObjectAdapter>();
 const registryListeners = new Set<(kind: ObjectEditorKind) => void>();
 
+
+
+
+
+
 export function registerObjectAdapter(kind: ObjectEditorKind, adapter: ObjectAdapter): () => void {
   adapters.set(kind, adapter);
   registryListeners.forEach((listener) => listener(kind));
@@ -293,6 +355,7 @@ export function getObjectAdapter(kind: ObjectEditorKind | null | undefined): Obj
   return kind ? (adapters.get(kind) ?? null) : null;
 }
 
+ 
 export function onObjectAdapterChange(listener: (kind: ObjectEditorKind) => void): () => void {
   registryListeners.add(listener);
   return () => registryListeners.delete(listener);

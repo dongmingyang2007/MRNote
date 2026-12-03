@@ -67,3 +67,26 @@ export function conditionalIconImage(iconSet: string, index: number, count: numb
   }
   return undefined;
 }
+
+/**
+ * The icon's image once it is ready, for a drawing that can wait (Copy as
+ * Picture, Export > Picture): undefined when it cannot be made within
+ * `timeoutMs`.
+ */
+export function conditionalIconImageReady(iconSet: string, index: number, count: number, timeoutMs = 3_000): Promise<HTMLImageElement | undefined> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (image: HTMLImageElement | undefined) => {
+      if (settled) return;
+      settled = true;
+      resolve(image);
+    };
+    // Every arrival wakes every waiter: ask again until this one is in.
+    const ask = () => {
+      const image = conditionalIconImage(iconSet, index, count, ask);
+      if (image) finish(image);
+    };
+    ask();
+    setTimeout(() => finish(undefined), timeoutMs);
+  });
+}

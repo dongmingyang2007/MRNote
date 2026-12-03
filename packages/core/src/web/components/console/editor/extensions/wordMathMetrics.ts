@@ -659,7 +659,77 @@ export function applyWordDisplayMathBox(preview: HTMLElement, latex: string | nu
 }
 
 /** The same for an equation in a line of text (wordInlineMathExtents). */
+/**
+ * An Equation Editor 3.x / MathType object read as math (docx reading 479,
+ * the import's `oleBox`): Word draws the object's preview picture, never the
+ * formula, so its line is laid out on the picture's box -- the object's VML
+ * width and height, lowered by its run's `w:position` (corpus R537-D88: a
+ * 114 pt matrix among the words, an in-line x of 18.45 pt lowered 6 pt;
+ * typeset by KaTeX they took less room and the page ran three sheets to
+ * Word's four). The formula is set in that box while it is still the LaTeX
+ * the box was read with; an edited one takes its own.
+ */
+export const OLE_MATH_BOX_ATTR = "data-ole-math-box";
+
+export interface OleMathBox {
+  /** Points. */
+  readonly width: number;
+  readonly height: number;
+  /** How far the box's bottom stands below the baseline (negative: above). */
+  readonly lowered: number;
+}
+
+/** The node's `oleBox` while `latex` is still the formula it was read with. */
+export function oleMathBoxOf(value: unknown, latex: string): OleMathBox | null {
+  if (!value || typeof value !== "object") return null;
+  const box = value as { width?: unknown; height?: unknown; lowered?: unknown; latex?: unknown };
+  if (box.latex !== latex) return null;
+  const width = Number(box.width);
+  const height = Number(box.height);
+  const lowered = Number(box.lowered ?? 0);
+  if (!(width > 0 && width <= 1584 && height > 0 && height <= 1584 && Number.isFinite(lowered) && Math.abs(lowered) <= 1584)) return null;
+  return { width, height, lowered };
+}
+
+/** The box `applyOleInlineMathBox` put on `preview`, in CSS px (the layout
+ * engine's formula box: no typesetting needed). */
+export function oleMathBoxOfPreview(preview: HTMLElement): { width: number; height: number; depth: number } | null {
+  const value = preview.getAttribute(OLE_MATH_BOX_ATTR);
+  if (!value) return null;
+  const [width, height, lowered] = value.split(" ").map(Number);
+  if (!(width > 0 && height > 0 && Number.isFinite(lowered))) return null;
+  const px = 96 / 72;
+  const depth = Math.max(0, lowered);
+  return { width: width * px, height: (height + Math.max(0, -lowered)) * px, depth: depth * px };
+}
+
+/**
+ * Word's box for an equation object's preview on `preview` (Word's box
+ * attribute with the preview's ascent and descent, and the object's width);
+ * false, the attribute gone, for no box.
+ */
+export function applyOleInlineMathBox(preview: HTMLElement, box: OleMathBox | null): boolean {
+  if (!box) {
+    if (preview.hasAttribute(OLE_MATH_BOX_ATTR)) {
+      preview.removeAttribute(OLE_MATH_BOX_ATTR);
+      preview.style.removeProperty("--ole-math-width");
+    }
+    return false;
+  }
+  if (preview.hasAttribute(WORD_MATH_LINES_ATTR)) preview.removeAttribute(WORD_MATH_LINES_ATTR);
+  const descent = Math.max(0, box.lowered);
+  const ascent = box.height - box.lowered;
+  const stated = `${box.width} ${box.height} ${box.lowered}`;
+  if (preview.getAttribute(OLE_MATH_BOX_ATTR) !== stated) preview.setAttribute(OLE_MATH_BOX_ATTR, stated);
+  if (preview.getAttribute(WORD_MATH_BOX_ATTR) !== "true") preview.setAttribute(WORD_MATH_BOX_ATTR, "true");
+  preview.style.setProperty("--word-math-ascent", `${ascent}pt`);
+  preview.style.setProperty("--word-math-descent", `${descent}pt`);
+  preview.style.setProperty("--ole-math-width", `${box.width}pt`);
+  return true;
+}
+
 export function applyWordInlineMathBox(preview: HTMLElement, latex: string | null): void {
+  applyOleInlineMathBox(preview, null);
   const box = latex ? wordInlineMathExtents(latex) : null;
   const lines = !box && latex ? wordInlineMathLineExtents(latex) : null;
   if (lines) {

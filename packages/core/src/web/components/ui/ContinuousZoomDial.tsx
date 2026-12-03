@@ -26,9 +26,11 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 
 import {
+  ContinuousZoomCompactContext,
   ContinuousZoomDialPopover,
   ContinuousZoomPanelContext,
 } from "./ContinuousZoomDialPopover";
@@ -137,6 +139,8 @@ export interface ContinuousZoomDialProps {
   /** Where the levels open from the thumb: above it on a status bar. */
   menuSide?: "top" | "bottom";
   menuAlign?: "start" | "center" | "end";
+  /** Items the levels menu offers after its levels (the canvas's Fit all content). */
+  menuExtra?: ReactNode;
 }
 
 interface ZoomScale {
@@ -224,9 +228,12 @@ export function ContinuousZoomDial({
   listLabel,
   menuSide = "bottom",
   menuAlign = "center",
+  menuExtra,
 }: ContinuousZoomDialProps) {
   const t = useTranslations("common");
   const panel = useContext(ContinuousZoomPanelContext);
+  // The compact form: the value alone (no rail, no drag); a press opens the levels. Never inside a panel.
+  const compact = useContext(ContinuousZoomCompactContext) && !panel;
   const position = clampUnit(valueToPosition(value, min, max));
   const rootRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -726,7 +733,7 @@ export function ContinuousZoomDial({
       ref={trackRef}
       className={styles.track}
       data-testid={testId("track")}
-      onPointerDown={onTrackPointerDown}
+      onPointerDown={compact ? undefined : onTrackPointerDown}
     >
       <span className={styles.rail} aria-hidden="true">
         <span className={styles.fill} />
@@ -756,10 +763,10 @@ export function ContinuousZoomDial({
         tabIndex={disabled ? -1 : 0}
         data-testid={testId("dial")}
         data-open={menuOpen ? "true" : undefined}
-        onPointerDown={onThumbPointerDown}
-        onPointerMove={onThumbPointerMove}
-        onPointerUp={endThumbDrag}
-        onPointerCancel={endThumbDrag}
+        onPointerDown={compact ? () => { wasOpenRef.current = menuOpenRef.current; } : onThumbPointerDown}
+        onPointerMove={compact ? undefined : onThumbPointerMove}
+        onPointerUp={compact ? undefined : endThumbDrag}
+        onPointerCancel={compact ? undefined : endThumbDrag}
         onClick={onThumbClick}
         onKeyDown={onThumbKeyDown}
       >
@@ -831,6 +838,7 @@ export function ContinuousZoomDial({
     "data-testid": testId("control"),
     "data-resetting": moving === "reset" ? "true" : "false",
     "data-moving": moving ? "true" : "false",
+    "data-compact": compact ? "true" : undefined,
     style,
   };
 
@@ -839,6 +847,7 @@ export function ContinuousZoomDial({
       <div {...rootProps}>
         {slider}
         {list}
+        {menuExtra}
       </div>
     );
   }
@@ -859,6 +868,7 @@ export function ContinuousZoomDial({
         trigger={<span className={styles.menuAnchor} aria-hidden="true" />}
       >
         {list}
+        {menuExtra}
       </ContinuousZoomDialPopover>
       ) : (
         <span className={styles.menuAnchor} aria-hidden="true" />

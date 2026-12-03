@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { BoardElement, BoardOp } from "./model";
 import { wireOf } from "./ppt/canvas-connectors";
 
@@ -67,6 +70,13 @@ export function boardOwnsKey(target: EventTarget | null, active: Element | null)
   if (!resting || resting === resting.ownerDocument?.body || resting === resting.ownerDocument?.documentElement) return true;
   return Boolean(resting.closest(THE_CANVAS));
 }
+
+
+
+
+
+
+
 
 export function pressTakesBoardKeys(target: EventTarget | null): boolean {
   const element = target as Element | null;

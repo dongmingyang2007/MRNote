@@ -1,6 +1,19 @@
-
 "use client";
 
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -12,9 +25,11 @@ import { meetingNoteKey, meetingNotesFor, meetingNotesWords, openMeetingNotes, t
 export interface MeetingNotesState {
   readonly pages: ReadonlyMap<string, string>;
   readonly busy: string | null;
+  
 
   readonly open: (event: MeetingEvent, transcribe?: boolean, cadence?: string | null) => void;
 }
+
 
 const TRANSCRIBE_LEAD_MS = 15 * 60_000;
 
@@ -59,7 +74,7 @@ export function useMeetingNotes(
         notebookId,
         event,
         existingPageId: pages.get(key) ?? null,
-
+        
         labels: meetingLabels((name, values) => t(name as never, values as never), locale) as Record<string, string>,
         untitled: t("common.untitled"),
         locale,

@@ -18,7 +18,7 @@
  * layout receipts. They ride the request as values, or as the page version at
  * which this author holds them unchanged from what is stored.
  */
-import { documentCausalSemanticContent, markDocumentSaveBody } from "./document-page-causal-model";
+import { documentCausalSemanticContent, documentSemanticAgrees, markDocumentSaveBody, withRoomOnlyDocumentAttributes } from "./document-page-causal-model";
 import { jsonEquals, type JsonValue } from "./json-crdt";
 import {
   compareStringsByCodePoint, pythonCanonicalJson, pythonCanonicalJsonSha256, pythonDefaultSortedJson,
@@ -221,7 +221,8 @@ export async function namePageCausalBody(
     const sha256 = await pythonCanonicalJsonSha256(shared);
     // The author's layout receipts describe the body only while its own
     // content is what the update says (retainDocumentCausalSaveProjection).
-    const mirrors = known.mirrors ?? jsonEquals(projection, documentCausalSemanticContent(authored));
+    const mirrors = known.mirrors ?? documentSemanticAgrees(
+      projection, documentCausalSemanticContent(withRoomOnlyDocumentAttributes(authored, projection)));
     const carried = mirrors ? privateLayout(authored) : {};
     const withLayout = Object.keys(carried).length
       ? { ...shared, attrs: { ...(record(shared.attrs) ? shared.attrs : {}), ...carried } } as Body

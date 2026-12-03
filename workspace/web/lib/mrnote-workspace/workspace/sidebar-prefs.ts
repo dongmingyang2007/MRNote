@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useSyncExternalStore } from "react";
 
 import { apiGet, apiPatch } from "@/lib/api";
@@ -156,9 +159,9 @@ export function useSidebarPrefs(): SidebarPrefs {
   return useSyncExternalStore(subscribe, readSidebarPrefs, () => DEFAULT_SIDEBAR_PREFS);
 }
 
-// --- the mode: Home / Chat / Calendar (this browser only) ---------------------------------
+// --- the mode: Home / Chat / Calendar / Messages (this browser only) ---------------------------------
 
-export const SIDEBAR_MODES = ["home", "chat", "calendar"] as const;
+export const SIDEBAR_MODES = ["home", "chat", "calendar", "messages"] as const;
 export type SidebarMode = (typeof SIDEBAR_MODES)[number];
 
 export function readSidebarMode(): SidebarMode {

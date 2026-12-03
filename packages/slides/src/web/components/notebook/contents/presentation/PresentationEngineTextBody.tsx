@@ -24,7 +24,13 @@
  * plan, `lib/text-engine/PLAN-phase2.md`); the canvas follows with its caret.
  */
 
-import { createContext, Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import {
+  PresentationPrintHeadingContext,
+  PresentationPrintSemanticsContext,
+  presentationPrintSlideLink,
+  primaryLanguage,
+} from "../../../../lib/presentation/print-semantics";
+import { Children, cloneElement, createContext, Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { officeTextPaintFlatFill, officeTextSvgFill } from "@mrnote/core/web/lib/office-text-paint.ts";
 import {
   layoutOfficeTextBody,
@@ -41,7 +47,7 @@ import { OFFICE_TEXT_MARKER_ATTRIBUTE } from "@mrnote/core/web/lib/presentation/
 import { onTextEngineChange, resolveFace, textEngineEpoch } from "@mrnote/core/web/lib/text-engine/measure.ts";
 import { keepLayout, touchLayout } from "@mrnote/core/web/lib/text-engine/kept-layouts.ts";
 import { splitFamilyList } from "@mrnote/core/web/lib/text-engine/face-index.ts";
-import { ensureOfficeFauxBoldProbe, OFFICE_FAUX_BOLD_STROKE_WIDTH } from "@mrnote/core/web/lib/office-fonts/faux-bold.ts";
+import { POWERPOINT_FAUX_BOLD_STROKE_WIDTH } from "@mrnote/core/web/lib/office-fonts/faux-bold.ts";
 import { powerPointWindowsLineEndFace } from "@mrnote/core/web/lib/office-fonts/windows-office-faces.ts";
 import { officeUnderline } from "@mrnote/core/web/lib/text-engine/office-underline.ts";
 import {
@@ -98,6 +104,9 @@ export function engineRunLink(run: TextRun, links: PresentationEngineLinks | nul
   const tip = normalizeLinkTooltip(run.style?.linkTooltip);
   const slideLink = parseSlideLinkTarget(href, links?.slideIds);
   if (slideLink || runSlideActionTarget(href)) {
+    // A jump to a slide in print: a link the export points at that slide's page, as PowerPoint's PDF links it (a
+    // Link element over the words, PDF structure tags; truth pdf-2b tags.pptx slide 2).
+    if (surface === "print" && slideLink) return { kind: "address", href: presentationPrintSlideLink(slideLink), tip };
     // A jump to a slide (or Next / Previous / First / Last): only the show
     // jumps; drawn as plain words elsewhere, as the browser's drawing does.
     if (surface !== "show" || !links?.onNavigateToSlide) return null;
@@ -856,11 +865,13 @@ export function svgTextPaint(css: CSSProperties, colorOverride: string | undefin
 
 /**
  * The faux-bold stroke of a run the engine measured in a bold it synthesizes
- * (no declared face of the weight: Calibri Light, Open Sans SemiBold, 宋体
- * b="1"): Windows draws such a bold as the regular emboldened, and Chrome on
- * macOS synthesizes none, so the run is stroked in its fill at
- * --office-faux-bold-stroke (lib/office-fonts/faux-bold: measured once, 0
- * wherever the browser emboldens it itself). Empty for any other run.
+ * (no declared face of the weight: Calibri Light, Open Sans SemiBold, 宋体,
+ * Franklin Gothic Demi b="1"): PowerPoint draws such a bold as the regular
+ * stroked in its fill, 1/35 em wide (POWERPOINT_FAUX_BOLD_STROKE_EM), so the
+ * run is stroked so in every browser and the browser's own synthesis is off --
+ * it drew none in Chrome on macOS, and none in WebKit where the stand-in's file
+ * is already semibold (the Franklin Gothic Demi clone), so kickoff's bold
+ * titles printed in the plain Demi. Empty for any other run.
  */
 export function engineFauxBoldPaint(
   measured: { readonly stack: string; readonly weight: number; readonly italic: boolean },
@@ -870,8 +881,12 @@ export function engineFauxBoldPaint(
   if (measured.weight < 600) return {};
   const face = resolveFace(splitFamilyList(measured.stack), measured.weight, measured.italic, codePoint, true);
   if (typeof face !== "object" || !face.syntheticBold) return {};
-  ensureOfficeFauxBoldProbe();
-  return { stroke: (fill ?? "currentColor") as CSSProperties["stroke"], strokeWidth: OFFICE_FAUX_BOLD_STROKE_WIDTH, strokeLinejoin: "round" };
+  return {
+    stroke: (fill ?? "currentColor") as CSSProperties["stroke"],
+    strokeWidth: POWERPOINT_FAUX_BOLD_STROKE_WIDTH,
+    strokeLinejoin: "round",
+    fontSynthesisWeight: "none",
+  };
 }
 
 /** A run's Office outline as its CSS states it (office-text-outline-css.ts). */
@@ -923,7 +938,55 @@ export const ENGINE_SVG_STYLE: CSSProperties = {
  * (`snapEngineSvgRoot`): the words on screen and in print where the engine
  * laid them.
  */
-export function EngineSvgRoot({ children, testId }: { children: ReactNode; testId?: string }): ReactElement {
+/** Consecutive list items as one list (`role="list"`), a deeper level's items a list inside the item before them
+ * (PowerPoint's L > LI > LBody > L), the other rows as they are (print only). Nesting `g`s draws the same. */
+export function presentationPrintListGroups(
+  nodes: readonly ReactElement[],
+  roles: readonly string[],
+  levels: readonly number[],
+): ReactElement[] {
+  interface Item { node: ReactElement; nested: List | null }
+  interface List { level: number; items: Item[] }
+  const render = (list: List, key: string): ReactElement => (
+    <g key={key} role="list">
+      {list.items.map((item, index) =>
+        item.nested
+          ? cloneElement(item.node, undefined, ...Children.toArray((item.node.props as { children?: ReactNode }).children), render(item.nested, `${key}-${index}`))
+          : item.node,
+      )}
+    </g>
+  );
+  const out: ReactElement[] = [];
+  let stack: List[] = [];
+  const close = () => {
+    if (stack.length) out.push(render(stack[0], `list-${out.length}`));
+    stack = [];
+  };
+  nodes.forEach((node, index) => {
+    if (roles[index] !== "listitem") {
+      close();
+      out.push(node);
+      return;
+    }
+    const level = levels[index] ?? 0;
+    if (!stack.length) stack = [{ level, items: [] }];
+    while (stack.length > 1 && level < stack[stack.length - 1].level) stack.pop();
+    let top = stack[stack.length - 1];
+    if (level > top.level && top.items.length) {
+      const parent = top.items[top.items.length - 1];
+      parent.nested = parent.nested ?? { level, items: [] };
+      top = parent.nested;
+      stack.push(top);
+    }
+    top.items.push({ node, nested: null });
+  });
+  close();
+  return out;
+}
+
+export function EngineSvgRoot({ children, testId, semanticRoot = false }: { children: ReactNode; testId?: string;
+  /** Print: the svg is no element of its own, its rows are the text box's (`role="none"`). */
+  semanticRoot?: boolean }): ReactElement {
   const svgRef = useRef<SVGSVGElement>(null);
   const groupRef = useRef<SVGGElement>(null);
   // Every draw: its words or its place may have moved.
@@ -931,7 +994,7 @@ export function EngineSvgRoot({ children, testId }: { children: ReactNode; testI
     if (svgRef.current && groupRef.current) return snapEngineSvgRoot(svgRef.current, groupRef.current);
   });
   return (
-    <svg ref={svgRef} data-testid={testId} style={ENGINE_SVG_STYLE}>
+    <svg ref={svgRef} data-testid={testId} style={ENGINE_SVG_STYLE} {...(semanticRoot ? { role: "none" } : {})}>
       <g ref={groupRef} data-engine-snap="">{children}</g>
     </svg>
   );
@@ -1099,6 +1162,8 @@ const PresentationEngineLine = memo(
     useSyncExternalStore(subscribeOfficeTextOutlineGlyphs, officeTextOutlineGlyphsEpoch, officeTextOutlineGlyphsEpoch);
     const linkSurface = useContext(PresentationEngineLinkSurfaceContext);
     const links = useContext(PresentationEngineLinksContext);
+    // Print: a run in another language than the deck's states it, kept by the PDF's structure as a Span /Lang.
+    const printSemantics = useContext(PresentationPrintSemanticsContext);
     const shadowId = useId().replace(/[^A-Za-z0-9_-]/g, "");
     const rowStyle = row?.rowTextStyle ?? {};
     const rowPaint = svgTextPaint(rowStyle, colorOverride ?? (rowStyle.color as string | undefined));
@@ -1175,9 +1240,9 @@ const PresentationEngineLine = memo(
       const glyphs = segment.glyphs.filter((glyph) => glyph.text !== "\n");
       const shown = (text: string) => (caps ? text.toUpperCase() : text);
       // A bold the engine measured as synthesized (no declared face of the
-      // weight: Calibri Light, Open Sans SemiBold, 宋体 b="1"), where the
-      // browser synthesizes none (Chrome on macOS): the faux-bold stroke
-      // (lib/office-fonts/faux-bold), 0 wherever the browser emboldens it.
+      // weight: Calibri Light, Open Sans SemiBold, 宋体, Franklin Gothic Demi
+      // b="1"): PowerPoint's 1/35 em stroke in the fill, the browser's own
+      // synthesis off (engineFauxBoldPaint).
       const firstCode = glyphs.find((glyph) => glyph.text.trim())?.text.codePointAt(0);
       if (measured && paint.stroke === undefined && firstCode !== undefined) {
         Object.assign(paint, engineFauxBoldPaint(measured, firstCode, paint.fill ?? rowPaint.fill));
@@ -1218,6 +1283,11 @@ const PresentationEngineLine = memo(
         }
       }
       const segmentSpans: ReactElement[] = [];
+      const runLanguage = (run.style as { proofingLanguage?: unknown } | undefined)?.proofingLanguage;
+      const langProps =
+        printSemantics && primaryLanguage(runLanguage) && primaryLanguage(runLanguage) !== (printSemantics.language ?? "")
+          ? { lang: runLanguage as string }
+          : {};
       if (glyphs.every((glyph) => shown(glyph.text).length === 1)) {
         segmentSpans.push(
           <tspan key={segmentIndex} data-run-index={segment.run} x={glyphs.map((glyph) => px(glyph.x)).join(" ")} y={segmentY} style={paint}>
@@ -1233,10 +1303,15 @@ const PresentationEngineLine = memo(
           );
         });
       }
+      // Print: a run in another language is one element stating it -- Chromium's tagged PDF gives /Lang only to an
+      
+      const worded: ReactElement[] = "lang" in langProps
+        ? [<tspan key={`l${segmentIndex}`} role="group" lang={langProps.lang}>{segmentSpans}</tspan>]
+        : segmentSpans;
       // A run's hyperlink: its stretch inside the link (TRIAGE 181: the show's links, the print's PDF links).
       const link = engineRunLink(run, links, linkSurface);
-      if (link) spans.push(<EngineRunLinkAnchor key={`a${segmentIndex}`} link={link}>{segmentSpans}</EngineRunLinkAnchor>);
-      else spans.push(...segmentSpans);
+      if (link) spans.push(<EngineRunLinkAnchor key={`a${segmentIndex}`} link={link}>{worded}</EngineRunLinkAnchor>);
+      else spans.push(...worded);
     });
     if (!chunks.some((chunk) => chunk.spans.length)) return null;
     const textStyle = { ...SVG_TEXT_STYLE, ...rowPaint };
@@ -1362,6 +1437,14 @@ export function PresentationEngineTextBody({
   const { layout, input } = answer;
   const parts = engineDrawingParts(answer, rows);
   const nodes: ReactElement[] = [];
+  // Print (PDF structure tags, GAP 16 commit 2b): each row is a heading (a title placeholder's), a list item (a
+  // bulleted row, consecutive ones one list) or a paragraph; elsewhere the rows carry no role.
+  const printSemantics = useContext(PresentationPrintSemanticsContext) !== null && !overlay;
+  const printHeading = useContext(PresentationPrintHeadingContext);
+  const markerLinkSurface = useContext(PresentationEngineLinkSurfaceContext);
+  const contextLinks = useContext(PresentationEngineLinksContext);
+  const printRoles: ("heading" | "listitem" | "paragraph")[] = [];
+  const printLevels: number[] = [];
   layout.paragraphs.forEach((paragraph, rowIndex) => {
     const row = rows[rowIndex];
     const runs = input.rowRuns[rowIndex] ?? [];
@@ -1378,6 +1461,8 @@ export function PresentationEngineTextBody({
         markerNodes.push(
           <image
             key={`m${rowIndex}`}
+            // Print: the row's label (the PDF's Lbl, `pdf_structure`), as PowerPoint tags a bullet.
+            {...(printSemantics ? { role: "img", "aria-label": "" } : {})}
             href={row.markerPicture}
             x={px(paragraph.marker.x)}
             y={px(firstLine.baseline - size * 0.88)}
@@ -1387,7 +1472,7 @@ export function PresentationEngineTextBody({
         );
       } else if (row.markerText) {
         markerNodes.push(
-          <text key={`m${rowIndex}`} aria-hidden="true" data-presentation-selection-ignore="true" data-testid="presentation-paragraph-marker" x={px(paragraph.marker.x)} y={px(firstLine.baseline)} style={{ ...SVG_TEXT_STYLE, ...markerPaint }}>
+          <text key={`m${rowIndex}`} {...(printSemantics ? { role: "img", "aria-label": row.markerText } : { "aria-hidden": "true" as const })} data-presentation-selection-ignore="true" data-testid="presentation-paragraph-marker" x={px(paragraph.marker.x)} y={px(firstLine.baseline)} style={{ ...SVG_TEXT_STYLE, ...markerPaint }}>
             {row.markerText}
           </text>,
         );
@@ -1410,6 +1495,24 @@ export function PresentationEngineTextBody({
         colorOverride={colorOverride}
       />
     ));
+    // Print: a row whose first run is a link gives its bullet or number the same link, as PowerPoint's PDF does (a
+    // Link annotation over the glyph; the PDF's structure keeps that Link, OBJR only, first in the LBody and the glyph
+    // in the Lbl, `pdf_structure`). Truth pdf-bullet-link: a link on a later run leaves the glyph alone.
+    if (printSemantics && markerLinkSurface === "print" && markerNodes.length) {
+      const firstRun = runs.find((run) => run.text.length > 0);
+      const markerLink = firstRun ? engineRunLink(firstRun, links ?? contextLinks, markerLinkSurface) : null;
+      if (markerLink?.kind === "address") {
+        const marker = markerNodes.splice(0, markerNodes.length);
+        markerNodes.push(
+          <a key={`ml${rowIndex}`} href={markerLink.href} data-presentation-print-marker-link="true">
+            {marker}
+          </a>,
+        );
+      }
+    }
+    const printRole = printHeading ? "heading" : markerNodes.length ? "listitem" : "paragraph";
+    printRoles.push(printRole);
+    printLevels.push(row?.level ?? 0);
     nodes.push(
       overlay ? (
         <g key={rowIndex} data-testid="presentation-engine-paragraph">
@@ -1417,7 +1520,16 @@ export function PresentationEngineTextBody({
           <g>{lineNodes}</g>
         </g>
       ) : (
-        <g key={rowIndex} data-testid="presentation-engine-paragraph" data-presentation-paragraph-index={rowIndex}>
+        <g
+          key={rowIndex}
+          data-testid="presentation-engine-paragraph"
+          data-presentation-paragraph-index={rowIndex}
+          {...(printSemantics
+            ? printRole === "heading"
+              ? { role: "heading", "aria-level": printHeading }
+              : { role: printRole }
+            : {})}
+        >
           {markerNodes}
           <g data-presentation-paragraph-text="true">{lineNodes}</g>
         </g>
@@ -1448,7 +1560,9 @@ export function PresentationEngineTextBody({
       style={{ position: "relative", width: "100%", height: px(layout.height), flexShrink: 0, ...(overlay ? { userSelect: "none" as const } : {}) }}
     >
       <PresentationEngineLinksContext.Provider value={overlay ? null : (links ?? null)}>
-        <EngineSvgRoot testId="presentation-engine-text-svg">{nodes}</EngineSvgRoot>
+        <EngineSvgRoot testId="presentation-engine-text-svg" semanticRoot={printSemantics}>
+          {printSemantics ? presentationPrintListGroups(nodes, printRoles, printLevels) : nodes}
+        </EngineSvgRoot>
       </PresentationEngineLinksContext.Provider>
     </div>
   );

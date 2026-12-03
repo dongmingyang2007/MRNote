@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { PointerContextMenuAction } from "@/components/ui/PointerContextMenu";
@@ -6,6 +10,7 @@ import { apiGet, apiPut } from "@/lib/api";
 import { postCommentNotice } from "@/lib/mrnote-workspace/workspace/comment-replies";
 import { afterFirstScreen } from "@/lib/mrnote-workspace/after-first-screen";
 
+ 
 export type NotifyLevel = "all_updates" | "important_updates" | "all_comments" | "replies_mentions";
 const LEVELS: readonly NotifyLevel[] = ["all_updates", "important_updates", "all_comments", "replies_mentions"];
 const known = (level: unknown): NotifyLevel => (LEVELS.includes(level as NotifyLevel) ? (level as NotifyLevel) : "replies_mentions");
@@ -30,7 +35,7 @@ export const recordNotifyKey = (databaseId: string, recordId: string) =>
 function read(key: string): void {
   if (!key || asked.has(key)) return;
   asked.add(key);
-
+  // After the first screen (CONTRACTS 11.2.2): the level shows the default until then, as it does until any read.
   afterFirstScreen(() => {
     const generation = writes.get(key) ?? 0;
     void apiGet<{ level?: NotifyLevel }>(`/api/v1/mrnote-workspace${key}/notify-me`).then((answer) => {
@@ -62,9 +67,9 @@ export function setNotifyLevel(key: string, level: NotifyLevel): Promise<void> {
   );
 }
 
-/** The one "Notify me ▸" entry, the same in a page window's title-bar menu and a record page's ··· menu: a page has
- * All comments and Replies and @mentions; a record has All updates and Important updates (status, assignee, due date)
- */
+
+
+
 export function notifyMeEntry(
   t: (key: string) => string,
   key: string,
@@ -94,6 +99,8 @@ export function notifyMeEntry(
     })),
   };
 }
+
+
 
 export function tellPageFollowersInLab(post: { readonly pageId: string; readonly threadRef: string; readonly messageRef?: string | null; readonly excerpt: string }): void {
   if (process.env.NEXT_PUBLIC_MRNOTE_WORKSPACE !== "1" || !post.pageId || !post.threadRef) return;

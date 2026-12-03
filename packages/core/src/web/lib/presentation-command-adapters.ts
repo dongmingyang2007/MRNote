@@ -32,8 +32,13 @@ import {
   sameCropRect,
   type CropRect,
   type PictureCropAspectRatioId,
+  blockGroupId,
+  type GroupableBlock,
 } from "./presentation-crop-group";
+import { readSmartArtBlockMarker } from "./office-smartart/model";
+import { placeholderFrame, placeholderPictureGeometry } from "./presentation-placeholder-picture";
 import { normalizeImageAltText } from "./markdown/policy";
+import { OFFICE_CHART_EX_FAMILIES } from "./office-charts/chart-type";
 import {
   MAX_IMAGE_BORDER_WIDTH,
   hasEditablePictureColor,
@@ -101,6 +106,7 @@ import {
   editTimelineStepEffectSettings,
   timelineStepsEqual,
   editTimelineStepObjectTrigger,
+  editTimelineStepChartSequence,
   editTimelineStepTextSequence,
   editTimelineStepTiming,
   hasEditableSlideAnimationSource,
@@ -110,6 +116,7 @@ import {
   presentationAnimationEffect,
   presentationMediaCallCommand,
   timelineAnimationAuthoringCapability,
+  presentationAnimationGroupEffectEligible,
   type AnimationSequenceEditOperation,
   type AnimationTimingValue,
   type PresentationAnimationEffectId,
@@ -117,6 +124,8 @@ import {
   type TimelineAnimation,
   type TimelineStep,
   timelineTextParagraphIndexes,
+  type TimelineChartSequence,
+  type TimelineChartShape,
   type TimelineTextSequence,
 } from "./presentation-anim-timeline";
 import {
@@ -981,6 +990,8 @@ export interface PresentationAnimationEffectAppendCommandPayload {
   readonly slideModelId: string;
   readonly blockModelId: string;
   readonly kind: PresentationAnimationEffectId;
+  /** The effect moves the whole group `blockModelId` (its first member) is in (row 1074, GAP F4). */
+  readonly targetGroup?: true;
 }
 
 export interface PresentationAnimationEffectOptionCommandPayload {
@@ -1016,6 +1027,17 @@ export interface PresentationAnimationTextSequenceCommandPayload {
   readonly index: number;
   readonly expectedStep: TimelineStep;
   readonly sequence: TimelineTextSequence;
+}
+
+/** Effect Options > Sequence on a chart's effect, and the Chart Animation tab's "Start animation by drawing the chart
+ * background" (PowerPoint; GAP F9). */
+export interface PresentationAnimationChartSequenceCommandPayload {
+  readonly operation: "set-chart-sequence";
+  readonly slideModelId: string;
+  readonly index: number;
+  readonly expectedStep: TimelineStep;
+  readonly sequence: TimelineChartSequence;
+  readonly background: boolean;
 }
 
 /**
@@ -1071,6 +1093,7 @@ export type PresentationAnimationEffectCommandPayload =
   | PresentationAnimationEffectColorCommandPayload
   | PresentationAnimationObjectTriggerCommandPayload
   | PresentationAnimationTextSequenceCommandPayload
+  | PresentationAnimationChartSequenceCommandPayload
   | PresentationAnimationEffectSettingsCommandPayload;
 
 /** The payloads that edit one existing occurrence (not Add Animation). */
@@ -1085,6 +1108,7 @@ function isOccurrenceEdit(
     payload?.operation === "set-effect-color" ||
     payload?.operation === "set-object-trigger" ||
     payload?.operation === "set-text-sequence" ||
+    payload?.operation === "set-chart-sequence" ||
     payload?.operation === "set-effect-settings" ||
     payload?.operation === "reverse-motion-path" ||
     payload?.operation === "set-motion-path-lock" ||
@@ -1233,7 +1257,9 @@ function editedAnimationOccurrence(
       return next ? sequence.map((step, index) => (index === payload.index ? next : step)) : null;
     }
     case "set-text-sequence":
-      return block.type === "text"
+      // A group's effect has no text build (GAP F4: no effect on a group is
+      // built by paragraph, word or letter in the corpus).
+      return block.type === "text" && sequence[payload.index]?.targetGroup !== true
         ? editTimelineStepTextSequence(
             sequence,
             payload.index,
@@ -1242,7 +1268,33 @@ function editedAnimationOccurrence(
             timelineTextParagraphIndexes(block.text),
           )
         : null;
+    case "set-chart-sequence": {
+      const shape = sequence[payload.index]?.targetGroup === true ? null : presentationChartBuildShape(block);
+      return shape
+        ? editTimelineStepChartSequence(
+            sequence,
+            payload.index,
+            payload.expectedStep,
+            payload.sequence,
+            payload.background,
+            shape,
+          )
+        : null;
+    }
   }
+}
+
+/** The series and categories a chart block draws, for a build by element (GAP F9), or null: not a chart, no data,
+ * or an Office 2016 chart (`cx:chart`), which the file builds whole (the writer's `_pptx_block_writes_classic_chart`). */
+export function presentationChartBuildShape(block: unknown): TimelineChartShape | null {
+  if (!block || typeof block !== "object") return null;
+  const record = block as { type?: unknown; chartV2?: unknown };
+  if (record.type !== "chart" || !record.chartV2 || typeof record.chartV2 !== "object") return null;
+  const attrs = record.chartV2 as { chartType?: unknown; data?: { series?: unknown; categories?: unknown } };
+  if (typeof attrs.chartType === "string" && OFFICE_CHART_EX_FAMILIES.has(attrs.chartType as never)) return null;
+  const series = Array.isArray(attrs.data?.series) ? attrs.data.series.length : 0;
+  const categories = Array.isArray(attrs.data?.categories) ? attrs.data.categories.length : 0;
+  return series > 0 && categories > 0 ? { series, categories } : null;
 }
 
 export interface PresentationAnimationEffectCommandAccessors<
@@ -1251,6 +1303,12 @@ export interface PresentationAnimationEffectCommandAccessors<
   getSlides: () => readonly T[];
   getActiveIndex: () => number;
   getSelectedBlockId: () => string | null;
+  /**
+   * The whole group the selection is, by its first member (GAP F4: a click on
+   * a group, or on one of its objects, animates the group, as PowerPoint's
+   * gallery does), or null.
+   */
+  getSelectedGroupTarget?: () => string | null;
   commitSlides: (slides: T[]) => void;
 }
 
@@ -1267,6 +1325,43 @@ export interface PresentationAnimationEffectCommandAdapter {
   ) => boolean;
 }
 
+/**
+ * The whole group an animation from the gallery goes on, by its first member
+ * on the slide, or null (GAP F4). PowerPoint animates a group as one object:
+ * the first click selects the group, the next one an object in it, and the
+ * gallery's effect goes on the group either way (the local corpus: of its
+ * 9,281 effects on a group's objects, none names a member). So a selection
+ * that lies in one group -- the whole group, or an object selected in it --
+ * names the outermost group. A SmartArt's shapes are not such a group: they
+ * keep their own animation (rows 1075 / 1079).
+ */
+export function presentationAnimationGroupTarget(
+  blocks: readonly PresentationAnimationEffectBlock[],
+  selectedIds: ReadonlySet<string> | readonly string[],
+): string | null {
+  const ids = new Set(selectedIds);
+  if (ids.size === 0) return null;
+  const selected = blocks.filter((block) => ids.has(block.id));
+  if (selected.length !== ids.size) return null;
+  const groupOf = (block: PresentationAnimationEffectBlock) => blockGroupId(block as unknown as GroupableBlock);
+  const groupId = groupOf(selected[0]);
+  if (!groupId || selected.some((block) => groupOf(block) !== groupId)) return null;
+  const members = blocks.filter((block) => groupOf(block) === groupId);
+  if (
+    groupId.startsWith("native-smartart-") ||
+    members.some((block) => {
+      const source = (block as { source?: unknown }).source;
+      return (
+        readSmartArtBlockMarker(block) !== null ||
+        (typeof source === "object" && source !== null && "nativeSmartArtView" in source)
+      );
+    })
+  ) {
+    return null;
+  }
+  return members[0]?.id ?? null;
+}
+
 /** ANI01's single live-target append command. */
 export function createPresentationAnimationEffectCommandAdapter<
   T extends PresentationAnimationEffectSlide,
@@ -1276,7 +1371,9 @@ export function createPresentationAnimationEffectCommandAdapter<
   const target = (kind: PresentationAnimationEffectId = "appear") => {
     const slides = accessors.getSlides();
     const slideIndex = accessors.getActiveIndex();
-    const blockModelId = accessors.getSelectedBlockId();
+    const groupTarget = accessors.getSelectedGroupTarget?.() ?? null;
+    const targetGroup = groupTarget !== null;
+    const blockModelId = groupTarget ?? accessors.getSelectedBlockId();
     if (
       !Number.isInteger(slideIndex) ||
       slideIndex < 0 ||
@@ -1290,11 +1387,14 @@ export function createPresentationAnimationEffectCommandAdapter<
     if (
       !slide?.id ||
       !block ||
-      !presentationAnimationEffectTargetEligible(kind, block) ||
+      !(targetGroup
+        ? presentationAnimationGroupEffectEligible(kind)
+        : presentationAnimationEffectTargetEligible(kind, block)) ||
       !timelineAnimationAuthoringCapability({
         slideSource: slide.source,
         blockSource: block.source,
         animation: kind,
+        ...(targetGroup ? { targetGroup: true as const } : {}),
       }).enabled
     ) {
       return null;
@@ -1303,7 +1403,7 @@ export function createPresentationAnimationEffectCommandAdapter<
     if (!Array.isArray(sequence) || sequence.length >= MAX_TIMELINE_STEPS) {
       return null;
     }
-    return { blockModelId, sequence, slide, slideIndex, slides };
+    return { blockModelId, targetGroup, sequence, slide, slideIndex, slides };
   };
 
   /** The new sequence a drawn Custom Path makes, or null when the object takes none. */
@@ -1424,11 +1524,13 @@ export function createPresentationAnimationEffectCommandAdapter<
     if (
       !resolved ||
       resolved.slide.id !== payload.slideModelId ||
-      resolved.blockModelId !== payload.blockModelId
+      resolved.blockModelId !== payload.blockModelId ||
+      resolved.targetGroup !== (payload.targetGroup === true)
     ) {
       return false;
     }
     const created = createStep(resolved.blockModelId, payload.kind);
+    if (resolved.targetGroup) created.targetGroup = true;
     if (presentationMediaCallCommand(payload.kind) === "playFrom(0.0)") {
       // Play lasts the clip's length.
       const clip = resolved.slide.blocks.find(
@@ -4839,8 +4941,21 @@ export function createPresentationPictureReplaceCommandAdapter<
                 : {}),
             }
           : {};
+      // A picture changed in the deck's own picture placeholder is cropped to Fill (GAP K9p): PowerPoint keeps the
+      // placeholder's frame and crops the picture to its aspect about the centre (`a:srcRect`), never stretches it.
+      // A picture first put in an empty placeholder is placed by `presentation-placeholder-picture` (GAP K9q/K9r);
+      // an imported picture keeps the file's crop and its layout's semantics.
+      const targetRecord = target.block as unknown as Record<string, unknown>;
+      const ownPicturePlaceholder =
+        targetRecord.placeholder === "picture" && !(targetRecord.source as { slideId?: unknown } | undefined)?.slideId;
+      const placeholderBox = ownPicturePlaceholder ? placeholderFrame(targetRecord) : null;
+      const placed = placeholderBox
+        ? placeholderPictureGeometry("picture", placeholderBox, prepared.pixelWidth, prepared.pixelHeight)
+        : null;
+      const { cropRect: _priorCrop, ...uncroppedFields } = pictureFields as { cropRect?: unknown };
+      void _priorCrop;
       const replacement = Object.freeze({
-        ...pictureFields,
+        ...(placed ? uncroppedFields : pictureFields),
         ...graphicFields,
         sourceKind: "asset" as const,
         assetId,
@@ -4850,6 +4965,7 @@ export function createPresentationPictureReplaceCommandAdapter<
         sizeBytes: prepared.sizeBytes,
         hasAlpha: prepared.hasAlpha,
         exifOrientation: prepared.exifOrientation,
+        ...(placed ?? {}),
       }) as unknown as TBlock;
       const nextSlides = accessors.getSlides().map((slide, slideIndex) =>
         slideIndex === target.slideIndex

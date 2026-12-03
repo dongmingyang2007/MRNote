@@ -5928,7 +5928,11 @@ function PdfNativeListTextInlineEditor({
       !detachableUnprovenRef.current &&
       
       // can still take it (finishing sends it there).
-      ((!refusalFallbackEligible &&
+      // (A proof still on its way is no reason: the finish waits for it. A
+      // line reopened after a pause and left while it loaded set its words
+      // aside here and closed, its loading cut short -- the words stood in
+      
+      ((!refusalFallbackEligible && !(preparationPending && !preparationFailed && !error && previewError === null) &&
         Boolean(settledApplyDisabledReason ?? (unverifiedNativeSource ? applyDisabledReason : null))) ||
         preparationFailed ||
         failedFinishKey === finishDraftKey)
@@ -10897,14 +10901,51 @@ function PdfNativeListTextInlineEditor({
     // conversion found no line (the page kept the LaTeX as its text), or the
     
     if (convertingToFormulaRef.current) return;
-    const caret = own.ownerDocument.querySelector<SVGElement>('svg[data-pdf-native-source-caret="true"]')
+    // Where the caret is among the words typed: the line opens again there.
+    // The words drawn for the input, measured at its caret, are read first:
+    // the source caret is drawn by the line's geometry, which holds the words
+    // the line had when it opened, and the svg it is drawn in spans the page
+    // -- its middle (the point this read) was no place in the line at all,
+    // and a new text box's words typed on after the pause went in after its
+    
+    const draftCaret = (() => {
+      const input = inputRef.current;
+      if (!input) return null;
+      const offset = input.selectionEnd ?? input.value.length;
+      for (const draft of own.ownerDocument.querySelectorAll<HTMLElement>('[data-pdf-native-text-visual-draft="true"]')) {
+        if (draft.textContent !== input.value) continue;
+        const walker = own.ownerDocument.createTreeWalker(draft, NodeFilter.SHOW_TEXT);
+        let left = offset;
+        let node: Text | null = null;
+        while (walker.nextNode()) {
+          const text = walker.currentNode as Text;
+          if (left <= text.length) { node = text; break; }
+          left -= text.length;
+        }
+        if (!node) continue;
+        const range = own.ownerDocument.createRange();
+        range.setStart(node, left);
+        range.collapse(true);
+        const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
+        if (rect && rect.height > 0) return { clientX: rect.left, clientY: rect.top + rect.height / 2 };
+      }
+      return null;
+    })();
+    const caret = own.ownerDocument.querySelector<SVGElement>('svg[data-pdf-native-source-caret="true"] line')
       ?.getBoundingClientRect();
     const box = own.getBoundingClientRect();
-    const point = caret && caret.width + caret.height > 0
+    const point = draftCaret ?? (caret && caret.width + caret.height > 0
       ? { clientX: caret.left + caret.width / 2, clientY: caret.top + caret.height / 2 }
-      : { clientX: box.right - 1, clientY: box.top + box.height / 2 };
+      : { clientX: box.right - 1, clientY: box.top + box.height / 2 });
     settleNextTextTarget(false);
-    nextTextTargetRef.current = captureNextTextTarget?.(own, point, { caret: true }) ?? null;
+    const caretOffset = inputRef.current?.selectionEnd ?? undefined;
+    // The words written now go with it: the line is found by them and words
+    // typed meanwhile are put in among them, not among the ones its box
+    // still shows (a new text box's first letter: 「q q5wvq3gdz q4qsq」).
+    const committedText = inputRef.current?.value;
+    nextTextTargetRef.current = captureNextTextTarget?.(own, point,
+      { caret: true, ...(caretOffset !== undefined ? { caretOffset } : {}),
+        ...(committedText ? { committedText } : {}) }) ?? null;
     restoreFocusOnCloseRef.current = false;
     leavingToReopenRef.current = true;
     requestLeave();

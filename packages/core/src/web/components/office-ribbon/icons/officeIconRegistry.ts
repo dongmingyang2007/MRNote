@@ -460,6 +460,7 @@ export const OFFICE_SEMANTIC_ICON_IDS = [
   "review.readAloud",
   "view.document",
   "view.reading",
+  "spreadsheet.view.database",
   "view.immersiveReader",
   "view.navigationPane",
   "view.zoom",
@@ -493,6 +494,20 @@ export const OFFICE_SEMANTIC_ICON_IDS = [
   "draw.pen",
   "draw.highlighter",
   "draw.actionPen",
+  
+  "canvas.select",
+  "canvas.arrange",
+  "canvas.lines",
+  "canvas.board",
+  "canvas.minimap",
+  "canvas.closeAll",
+  "canvas.layout.tabs",
+  "canvas.layout.canvas",
+  "canvas.shareWorkspace",
+  "canvas.fit",
+  "canvas.frame",
+  "canvas.embed",
+  "canvas.connector",
 ] as const;
 
 export type OfficeSemanticIconId = (typeof OFFICE_SEMANTIC_ICON_IDS)[number];
@@ -3257,6 +3272,14 @@ export const OFFICE_ICON_REGISTRY = Object.freeze({
     mirrorInRtl: false,
     semanticAccentCount: 1,
   },
+  
+  // table shown as a database (CONTRACTS 12.1.1). Drawn on the same frame as those three.
+  "spreadsheet.view.database": {
+    semanticId: "spreadsheet.view.database",
+    literalMetaphor: "a sheet's header row with two record cards under it",
+    mirrorInRtl: false,
+    semanticAccentCount: 1,
+  },
   "view.immersiveReader": {
     semanticId: "view.immersiveReader",
     literalMetaphor: "open document inside a focus frame",
@@ -3460,6 +3483,85 @@ export const OFFICE_ICON_REGISTRY = Object.freeze({
     mirrorInRtl: true,
     semanticAccentCount: 2,
   },
+  
+  "canvas.select": registerOfficeIcon(
+    "canvas.select",
+    "plain pointer arrow choosing things on the canvas",
+    true,
+    0,
+  ),
+  "canvas.arrange": registerOfficeIcon(
+    "canvas.arrange",
+    "four windows each with its title bar, the front one marked",
+    false,
+    1,
+  ),
+  "canvas.lines": registerOfficeIcon(
+    "canvas.lines",
+    "two pages joined by a line from one to the other",
+    false,
+    1,
+  ),
+  "canvas.board": registerOfficeIcon(
+    "canvas.board",
+    "a sticky note and a shape on the canvas",
+    false,
+    1,
+  ),
+  "canvas.minimap": registerOfficeIcon(
+    "canvas.minimap",
+    "the whole desk in small with the part in view framed",
+    false,
+    1,
+  ),
+  "canvas.closeAll": registerOfficeIcon(
+    "canvas.closeAll",
+    "stacked windows with a close cross",
+    false,
+    1,
+  ),
+  "canvas.layout.tabs": registerOfficeIcon(
+    "canvas.layout.tabs",
+    "a window with a row of tabs",
+    false,
+    1,
+  ),
+  "canvas.layout.canvas": registerOfficeIcon(
+    "canvas.layout.canvas",
+    "windows laid out freely on a desk",
+    false,
+    1,
+  ),
+  "canvas.shareWorkspace": registerOfficeIcon(
+    "canvas.shareWorkspace",
+    "a workspace with an arrow leaving it to people",
+    false,
+    1,
+  ),
+  "canvas.fit": registerOfficeIcon(
+    "canvas.fit",
+    "view corners closing around everything on the desk",
+    false,
+    1,
+  ),
+  "canvas.frame": registerOfficeIcon(
+    "canvas.frame",
+    "a named region of the canvas with its title tab",
+    false,
+    1,
+  ),
+  "canvas.embed": registerOfficeIcon(
+    "canvas.embed",
+    "a block holding a page",
+    false,
+    1,
+  ),
+  "canvas.connector": registerOfficeIcon(
+    "canvas.connector",
+    "an elbowed line joining a dot and a box",
+    true,
+    1,
+  ),
 } satisfies Record<OfficeSemanticIconId, OfficeIconRegistration>);
 
 export function isOfficeSemanticIconId(

@@ -6,6 +6,8 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { useTranslations } from "@mrnote/core/host/next-intl.tsx";
+
+import { publicModelLabel } from "@mrnote/core/web/lib/public-model-name.ts";
 import { useMemo, useState, type RefObject } from "react";
 
 import { OfficeDialogShell } from "@mrnote/core/web/components/office-ribbon/OfficeDialogShell.tsx";
@@ -600,16 +602,11 @@ export default function PdfOcrPrivacyPreflight({
             {t("pdf.ocrPreflight.factProviderUnnamed")}
           </dd>
 
-          <dt className="font-medium">{t("pdf.ocrPreflight.factRegion")}</dt>
-          <dd data-testid="pdf-ocr-privacy-region">
-            {preflight.endpoint.regionId
-              ? t("pdf.ocrPreflight.factRegionMainland")
-              : t("pdf.ocrPreflight.factUnavailable")}
-          </dd>
-
           <dt className="font-medium">{t("pdf.ocrPreflight.factModel")}</dt>
           <dd data-testid="pdf-ocr-privacy-model">
-            {preflight.modelId ?? t("pdf.ocrPreflight.factUnavailable")}
+            {preflight.modelId
+              ? publicModelLabel(preflight.modelId, preflight.modelId, t)
+              : t("pdf.ocrPreflight.factUnavailable")}
           </dd>
 
           <dt className="font-medium">{t("pdf.ocrPreflight.factPage")}</dt>

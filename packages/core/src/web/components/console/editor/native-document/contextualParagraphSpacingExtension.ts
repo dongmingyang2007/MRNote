@@ -10,6 +10,10 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
+import { floatFlowMode, normalizeFloatAnchor } from "../../../../lib/office-float-anchor";
+
+import { pictureFloatAnchor } from "./pictureFloat";
+
 /** Transient DOM evidence that Word contextual spacing suppressed one edge. */
 export const CONTEXTUAL_SPACING_BEFORE_ATTR =
   "data-contextual-spacing-before-suppressed";
@@ -55,7 +59,76 @@ export function contextualParagraphStyleIdentity(
 interface PositionedChild {
   node: ProseMirrorNode;
   pos: number;
+  /** A table row's end mark: a paragraph of the default style (no node). */
+  rowEnd?: true;
+  /** A floating object of a paragraph (`floatsBesideItsParagraph`): no
+   * neighbour of the paragraphs around it. */
+  float?: true;
 }
+
+/** `window.__docsContextualPastFloatsOff = true` (A/B): a floating object's
+ * block stands between the paragraphs around it, as before. */
+function contextualPastFloatsOff(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    (window as Window & { __docsContextualPastFloatsOff?: boolean })
+      .__docsContextualPastFloatsOff === true
+  );
+}
+
+/**
+ * Whether `node` is the block the page draws for a floating object of a
+ * paragraph, out of the text's flow: a picture, shape or text box with a
+ * float anchor that the text runs under, over or around. In the file it is a
+ * run INSIDE its paragraph, so the paragraphs before and after its block are
+ * next to each other in Word and meet for "Don't add space between paragraphs
+ * of the same style". Read as a block between them, the paragraph it is
+ * anchored in kept its space after: R505-D24's page 3 (Windows Word: the last
+ * line 3.6 pt above the bottom margin) drew 8 pt under the empty List
+ * Paragraph holding figure 3's picture, among ten more of them, and ran 3.8 pt
+ * past the foot -- the plan, which reads no room for such an object, kept
+ * putting back the "Fonte" line the painted page pushed off.
+ *
+ * A Top and Bottom object stands in the flow (its band) and is left a block
+ * of its own here, as the plan reads it.
+ */
+function floatsBesideItsParagraph(node: ProseMirrorNode): boolean {
+  let anchor: ReturnType<typeof normalizeFloatAnchor> = null;
+  switch (node.type.name) {
+    case "documentShape":
+      if (node.attrs.wrapMode === "inline") return false;
+      anchor = normalizeFloatAnchor(node.attrs.floatAnchor);
+      break;
+    case "textBox":
+      anchor = normalizeFloatAnchor(node.attrs.floatAnchor);
+      break;
+    case "image":
+      if (node.isInline) return false;
+      anchor = pictureFloatAnchor(node.attrs as Record<string, unknown>, "block");
+      break;
+    default:
+      return false;
+  }
+  return anchor !== null && floatFlowMode(anchor) !== "band";
+}
+
+/** The identity Word's end-of-row mark meets its neighbours with: the
+ * document's default paragraph style (contextualParagraphStyleIdentity of a
+ * paragraph that names none). */
+export const CONTEXTUAL_ROW_END_IDENTITY = "paragraph:default";
+
+/** `window.__docsContextualRowEndOff = true` (A/B): a table is its own scope,
+ * the older reading (a cell's last paragraph never meets a neighbour). */
+export function contextualRowEndOff(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    (window as Window & { __docsContextualRowEndOff?: boolean })
+      .__docsContextualRowEndOff === true
+  );
+}
+
+const CONTEXTUAL_TABLE_NODES = new Set(["table", "tableRow"]);
+const CONTEXTUAL_CELL_NODES = new Set(["tableCell", "tableHeader"]);
 
 interface ContextualTextBlockRange {
   node: ProseMirrorNode;
@@ -166,6 +239,18 @@ export function buildContextualParagraphSpacingDecorations(
   // the paragraph next to it in the text; R12-D12's List Paragraph items
   // kept their 8pt after wherever the level changed. Any other block
   // (a table, a picture, a sheet) is its own scope and stands between.
+  //
+  // A table is read through too, in Word's order: each cell's paragraphs,
+  // cell after cell, then the row's end mark, which meets its neighbours as
+  // a paragraph of the default style (Windows Word 16, probes
+  // rr/synth/ctxcell 1-3: a Normal paragraph with contextual spacing that
+  // ends a cell loses its space after, a List Paragraph or a Heading 2 there
+  // keeps it; a cell's first paragraph meets the paragraph above the table,
+  // the paragraph below a table meets the row end). Read as a scope of its
+  // own, every cell's last paragraph kept its space after (corpus R535-D64 /
+  // R535-D56: 6 pt under the "Funding" cell, the cover table a page late).
+  const rowEnds = !contextualRowEndOff();
+  const pastFloats = !contextualPastFloatsOff();
   const flatten = (
     parent: ProseMirrorNode,
     contentStart: number,
@@ -175,27 +260,41 @@ export function buildContextualParagraphSpacingDecorations(
       const pos = contentStart + offset;
       if (CONTEXTUAL_TRANSPARENT_CONTAINERS.has(node.type.name)) {
         flatten(node, pos + 1, out);
+      } else if (rowEnds && CONTEXTUAL_TABLE_NODES.has(node.type.name)) {
+        flatten(node, pos + 1, out);
+        if (node.type.name === "tableRow") out.push({ node, pos, rowEnd: true });
+      } else if (rowEnds && CONTEXTUAL_CELL_NODES.has(node.type.name)) {
+        flatten(node, pos + 1, out);
+      } else if (pastFloats && floatsBesideItsParagraph(node)) {
+        out.push({ node, pos, float: true });
       } else {
         out.push({ node, pos });
       }
     });
   };
+  const identityOf = (child: PositionedChild): string | null =>
+    child.rowEnd ? CONTEXTUAL_ROW_END_IDENTITY : contextualParagraphStyleIdentity(child.node);
 
   const visit = (parent: ProseMirrorNode, contentStart: number): void => {
-    const children: PositionedChild[] = [];
-    flatten(parent, contentStart, children);
+    const all: PositionedChild[] = [];
+    flatten(parent, contentStart, all);
+    // The paragraphs meet past the floating objects anchored among them; a
+    // floating object's own content (a text box's paragraphs) is its own
+    // scope, read below like any other block's.
+    const children = all.filter((child) => !child.float);
+    for (const { node, pos, float } of all) {
+      if (float && !node.isTextblock && node.childCount > 0) visit(node, pos + 1);
+    }
 
-    children.forEach(({ node, pos }, index) => {
+    children.forEach(({ node, pos, rowEnd }, index) => {
+      if (rowEnd) return;
       const identity = contextualParagraphStyleIdentity(node);
       if (identity && node.attrs.contextualSpacing === true) {
         const before =
-          index > 0 &&
-          contextualParagraphStyleIdentity(children[index - 1].node) ===
-            identity;
+          index > 0 && identityOf(children[index - 1]) === identity;
         const after =
           index + 1 < children.length &&
-          contextualParagraphStyleIdentity(children[index + 1].node) ===
-            identity;
+          identityOf(children[index + 1]) === identity;
         if (before || after) {
           // The mark alone: note-editor.css zeroes the marked edge. A margin
           // written into the decoration's style was taken off again with it,

@@ -112,7 +112,8 @@ export const DOCUMENT_ATOM_CAPABILITIES = {
   reference: atom("native", "unverified", "unsupported", "unsupported"),
   ruby: atom("native", "native", "native", "native"),
   sectionBreak: atom("native", "native", "native", "native"),
-  smartArt: atom("native", "unverified", "unsupported", "unsupported"),
+  // The server writes the real Word diagram Insert > SmartArt makes (dccb7119564, document_smartart_legacy).
+  smartArt: atom("native", "unverified", "unsupported", "native"),
   sourcePageBreak: atom("native", "native", "native", "native"),
   tableOfContents: atom("native", "native", "native", "native"),
   task: atom("native", "unverified", "unsupported", "unsupported"),
@@ -261,6 +262,13 @@ const SERVER_METADATA_DOCUMENT_ATTRIBUTE_NAMES = [
   // The source's Word compatibility mode, read for layout rules that differ
   // by mode; the package keeps its own compat settings.
   "wordCompatibilityMode",
+  // The package's created / last printed dates (CREATEDATE, PRINTDATE): read
+  // only, the package keeps its own core part.
+  "documentDates",
+  // Accept All / Reject All given on the whole document, for the save into
+  // the Word file the page stands on (the tracked changes the page does not
+  // model are settled with it).
+  "reviewAllResolved",
   "wordTableLinesOnGrid",
   // Word's "Don't use HTML paragraph auto spacing": paragraph spacing adds
   // up instead of overlapping. Read-only layout evidence.

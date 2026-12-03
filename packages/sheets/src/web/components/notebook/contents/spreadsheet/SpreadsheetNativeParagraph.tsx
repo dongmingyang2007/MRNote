@@ -73,7 +73,22 @@ function textPrefix(parts:readonly NativeTextPart[],budget:number):NativeTextPar
 export const PRINTED_LINK_STYLE:CSSProperties={color:"inherit",textDecoration:"none",cursor:"inherit"};
 const noTypographySubscription=()=>()=>{};
 const noTypographyGeneration=()=>0;
-export function SpreadsheetNativeParagraph({parts,style,dpi,scale=1,wrap=true,layoutWidth,alignmentBox,boxStyle,drawSingleRun=false,spread,distributed=false,officeBaseline,officePrintedPage,officeWrap,linkHref,clipRoom}: {
+/** A printed line's drawn underlines (SpreadsheetNativeParagraph
+ * drawnUnderlines): a zero-size box at the line's start on its baseline, and
+ * in it an SVG whose rectangles stand each run's line at GDI's offset below
+ * the baseline and its thickness, in vector -- not on the whole pixel and
+ * the one pixel Chromium's printed text decoration takes. */
+function drawnUnderlineMark(rects:readonly {x:number;width:number;top:number;thickness:number;color?:string}[]){
+  const width=Math.max(...rects.map(rect=>rect.x+rect.width));
+  const height=Math.max(...rects.map(rect=>rect.top+rect.thickness));
+  return <span aria-hidden data-office-underline="" style={{display:"inline-block",width:0,height:0,verticalAlign:"baseline",position:"relative"}}>
+    <svg aria-hidden width={width} height={height} style={{position:"absolute",left:0,top:0,overflow:"visible",pointerEvents:"none"}}>
+      {rects.map((rect,index)=><rect key={index} x={rect.x} y={rect.top} width={rect.width} height={rect.thickness} fill={rect.color??"currentColor"}/>)}
+    </svg>
+  </span>;
+}
+
+export function SpreadsheetNativeParagraph({parts,style,dpi,scale=1,wrap=true,layoutWidth,alignmentBox,boxStyle,drawSingleRun=false,spread,distributed=false,officeBaseline,officePrintedPage,officeWrap,linkHref,clipRoom,drawnUnderlines}: {
   parts:readonly NativeTextPart[];style:CSSProperties;dpi:number;scale?:number;wrap?:boolean;layoutWidth?:number;alignmentBox?:NativeTextAlignmentBox;
   /** Printed, the address the cell's link goes to: each line's text is an
    * anchor in its own line, which the printed PDF carries as a link over
@@ -118,6 +133,13 @@ export function SpreadsheetNativeParagraph({parts,style,dpi,scale=1,wrap=true,la
 
 
   clipRoom?:number;
+  /** Printed (a Windows grid): underlines are drawn by the paragraph, not by
+   * the browser's text decoration, which Chromium's print sets on a whole
+   * CSS pixel below the baseline and one pixel thick at every size (look-win
+   * 130 DECO). Each underlined run carries GDI's offset and thickness (px) in
+   * its style; `underline` is the cell's own, under every run (the box
+   * around the paragraph then draws none). */
+  drawnUnderlines?:{underline?:{top:number;thickness:number}};
 }) {
   const ref=useRef<HTMLSpanElement>(null);
   // A paragraph standing at Excel's baseline reads the browser's again when
@@ -187,7 +209,17 @@ export function SpreadsheetNativeParagraph({parts,style,dpi,scale=1,wrap=true,la
   const awaitingBatch=renderLayout===PENDING_LAYOUT||renderLayout===PENDING_PREFIX_LAYOUT;
   const awaitingParts=renderLayout===PENDING_PREFIX_LAYOUT&&clipPrefix?clipPrefix:stable[0];
   useLayoutEffect(()=>{
-    if(!awaitingBatch||document.fonts?.status==="loading")return;
+    if(!awaitingBatch)return;
+    // A font loading: laid out once the set is in. A load that only failed
+    // (an Office face whose file is not here) ends in "loadingerror" with no
+    // "loadingdone" for the listener below, and the paragraph waited for good
+    // (look-win 133, candidate: a workbook print's 4th sheet on, every
+    // wrapped paragraph unlaid when its page was copied).
+    if(document.fonts?.status==="loading"){
+      let cancelled=false;
+      void document.fonts.ready.then(()=>{if(!cancelled&&document.fonts?.status!=="loading")setFontEpoch(epoch=>epoch+1)});
+      return()=>{cancelled=true};
+    }
     // Unwrapped alignment needs no line layout: the font's arrival alone
     // (the listener below) repaints it.
     if(!stable[4])return;
@@ -243,9 +275,44 @@ export function SpreadsheetNativeParagraph({parts,style,dpi,scale=1,wrap=true,la
   // Only a fixed line height needs the wrapper (its zero line height keeps
   // the runs from stretching the line box); otherwise the runs sit in the
   // line directly, one element less for every cell on screen.
-  const paintParts=(lineParts:readonly NativeTextPart[])=>lineHeight===undefined
-    ?<SpreadsheetNativeTextParts parts={lineParts} style={style} dpi={dpi} scale={scale}/>
-    :<span style={{lineHeight:0}}><SpreadsheetNativeTextParts parts={lineParts} style={style} dpi={dpi} scale={scale}/></span>;
+  // Printed, an underline is drawn here, at GDI's place (drawnUnderlines):
+  // each underlined run's own line (its style's offset and thickness), or the
+  // cell's (`underline`) under every run that states none.
+  const underlineOf=(part:NativeTextPart):{top:number;thickness:number;color?:string}|undefined=>{
+    if(!drawnUnderlines)return undefined;
+    const own=part.style;
+    if(typeof own?.textDecorationLine==="string"&&own.textDecorationLine.split(/\s+/).includes("underline")){
+      return typeof own.textUnderlineOffset==="number"&&typeof own.textDecorationThickness==="number"&&own.textDecorationStyle!=="double"
+        ?{top:own.textUnderlineOffset,thickness:own.textDecorationThickness,...(typeof own.color==="string"?{color:own.color}:{})}:undefined;
+    }
+    return drawnUnderlines.underline;
+  };
+  // A line's underlines, one drawn element (drawnUnderlineMark), or null
+  // where none is drawn or an advance is unknown (the runs then keep the
+  // browser's, and the cell's goes back on the line: lineUnderlineFallback).
+  // A line a wrap ended draws no line under the spaces it broke at.
+  const underlineMark=(lineParts:readonly NativeTextPart[],wrapped=false)=>{
+    if(!drawnUnderlines)return null;
+    const rects:{x:number;width:number;top:number;thickness:number;color?:string}[]=[];
+    let x=0;
+    for(const [index,part] of lineParts.entries()){
+      const advance=measureNativeLineAdvance([wrapped&&index===lineParts.length-1?{...part,text:part.text.replace(/[ \u3000]+$/u,"")}:part],style,dpi);
+      if(advance===undefined)return null;
+      const line=underlineOf(part);
+      if(line&&advance>0)rects.push({x:x*scale,width:advance*scale,...line});
+      x+=advance;
+    }
+    return rects.length?drawnUnderlineMark(rects):null;
+  };
+  const paintedParts=(lineParts:readonly NativeTextPart[],drawn:boolean)=>drawn
+    ?lineParts.map(part=>part.style&&underlineOf(part)&&part.style.textDecorationLine?{...part,style:{...part.style,
+      textDecorationLine:part.style.textDecorationLine.split(/\s+/).filter(name=>name!=="underline").join(" ")||"none",textUnderlineOffset:undefined,textDecorationThickness:undefined}}:part)
+    :lineParts;
+  const lineUnderlineFallback=(drawn:boolean):CSSProperties=>!drawn&&drawnUnderlines?.underline
+    ?{textDecorationLine:"underline",textUnderlineOffset:drawnUnderlines.underline.top,textDecorationThickness:drawnUnderlines.underline.thickness}:{};
+  const paintParts=(lineParts:readonly NativeTextPart[],mark:ReactNode=null)=>lineHeight===undefined
+    ?<>{mark}<SpreadsheetNativeTextParts parts={paintedParts(lineParts,mark!==null)} style={style} dpi={dpi} scale={scale}/></>
+    :<>{mark}<span style={{lineHeight:0}}><SpreadsheetNativeTextParts parts={paintedParts(lineParts,mark!==null)} style={style} dpi={dpi} scale={scale}/></span></>;
   const shown=laidOutInRender?(awaitingBatch?null:renderLayout):layout?.signature===signature?layout:null;
   const laidLines=shown?.lines;
   // A row too low for all the wrapped lines keeps the first ones (lookwin p122b-lw).
@@ -303,7 +370,10 @@ export function SpreadsheetNativeParagraph({parts,style,dpi,scale=1,wrap=true,la
     ?officePrintedBaselineSnapPx(officePrintedPage.top+firstBaseline+index*(pitch??0)):0;
   const paragraphStyle:CSSProperties={...boxStyle,display:"block",width:"100%",minWidth:0,...(fixedLines?{position:"relative",height:lineHeight*scale*lines.length}:{}),
     ...(strut!==undefined&&firstBaseline!==undefined?{marginTop:firstBaseline-strut+lineSnap(0),flex:"none",
-      ...(!fixedLines&&lines?.length===1&&lineShift(0)!==undefined?{transform:`translateY(${lineShift(0)}px)`}:{})}:{}),
+      // One line: laid out here, or unwrapped and left to the browser (no
+      // lines of its own), which stood on the whole pixel without the rest
+      // of the way to the dot (R491-X36's numbers, up to 0.42 pt off Excel's).
+      ...(!fixedLines&&(lines===undefined||lines.length===1)&&lineShift(0)!==undefined?{transform:`translateY(${lineShift(0)}px)`}:{})}:{}),
     ...(spreading?{display:"flex",flexDirection:"column",justifyContent:spread,height:"100%"}:{}),
     // Wrapped lines not placed yet (their layout still pending, or no fixed
     // line pitch to place them by) stand where the cell's vertical alignment
@@ -331,9 +401,13 @@ export function SpreadsheetNativeParagraph({parts,style,dpi,scale=1,wrap=true,la
       const lead=nativeTextFontLead(run);
       const paint=spreadsheetNativeTextPaint({text:run.text,style:resolveSpreadsheetTextStyle({...style,...run.style},lead,dpi),dpi,scale,advanceOffset:0,fontLeadingText:lead,partStyle:run.style});
       if(paint.style.fontFamily===lineStyle.fontFamily&&paint.style.fontSize===lineStyle.fontSize&&paint.style.fontStyle===lineStyle.fontStyle&&paint.style.fontWeight===undefined)
-        return <span ref={ref} data-spreadsheet-native-paragraph="" data-native-text-line="" data-spreadsheet-native-text="" style={{...lineStyle,...paint.style}}>{linked(paint.children)}</span>;
+      {
+        const mark=underlineMark(only.parts);
+        return <span ref={ref} data-spreadsheet-native-paragraph="" data-native-text-line="" data-spreadsheet-native-text="" style={{...lineStyle,...paint.style,...lineUnderlineFallback(mark!==null)}}>{mark}{linked(paint.children)}</span>;
+      }
     }
-    return <span ref={ref} data-spreadsheet-native-paragraph="" data-native-text-line="" style={lineStyle}>{linked(paintParts(only.parts))}</span>;
+    const mark=underlineMark(only.parts);
+    return <span ref={ref} data-spreadsheet-native-paragraph="" data-native-text-line="" style={{...lineStyle,...lineUnderlineFallback(mark!==null)}}>{linked(paintParts(only.parts,mark))}</span>;
   }
   // Distributed: each line's units at their places, the gaps between them
   // equal (or the line centred, or at the start where it overfills).
@@ -355,18 +429,23 @@ export function SpreadsheetNativeParagraph({parts,style,dpi,scale=1,wrap=true,la
     const gap=(distributedRoom-total)/(units.length-1);
     return units.map((unit,index)=><span key={index} style={index?{marginLeft:gap*scale}:undefined}>{paintParts([{text:unit}])}</span>);
   };
-  return <span ref={ref} data-spreadsheet-native-paragraph="" style={paragraphStyle}>
+  // Unwrapped and left to the browser (no lines of its own), its runs are
+  // its one line.
+  const unlaidMark=!lines&&!wrap?underlineMark(parts):null;
+  return <span ref={ref} data-spreadsheet-native-paragraph="" style={lines?paragraphStyle:{...paragraphStyle,...lineUnderlineFallback(unlaidMark!==null)}}>
     {lines?(built?lines.slice(0,built.count):lines).map((line,index)=>{
       const terminal=resolveSpreadsheetTextStyle({...style,...line.breakStyle},"",dpi);
+      const spreadLine=distributedLine(line);
+      const mark=spreadLine===null?underlineMark(line.parts,index<lines.length-1&&!line.hardBreak):null;
       const offset=shown?.offsets[index];
       const shift=fixedLines?lineShift(index):undefined;
       return <span key={index} data-native-text-line="" style={{...(shift!==undefined?{transform:`translateY(${shift}px)`}:{}),...nativeParagraphLineStyle(line,style,scale,dpi,lineHeight),...(fixedLines?{position:"absolute",top:index*lineHeight*scale+(index?lineSnap(index)-lineSnap(0):0),left:offset??0,width:"100%",...(offset!==undefined?{textAlign:"left"}:{})}:offset!==undefined?{textAlign:"left",position:"relative",left:offset}:{}),
         ...(spreading?{flex:"none",...(lineHeight!==undefined?{height:lineHeight*scale}:{})}:{}),
-        ...(distributedRoom!==undefined?{textAlign:"left"}:{})}}>
-        {linked(distributedLine(line)??paintParts(line.parts))}
+        ...(distributedRoom!==undefined?{textAlign:"left"}:{}),...lineUnderlineFallback(mark!==null)}}>
+        {linked(spreadLine??paintParts(line.parts,mark))}
         {line.hardBreak?<><span style={{fontFamily:terminal.fontFamily,fontWeight:terminal.fontWeight,fontStyle:terminal.fontStyle,fontSize:typeof terminal.fontSize==="number"?terminal.fontSize*scale:terminal.fontSize,lineHeight:lineHeight===undefined?undefined:0}}/><span style={{display:"none"}}>{line.hardBreak}</span></>:null}
       </span>;
-    }):linked(paintParts(parts))}
+    }):linked(paintParts(parts,unlaidMark))}
     {built&&!fixedLines?<span aria-hidden data-native-text-unbuilt-lines={lines!.length-built.count} style={{display:"block",height:built.rest}}/>:null}
   </span>;
 }

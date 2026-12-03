@@ -1,4 +1,4 @@
-
+ 
 
 .lock {
   color: var(--console-text-muted, #71827f);
@@ -47,7 +47,7 @@
 
 .item {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   width: 100%;
@@ -81,6 +81,18 @@
 
 .glyph {
   color: var(--console-accent-strong, #0d9488);
+}
+
+/* the sidebar's picture of the page (PageTypeArtwork), as the tree draws it */
+.art {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.headArt {
+  width: 26px;
+  height: 26px;
 }
 
 .itemText {
@@ -190,6 +202,7 @@
   }
 }
 
+ 
 .viewName {
   color: var(--console-text-muted, #71827f);
   font-weight: 500;
@@ -276,8 +289,8 @@
   .unscheduled .unscheduledDrawer button { transition: none; }
 }
 
-/*
-   outranks SubscribedCalendars.module.css .more / .toggle whatever order the two sheets load in) */
+ 
+ 
 .nameHit {
   position: absolute;
   inset-block: 0;

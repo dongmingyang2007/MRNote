@@ -118,16 +118,39 @@ export function retargetSpreadsheetCellEvent<E extends SyntheticEvent>(event: E,
 }
 
 /**
- * The `row:col` a point falls on inside a run of resting cells drawn on the
- * canvas (SpreadsheetCanvasRunRow: one empty element spans them), by the
- * column headings' boxes; null outside such a run.
+ * A column's box across the grid: its heading's, or, on a sheet with View >
+ * Headings off (the headings have no box: native-page-window.css
+ * `[data-hide-headings] thead { display: none }`), that of a mounted cell of
+ * the column that spans no other (the row pressed or holding the active cell
+ * is always mounted). Null when neither has one.
  */
+function spreadsheetColumnBox(table: Element, col: string): DOMRect | null {
+  const heading = table.querySelector<HTMLElement>(`:scope > thead th[data-header-col="${col}"]`)?.getBoundingClientRect();
+  if (heading && heading.width > 0) return heading;
+  for (const cell of table.querySelectorAll<HTMLTableCellElement>(`:scope > tbody > tr > td[data-range-cell$=":${col}"]`)) {
+    if (cell.colSpan > 1) continue;
+    const rect = cell.getBoundingClientRect();
+    if (rect.width > 0) return rect;
+  }
+  return null;
+}
+
+
+
+
+
+
+
+
+
 export function spreadsheetCanvasRunCellAt(element: Element | null | undefined, clientX: number): string | null {
   const run = element?.closest<HTMLElement>("td[data-canvas-run]");
   if (!run) return null;
   const table = run.closest("table");
+  if (!table) return null;
   for (const col of (run.dataset.canvasRun ?? "").split(",")) {
-    const rect = table?.querySelector<HTMLElement>(`:scope > thead th[data-header-col="${col}"]`)?.getBoundingClientRect();
+    if (!/^\d+$/.test(col)) continue;
+    const rect = spreadsheetColumnBox(table, col);
     if (rect && clientX >= rect.left && clientX < rect.right) return `${run.dataset.canvasRunRow}:${col}`;
   }
   return null;

@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 
 const BASE = "/api/v1/mrnote-workspace/connectors";
@@ -12,8 +16,8 @@ export interface McpServer {
 /** A catalogue entry: an official remote MCP server (its category and the kind of thing it reaches name its words). */
 export interface RecommendedServer { id: string; name: string; url: string; auth: "token" | "oauth" | "none"; category: string; kind: string; docs?: string }
 /** An agent's use of a server: its tools are on unless listed in `off`; those in `ask` wait for approval. */
-/*
- *  runs without asking, the external-approval setting notwithstanding (a strict "ask" agent still asks). */
+
+
 export interface AgentConnection { server_id: string; off: string[]; ask: string[]; allow?: string[] }
 
 export const recommendedServers = () => apiGet<{ servers: RecommendedServer[] }>(`${BASE}/mcp/recommended`).then((answer) => answer.servers);
@@ -51,6 +55,8 @@ export function signInMcpServer(id: string, onDone: (server: McpServer | null) =
   return () => { stopped = true; if (timer) clearTimeout(timer); };
 }
 
+// ── first-party accounts (CONTRACTS 15.5: Google, Slack, GitHub, Atlassian, Linear, Microsoft) ─────────────────
+
 export interface ConnectorAccount {
   id: string; provider: string; display: string | null; status: "ready" | "expired" | "error" | string; error: string | null;
   sites: { id: string; name: string; url: string }[]; updated_at: string | null;
@@ -82,6 +88,8 @@ export function signInProvider(provider: string, onDone: (found: ConnectorProvid
   return () => { stopped = true; if (timer) clearTimeout(timer); };
 }
 
+// ── inbound webhooks (CONTRACTS 15.5 B2) ─────────────────────────────────────────────────────────
+
 export interface AgentHook {
   id: string; agent_id: string; url: string; schema: Record<string, unknown> | null; rate_per_minute: number;
   received: number; last_received_at: string | null;
@@ -104,6 +112,8 @@ export function hookSigningExample(url: string): string {
     `curl -X POST '${url}' -H 'Content-Type: application/json' -H "X-MR-Timestamp: $TS" -H "X-MR-Signature: $SIG" -d "$BODY"`,
   ].join("\n");
 }
+
+// ── websites through the cloud browser (CONTRACTS 15.5 B3) ────────────────────────────────────
 
 export interface BrowserSite { id: string; domain: string; status: "ready" | "expired"; kept: { cookies?: number; origins?: number }; last_used_at: string | null; updated_at: string | null }
 export interface BrowserView { available: boolean; seq?: number; url?: string; title?: string; width?: number; height?: number; holder?: "person" | "ai"; frame?: string }

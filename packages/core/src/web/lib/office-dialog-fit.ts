@@ -21,6 +21,8 @@
  * left exactly as it was.
  */
 
+import { holdCentredTop } from "./centred-layer-top";
+
 /** The visible height a card may use, set on the card while its frame is inset. */
 export const OFFICE_DIALOG_FIT_HEIGHT = "--office-dialog-fit-height";
 
@@ -108,14 +110,20 @@ export function installOfficeDialogFit(): void {
   if (installed || typeof window === "undefined" || typeof MutationObserver === "undefined") return;
   installed = true;
   const cards = new Set<HTMLElement>();
+  // each card keeps its top edge while its height changes (a tab, a choice, rows that load):
+  // lib/centred-layer-top.ts, taken back when the card goes
+  const holds = new Map<HTMLElement, () => void>();
   let frame = 0;
   const schedule = () => {
     if (frame || cards.size === 0) return;
     frame = window.requestAnimationFrame(() => {
       frame = 0;
       for (const card of [...cards]) {
-        if (!card.isConnected) cards.delete(card);
-        else fit(card);
+        if (!card.isConnected) {
+          cards.delete(card);
+          holds.get(card)?.();
+          holds.delete(card);
+        } else fit(card);
       }
     });
   };
@@ -132,6 +140,7 @@ export function installOfficeDialogFit(): void {
     if (!card || card.hasAttribute("data-office-dialog-ghost") || !frameOf(card) || cards.has(card)) return false;
     cards.add(card);
     resizes?.observe(card);
+    holds.set(card, holdCentredTop(card));
     return true;
   };
   new MutationObserver((records) => {
@@ -139,7 +148,11 @@ export function installOfficeDialogFit(): void {
     for (const record of records) {
       for (const node of record.addedNodes) added = track(node) || added;
     }
-    if (added) schedule();
+    if (!added) return;
+    // fitted now, before the card's first paint (a microtask): fitted a frame later, it was drawn in the window's
+    // middle and then moved
+    for (const card of cards) if (card.isConnected) fit(card);
+    schedule();
   }).observe(document.documentElement, { childList: true, subtree: true });
   window.addEventListener("resize", schedule, { passive: true });
   // The canvas scrolling a window under its open dialog.

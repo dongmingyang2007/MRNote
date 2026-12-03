@@ -182,3 +182,108 @@ export default function PdfPageOpsControls({
     </div>
   );
 }
+
+
+/**
+ * The same strip on a page that is not in the file yet (a blank or a copy
+ * kept in the page's record): it is moved and removed like any page shown;
+ * what waits for the file to hold it is greyed, each with why.
+ */
+export function PdfPendingPageOpsControls({
+  ordinal,
+  canMoveUp,
+  canMoveDown,
+  disabled,
+  rotateDisabledReason,
+  duplicateDisabledReason,
+  onMoveUp,
+  onMoveDown,
+  onRemove,
+}: {
+  /** The page's number among the pages shown. */
+  ordinal: number;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  disabled?: boolean;
+  rotateDisabledReason: string;
+  duplicateDisabledReason: string;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onRemove: () => void;
+}) {
+  const t = useTranslations("console-notebooks");
+  const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
+  return (
+    <div
+      className="pdf-viewer__page-ops !grid grid-cols-3 gap-1"
+      data-testid="pdf-pending-page-ops"
+      role="group"
+      aria-label={t("pdfPageOps.groupLabel", { page: ordinal })}
+    >
+      <button
+        type="button"
+        className={`pdf-viewer__page-op ${PAGE_OP_TARGET_CLASS}`}
+        data-testid="pdf-pending-page-op-rotate"
+        data-disabled-reason={rotateDisabledReason}
+        disabled
+        title={rotateDisabledReason}
+        aria-label={`${t("pdfPageOps.rotatePage", { page: ordinal })}: ${rotateDisabledReason}`}
+      >
+        <RotateCw size={12} />
+      </button>
+      <button
+        type="button"
+        className={`pdf-viewer__page-op ${PAGE_OP_TARGET_CLASS}`}
+        data-testid="pdf-pending-page-op-move-up"
+        onClick={(event) => {
+          stop(event);
+          onMoveUp();
+        }}
+        disabled={disabled || !canMoveUp}
+        title={t("pdfPageOps.moveUp")}
+        aria-label={t("pdfPageOps.moveUpPage", { page: ordinal })}
+      >
+        <ArrowUp size={12} />
+      </button>
+      <button
+        type="button"
+        className={`pdf-viewer__page-op ${PAGE_OP_TARGET_CLASS}`}
+        data-testid="pdf-pending-page-op-move-down"
+        onClick={(event) => {
+          stop(event);
+          onMoveDown();
+        }}
+        disabled={disabled || !canMoveDown}
+        title={t("pdfPageOps.moveDown")}
+        aria-label={t("pdfPageOps.moveDownPage", { page: ordinal })}
+      >
+        <ArrowDown size={12} />
+      </button>
+      <button
+        type="button"
+        className={`pdf-viewer__page-op ${PAGE_OP_TARGET_CLASS}`}
+        data-testid="pdf-pending-page-op-duplicate"
+        data-disabled-reason={duplicateDisabledReason}
+        disabled
+        title={duplicateDisabledReason}
+        aria-label={`${t("pdfPageOps.duplicatePage", { page: ordinal })}: ${duplicateDisabledReason}`}
+      >
+        <Copy size={12} />
+      </button>
+      <button
+        type="button"
+        className={`pdf-viewer__page-op pdf-viewer__page-op--danger ${PAGE_OP_TARGET_CLASS}`}
+        data-testid="pdf-pending-page-op-remove"
+        onClick={(event) => {
+          stop(event);
+          onRemove();
+        }}
+        disabled={disabled}
+        title={t("pdfPageOps.delete")}
+        aria-label={t("pdfPageOps.deletePage", { page: ordinal })}
+      >
+        <Trash2 size={12} />
+      </button>
+    </div>
+  );
+}

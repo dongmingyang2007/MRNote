@@ -479,7 +479,13 @@ export interface ShadingDialogValue {
   applyTo: "cell" | "table";
 }
 
-function findTable(editor: Editor): { pos: number; node: import("@tiptap/pm/model").Node } | null {
+/** `window.__docsTableShadingUnderCells = true`: Apply to: Table writes the
+ * table's own shading (w:tblPr/w:shd) as before (A/B against Word truth). */
+function tableShadingUnderCellsOn(): boolean {
+  return (globalThis as { __docsTableShadingUnderCells?: boolean }).__docsTableShadingUnderCells === true;
+}
+
+function findTable(editor: Editor):{ pos: number; node: import("@tiptap/pm/model").Node } | null {
   const { $from } = editor.state.selection;
   for (let depth = $from.depth; depth > 0; depth -= 1) {
     const node = $from.node(depth);
@@ -521,7 +527,7 @@ export function applyShadingDialogValue(
           pattern: value.pattern,
           ...(value.patternColor ? { color: value.patternColor } : {}),
         });
-  if (value.applyTo === "table") {
+  if (value.applyTo === "table" && tableShadingUnderCellsOn()) {
     const table = findTable(editor);
     if (!table) return false;
     const shading = normalizeTableShading({
@@ -556,7 +562,20 @@ export function applyShadingDialogValue(
       cellShading: pattern,
     });
   };
-  if (state.selection instanceof CellSelection) {
+  if (value.applyTo === "table") {
+    // Apply to: Table shades every cell of the table, as Word does: Word
+    // shows a table's own w:tblPr/w:shd only in its cell spacing ([MS-OE376]
+    // 2.4.34), so a table-level value would leave the cells unshaded in Word
+    // and, drawn as Word draws it, in the editor too.
+    const table = findTable(editor);
+    if (!table) return false;
+    table.node.forEach((row, rowOffset) => {
+      row.forEach((cell, cellOffset) => {
+        if (cell.type.name !== "tableCell" && cell.type.name !== "tableHeader") return;
+        write(cell, table.pos + 1 + rowOffset + 1 + cellOffset);
+      });
+    });
+  } else if (state.selection instanceof CellSelection) {
     state.selection.forEachCell(write);
   } else {
     const $cell = selectionCell(state);

@@ -41,6 +41,8 @@ export interface OfficeIconGalleryDialogProps {
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
   readonly container?: HTMLElement | null;
   readonly testIdPrefix?: string;
+   
+  readonly description?: string;
 }
 
 /** PowerPoint inserts at most this many icons at once. */
@@ -65,6 +67,7 @@ export function OfficeIconGalleryDialog({
   returnFocusRef,
   container,
   testIdPrefix = "office-icon-gallery",
+  description,
 }: OfficeIconGalleryDialogProps): React.JSX.Element {
   const t = useTranslations("console-notebooks");
   const chinese = useLocale().toLowerCase().startsWith("zh");
@@ -141,7 +144,7 @@ export function OfficeIconGalleryDialog({
     <OfficeDialogShell
       open={open}
       title={t("iconGallery.title")}
-      description={t("iconGallery.description")}
+      description={description ?? t("iconGallery.description")}
       defaultActionLabel={
         selected.length
           ? t("iconGallery.insertCount", { count: selected.length })

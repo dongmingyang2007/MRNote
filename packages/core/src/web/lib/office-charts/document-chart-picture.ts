@@ -25,6 +25,7 @@ export function documentChartPictureContent({
   otherSliceLabel,
   includeTitle = true,
   themeFontFamily,
+  chartUserShapes,
 }: {
   attrs: ChartBlockAttrsV2;
   nativeLook?: ChartNativeLook;
@@ -35,6 +36,8 @@ export function documentChartPictureContent({
   includeTitle?: boolean;
   /** The document's body face: a chart's text that names none is drawn in it. */
   themeFontFamily?: string;
+  /** The chart's own drawing (`source.chartUserShapes`, `documentChartPlanInputs`), drawn over it. */
+  chartUserShapes?: readonly unknown[];
 }): { content: Omit<ChartRenderRequest, "width" | "height">; contentKey: string } {
   // The page's own language names what Office leaves to the reader.
   const language = locale ?? (typeof document === "undefined" ? undefined : document.documentElement.lang || undefined);
@@ -48,6 +51,7 @@ export function documentChartPictureContent({
     ...(otherSliceLabel ? { otherSliceLabel } : {}),
     ...(language ? { locale: language } : {}),
     ...(themeFontFamily ? { themeFontFamily } : {}),
+    ...(chartUserShapes?.length ? { chartUserShapes: [...chartUserShapes] } : {}),
   };
   return { content, contentKey: canonicalJson(content) };
 }

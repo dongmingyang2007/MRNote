@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { WorkspaceSidebarIcon, type WorkspaceSidebarIconKind } from "@/components/console/WorkspaceSidebarIcons";
 import { PageTypeArtwork } from "@/components/notebook/PageTypeArtwork";
 import { CircleHelp, Download, Inbox, Search, SquarePen, type HouseIcon } from "@/components/office-ribbon/icons/houseIcons";

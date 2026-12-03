@@ -17,8 +17,8 @@ Each folder holds the dictionary's unmodified `.aff` / `.dic` pair, named
 All but `en-US`, `en-GB` and `nl` are stored gzip-compressed
 (`index.aff.gz` / `index.dic.gz`, `gzip -9 -n` of the unmodified file); the
 worker inflates them. Where the upstream offers a choice of licences the one
-MRAI distributes the file under is named; the GPL ones are shipped by the
-owner's decision of 2026-11-02.
+MRAI distributes the file under is named; the GPL ones are distributed
+under the GPL.
 
 | Folder | Language | Source and version | Licence | Upstream |
 | --- | --- | --- | --- | --- |
@@ -29,29 +29,29 @@ owner's decision of 2026-11-02.
 | `en-ZA` | English (South Africa) | npm `dictionary-en-za` 3.0.0 (wooorm/dictionaries) | LGPL-2.1 | Apache OpenOffice English dictionaries |
 | `nl` | Dutch | npm `dictionary-nl` 2.0.0 (wooorm/dictionaries) | (BSD-3-Clause OR CC-BY-3.0) | OpenTaal, opentaal.org |
 | `da` | Danish | npm `dictionary-da` 6.0.0 (wooorm/dictionaries) | (GPL-2.0 OR LGPL-2.1 OR MPL-1.1), used under MPL-1.1 | Stavekontrolden, stavekontrolden.dk |
-| `de-DE` | German (Germany) | ONLYOFFICE/dictionaries `de_DE` @ 7481e59d61 (igerman98 20161207 + frami 20170109) | GPL-2.0 OR GPL-3.0 — GPL，业主 2026-11-02 准许分发 (owner approved distribution 2026-11-02) | Björn Jacke, igerman98 / frami (j3e.de) |
-| `de-AT` | German (Austria) | ONLYOFFICE/dictionaries `de_AT` @ 7481e59d61 (igerman98 20161207 + frami 20170109) | GPL-2.0 OR GPL-3.0 — GPL，业主 2026-11-02 准许分发 (owner approved distribution 2026-11-02) | Björn Jacke, igerman98 / frami (j3e.de) |
-| `de-CH` | German (Switzerland) | ONLYOFFICE/dictionaries `de_CH` @ 7481e59d61 (igerman98 20161207 + frami 20170109) | GPL-2.0 OR GPL-3.0 — GPL，业主 2026-11-02 准许分发 (owner approved distribution 2026-11-02) | Björn Jacke, igerman98 / frami (j3e.de) |
+| `de-DE` | German (Germany) | ONLYOFFICE/dictionaries `de_DE` @ 7481e59d61 (igerman98 20161207 + frami 20170109) | GPL-2.0 OR GPL-3.0, distributed under the GPL | Björn Jacke, igerman98 / frami (j3e.de) |
+| `de-AT` | German (Austria) | ONLYOFFICE/dictionaries `de_AT` @ 7481e59d61 (igerman98 20161207 + frami 20170109) | GPL-2.0 OR GPL-3.0, distributed under the GPL | Björn Jacke, igerman98 / frami (j3e.de) |
+| `de-CH` | German (Switzerland) | ONLYOFFICE/dictionaries `de_CH` @ 7481e59d61 (igerman98 20161207 + frami 20170109) | GPL-2.0 OR GPL-3.0, distributed under the GPL | Björn Jacke, igerman98 / frami (j3e.de) |
 | `es` | Spanish | npm `dictionary-es` 4.0.0 (wooorm/dictionaries) | (GPL-3.0 OR LGPL-3.0 OR MPL-1.1), used under MPL-1.1 | RLA-ES, github.com/sbosio/rla-es |
 | `fr` | French | npm `dictionary-fr` 3.0.0 (wooorm/dictionaries) | MPL-2.0 | Grammalecte, grammalecte.net |
-| `it` | Italian | npm `dictionary-it` 2.0.0 (wooorm/dictionaries) | GPL-3.0 — GPL，业主 2026-11-02 准许分发 (owner approved distribution 2026-11-02) | plio.it |
-| `nb` | Norwegian Bokmål | npm `dictionary-nb` 3.0.0 (wooorm/dictionaries) | GPL-2.0 — GPL，业主 2026-11-02 准许分发 (owner approved distribution 2026-11-02) | no.speling.org |
-| `nn` | Norwegian Nynorsk | npm `dictionary-nn` 3.0.0 (wooorm/dictionaries) | GPL-2.0 — GPL，业主 2026-11-02 准许分发 (owner approved distribution 2026-11-02) | no.speling.org |
+| `it` | Italian | npm `dictionary-it` 2.0.0 (wooorm/dictionaries) | GPL-3.0, distributed under the GPL | plio.it |
+| `nb` | Norwegian Bokmål | npm `dictionary-nb` 3.0.0 (wooorm/dictionaries) | GPL-2.0, distributed under the GPL | no.speling.org |
+| `nn` | Norwegian Nynorsk | npm `dictionary-nn` 3.0.0 (wooorm/dictionaries) | GPL-2.0, distributed under the GPL | no.speling.org |
 | `pt-BR` | Portuguese (Brazil) | npm `dictionary-pt` 4.0.0 (wooorm/dictionaries) | (LGPL-3.0 OR MPL-2.0), used under MPL-2.0 | VERO, via LibreOffice/dictionaries |
 | `pt-PT` | Portuguese (Portugal) | npm `dictionary-pt-pt` 2.0.0 (wooorm/dictionaries) | (GPL-2.0 OR LGPL-2.1 OR MPL-1.1), used under MPL-1.1 | Natura, natura.di.uminho.pt |
 | `sv` | Swedish | npm `dictionary-sv` 4.0.0 (wooorm/dictionaries) | LGPL-3.0 | Den stora svenska ordlistan |
 | `id` | Indonesian | ONLYOFFICE/dictionaries `id_ID` @ 7481e59d61 (renamed index.aff / index.dic) | (MPL-2.0 OR LGPL-3.0), used under MPL-2.0 | Benitius Brevoort, LibreOffice Indonesian dictionary |
-| `vi` | Vietnamese | npm `dictionary-vi` 3.0.0 (wooorm/dictionaries) | GPL-2.0 — GPL，业主 2026-11-02 准许分发 (owner approved distribution 2026-11-02) | github.com/1ec5/hunspell-vi |
+| `vi` | Vietnamese | npm `dictionary-vi` 3.0.0 (wooorm/dictionaries) | GPL-2.0, distributed under the GPL | github.com/1ec5/hunspell-vi |
 | `ko` | Korean | npm `dictionary-ko` 2.0.0 (wooorm/dictionaries) | (GPL-2.0 OR LGPL-2.1 OR MPL-1.1), used under MPL-1.1 | github.com/spellcheck-ko/hunspell-dict-ko |
 | `el` | Greek | npm `dictionary-el` 4.0.0 (wooorm/dictionaries) | (GPL-2.0 OR LGPL-2.1 OR MPL-1.1), used under MPL-1.1 | github.com/stevestavropoulos/elspell |
 | `ru` | Russian | npm `dictionary-ru` 3.0.0 (wooorm/dictionaries) | BSD-3-Clause | LibreOffice/dictionaries |
-| `uk` | Ukrainian | npm `dictionary-uk` 4.0.0 (wooorm/dictionaries) | GPL-3.0 — GPL，业主 2026-11-02 准许分发 (owner approved distribution 2026-11-02) | github.com/brown-uk/dict_uk |
+| `uk` | Ukrainian | npm `dictionary-uk` 4.0.0 (wooorm/dictionaries) | GPL-3.0, distributed under the GPL | github.com/brown-uk/dict_uk |
 | `bg` | Bulgarian | npm `dictionary-bg` 2.0.0 (wooorm/dictionaries) | (GPL-2.0 OR LGPL-2.1 OR MPL-1.1), used under MPL-1.1 | bgoffice.sourceforge.net |
 | `sr-Cyrl` | Serbian (Cyrillic) | npm `dictionary-sr` 4.0.0 (wooorm/dictionaries) | (GPL-2.0 OR LGPL-2.1 OR MPL-1.1 OR CC-BY-SA-3.0), used under MPL-1.1 | github.com/grakic/hunspell-sr |
 | `sr-Latn` | Serbian (Latin) | npm `dictionary-sr-latn` 4.0.0 (wooorm/dictionaries) | (GPL-2.0 OR LGPL-2.1 OR MPL-1.1 OR CC-BY-SA-3.0), used under MPL-1.1 | github.com/grakic/hunspell-sr |
 | `tr` | Turkish | npm `dictionary-tr` 2.0.0 (wooorm/dictionaries) | MIT | Apache OpenOffice Turkish spellcheck dictionary |
 | `pl` | Polish | npm `dictionary-pl` 2.0.0 (wooorm/dictionaries) | (GPL-3.0 OR LGPL-3.0 OR MPL-2.0), used under MPL-2.0 | SJP.PL, OpenOffice Polish dictionary pack |
-| `cs` | Czech | npm `dictionary-cs` 4.0.0 (wooorm/dictionaries) | GPL-2.0 — GPL，业主 2026-11-02 准许分发 (owner approved distribution 2026-11-02) | translatoblog.cz/hunspell |
+| `cs` | Czech | npm `dictionary-cs` 4.0.0 (wooorm/dictionaries) | GPL-2.0, distributed under the GPL | translatoblog.cz/hunspell |
 | `sk` | Slovak | npm `dictionary-sk` 2.0.0 (wooorm/dictionaries) | (GPL-2.0 OR LGPL-2.1 OR MPL-1.1), used under MPL-1.1 | sk-spell.sk.cx |
 | `hu` | Hungarian | npm `dictionary-hu` 3.0.0 (wooorm/dictionaries) | (GPL-2.0 OR LGPL-2.1 OR MPL-1.1), used under MPL-1.1 | Magyar Ispell, github.com/laszlonemeth/magyarispell |
 | `hr` | Croatian | npm `dictionary-hr` 2.0.0 (wooorm/dictionaries) | (LGPL-2.1 OR SISSL), used under LGPL-2.1 | github.com/krunose/hunspell-hr |

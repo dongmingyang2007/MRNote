@@ -35,6 +35,7 @@ import { readDocumentNumberingMarkerFact, type DocumentNumberingMarkerFact } fro
 import { bulletStyleForGlyph, DEFAULT_BULLET_STYLE, isNativeListMarkerHost, LIST_MARKER_HOST_SELECTOR, normalizeBulletStyle } from "./bulletListStyle";
 import { PAGE_BLOCK_NODE, PAGE_LEDGER_CONVERGED_EVENT, SPLIT_CONTINUES_ATTR } from "./paged/paginationProjectionKeys";
 import { REBALANCE_META } from "./paged/pageRebalanceExtension";
+import { carryMovedBlockDecorations } from "./paged/movedBlockDecorations";
 import { MRNOTE_BLOCK_IDENTITY_META } from "./blockIds";
 import { ReplaceAroundStep } from "@tiptap/pm/transform";
 import { DOCUMENT_FIELD_NODE_NAME } from "./documentFieldValues";
@@ -132,7 +133,8 @@ const sheetsWithoutLineSpacingSource = new WeakMap<ProseMirrorNode, boolean>();
 function sheetHoldsNoLineSpacingSource(sheet: ProseMirrorNode): boolean {
   const known = sheetsWithoutLineSpacingSource.get(sheet);
   if (known !== undefined) return known;
-  let none = !record(sheet.attrs.source)?.adapter;
+  // (A document made here may state its lines itself: every block is asked.)
+  let none = !record(sheet.attrs.source)?.adapter && !textEngineEnabled("docs-word-lines");
   if (none) {
     sheet.descendants((node) => {
       if (!none) return false;
@@ -212,6 +214,13 @@ export function documentAutoLineFloorPx(block: ProseMirrorNode): number {
   return Number.isFinite(pt) && pt > 0 && pt <= 1584 ? ptToPx(pt) : 0;
 }
 
+/** Whether a block of a document made here states the line its Word file states: a multiple of its own or the
+ * document's, or "At least". One that states none is drawn at the page's default (1.75 of 16 px), which the file
+ * carries as "at least 21 pt", the same line. */
+function statesOwnLine(attrs: ProseMirrorNode["attrs"], doc: ProseMirrorNode["attrs"]): boolean {
+  return attrs.lineHeightRule === "atLeast" || (attrs.lineHeight ?? doc.defaultLineHeight ?? null) !== null;
+}
+
 export function documentAutoLineMultiplier(state: EditorState, block: ProseMirrorNode, position?: number): number | null {
   const attrs = block.attrs, doc = state.doc.attrs;
   // A page split cuts one paragraph into fragments, and the block-id plugin
@@ -226,7 +235,9 @@ export function documentAutoLineMultiplier(state: EditorState, block: ProseMirro
   const source = record(identity.attrs.source), definitions = record(doc.styleDefinitions);
   if (source?.adapter !== "docx" &&
       !(typeof identity.attrs.docxStyleId === "string" && definitions?.version === 1) &&
-      !isInDocxSource(state, identity, identity === block ? position : undefined)) return null;
+      !isInDocxSource(state, identity, identity === block ? position : undefined)) {
+    if (source?.adapter || !textEngineEnabled("docs-word-lines") || !statesOwnLine(attrs, doc)) return null;
+  }
   // "At least" is Word's single line of the tallest run with a floor
   // (documentAutoLineFloorPx); "exactly" is its own fixed box.
   const atLeast = documentAutoLineFloorPx(block) > 0;
@@ -1113,6 +1124,9 @@ function strutProofOff(): boolean {
 
 
 
+function scriptLeafFaceOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & {__docsScriptLeafFaceOff?: boolean}).__docsScriptLeafFaceOff === true;
+}
 function scriptProofOff(): boolean {
   return typeof window !== "undefined" && (window as Window & {__docsScriptProofOff?: boolean}).__docsScriptProofOff === true;
 }
@@ -2225,7 +2239,15 @@ function projectionRun(view: EditorView, cache: Map<string, number>, lineBoxes: 
         // Subscript style lowered -4 half-points, under an At least 14 pt
         // line, 2.7 px a line taller than Word's). The leaf keeps its face's
         // own line; a strut at the line's top keeps the line's height.
-        const positioned = element.closest("[data-text-position]");
+        // So does a superscript or subscript run: its glyphs ride above or
+        // below the baseline, and a leaf of the whole line's height set at
+        // the run's small size stood below the paragraph's strut (corpus
+        // R533-D38: a table row of "6h" with a superscript under an At least
+        // 17 pt Normal, 18.51 pt a line where Word's is 17; the script strut
+        // below still gives the line the run's full size).
+        // `window.__docsScriptLeafFaceOff = true` (A/B): the whole line's leaf.
+        const positioned = element.closest("[data-text-position]") ??
+          (scriptLeafFaceOff() ? null : element.closest("sup, sub"));
         const faceLine = positioned && blockDOM.contains(positioned) ? height(element, 1, part.stack) : null;
         const pixels = faceLine !== null && faceLine > 0 && faceLine < lined ? faceLine : lined;
         if (pixels !== lined) leaves.push(emptyLineStrut(part.from, lined, true));
@@ -2634,75 +2656,15 @@ function onlyRemarksBlocks(transaction: Transaction): boolean {
   });
 }
 
-/** `window.__docsAutoLineCarryMoved = true` (trial, off: with the pieces'
- * own boxes carried it pushed a Crossmark cover's tail over page 2's body,
- * R494-D36): the ledger's moves keep the line boxes of the blocks they move. */
-function autoLineCarryMoved(): boolean {
-  return typeof window !== "undefined" && (window as Window & { __docsAutoLineCarryMoved?: boolean }).__docsAutoLineCarryMoved === true;
-}
 
-/**
- * The line boxes of the text blocks a page-ledger move took out and put back.
- * The ledger re-cuts a table across pages by replacing its fragments: every
- * paragraph of the rows that moved came out of the mapping without its
- * decorations, was drawn without them, and got them back from the next pass,
- * which marked its sheet changed and laid the pages out once more (R286-D01
- * on the local stack: 1,692 of 1,695 line-box withdrawals, all of them gone
- * from this plugin's state, nearly all in table cells; four passes of an
- * opening, 0.5-2.7 s each, began with them). A slice keeps its nodes, so the
- * moved paragraph is the very node it was: its decorations are put back at
- * its new place, as a pass would replay them from the block cache (keyed by
- * the node). A block that changed is a new node and waits for the pass.
- */
-function carryMovedBlockDecorations(
-  transaction: Transaction,
-  previous: DecorationSet,
-  mapped: DecorationSet,
-  oldDoc: ProseMirrorNode,
-): { set: DecorationSet; blocks: ReadonlySet<ProseMirrorNode> } {
-  const kept = new Set(mapped.find().map((item) => item.spec));
-  // The decorations the mapping dropped, by the text block they stood in.
-  const lost = new Map<ProseMirrorNode, { offset: number; item: Decoration }[]>();
-  for (const item of previous.find()) {
-    if (kept.has(item.spec)) continue;
-    const $at = oldDoc.resolve(item.from);
-    const after = $at.nodeAfter;
-    const onBlock = after !== null && after.isTextblock && item.to === item.from + after.nodeSize;
-    const block = onBlock ? after : $at.parent.isTextblock && $at.depth > 0 ? $at.parent : null;
-    if (!block) continue;
-    const start = onBlock ? item.from : $at.before();
-    const entries = lost.get(block) ?? [];
-    entries.push({ offset: item.from - start, item });
-    lost.set(block, entries);
-  }
-  const placed = new Set<ProseMirrorNode>();
-  if (lost.size === 0) return { set: mapped, blocks: placed };
-  // Where the steps put content, in the new document.
-  const doc = transaction.doc;
-  const ranges: [number, number][] = [];
-  transaction.mapping.maps.forEach((map, index) => {
-    map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-      const rest = transaction.mapping.slice(index + 1);
-      ranges.push([rest.map(newStart, -1), rest.map(newEnd, 1)]);
-    });
-  });
-  const carried: Decoration[] = [];
-  for (const [from, to] of ranges) {
-    if (to <= from) continue;
-    doc.nodesBetween(Math.max(0, from), Math.min(doc.content.size, to), (node, position) => {
-      if (!node.isTextblock) return true;
-      const entries = lost.get(node);
-      if (entries && !placed.has(node)) {
-        placed.add(node);
-        for (const { offset, item } of entries) {
-          const at = position + offset;
-          carried.push((item as unknown as { copy(from: number, to: number): Decoration }).copy(at, at + (item.to - item.from)));
-        }
-      }
-      return false;
-    });
-  }
-  return { set: carried.length ? mapped.add(doc, carried) : mapped, blocks: placed };
+
+
+
+
+
+
+function autoLineCarryMoved(): boolean {
+  return typeof window === "undefined" || (window as Window & { __docsAutoLineCarryMovedOff?: boolean }).__docsAutoLineCarryMovedOff !== true;
 }
 
 

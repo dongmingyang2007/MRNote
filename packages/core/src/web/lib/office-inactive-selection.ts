@@ -93,14 +93,16 @@ const TEXT_INPUT_TYPES = new Set(["text", "search", "url", "tel", "email", ""]);
 /** A press this recent is what moved the focus. */
 const PRESS_WINDOW_MS = 1_500;
 
-let lastPress: { target: EventTarget | null; at: number } | null = null;
+// Held weakly: the last press of the page outlives the window it fell in (a window's close button), and a strong
+
+let lastPress: { target: WeakRef<EventTarget> | null; at: number } | null = null;
 let pressTrackerInstalled = false;
 
 function trackPresses(root: Document): void {
   if (pressTrackerInstalled) return;
   pressTrackerInstalled = true;
   const remember = (event: Event) => {
-    lastPress = { target: event.target, at: Date.now() };
+    lastPress = { target: event.target ? new WeakRef(event.target) : null, at: Date.now() };
   };
   root.addEventListener("pointerdown", remember, true);
   root.addEventListener("mousedown", remember, true);
@@ -109,7 +111,8 @@ function trackPresses(root: Document): void {
 /** The element the pointer pressed just now, or null. */
 export function officeRecentPressTarget(): Element | null {
   if (!lastPress || Date.now() - lastPress.at > PRESS_WINDOW_MS) return null;
-  return lastPress.target instanceof Element ? lastPress.target : null;
+  const target = lastPress.target?.deref();
+  return target instanceof Element ? target : null;
 }
 
 function inChrome(node: EventTarget | Element | null, selector = OFFICE_CHROME_SELECTOR): boolean {

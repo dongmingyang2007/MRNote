@@ -36,13 +36,14 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { sameJsonValue } from "../../../../lib/same-json-value";
+import { sameJsonData, sameJsonValue } from "../../../../lib/same-json-value";
 import { useTranslations } from "../../../../../host/next-intl";
 import { headingStyleCss, normalizeHeadingStyles } from "../../../../lib/document-heading-styles";
 import {
   HEADING_TOC_ANCHOR_ID_ATTR,
   collectHeadingsFromDoc,
   collectTocEntriesFromDoc,
+  collectTocRightToLeftIdsFromDoc,
   normalizeTocEntrySnapshot,
   normalizeTocHeadingLevel,
   resolveTocSourceLevel,
@@ -195,10 +196,21 @@ function rtlTocRowsOff(): boolean {
   return typeof window !== "undefined" && (window as Window & { __docsRtlTocRowsOff?: boolean }).__docsRtlTocRowsOff === true;
 }
 
-export function layoutTocLeaders(list: HTMLElement | null): void {
+export function layoutTocLeaders(list: HTMLElement | null, options: { fromCollapsed?: boolean } = {}): void {
   if (!list) return;
   const rows = Array.from(list.querySelectorAll<HTMLElement>('.note-editor-toc__link[data-toc-tail="leader"]'));
   const leaders = rows.map((row) => row.querySelector<HTMLElement>(".note-editor-toc__leader"));
+  // `fromCollapsed`: the leaders were measured in another document (a print's
+  // copy of the sheets, its faces not the editor's). A leader sized for
+  // narrower words pushes the last word onto a line of its own, where every
+  
+  // printed drew "مقدمة" over "الدليل....1", its Arabic in another face than
+  // the editor's). Collapsed first, each row is read with its words alone.
+  // A row that cannot be read (no box) keeps the width it came with.
+  const copied = leaders.map((leader) => leader?.style.width ?? "");
+  if (options.fromCollapsed) {
+    for (const leader of leaders) if (leader) leader.style.width = "0px";
+  }
   // Read every row with the leaders as they stand, then write the widths
   // that changed. A leader follows its words in the line, so its width moves
   // neither the words' last line nor the page number's width; collapsing
@@ -233,10 +245,23 @@ export function layoutTocLeaders(list: HTMLElement | null): void {
     const pageWidth = page ? page.getBoundingClientRect().width : 0;
     const em = Number.parseFloat(style.fontSize) * scale;
     // A right-to-left row's words end on the left of their last line, and its
-    // tab stop stands in from the left margin (nativeRowCss).
+    // tab stop stands in from the left margin (nativeRowCss). The words' left
+    // end is the leftmost of the boxes on that line: words of two directions
+    // ("PDF دليل"), or a space drawn in another face, are cut into boxes the
+    // browser does not list in reading order, and the last one listed was the
+    // right-hand word -- the leader came out a word too long and pushed the
+    
+    // the server prints).
     if (style.direction === "rtl") {
       const rtlStop = contentLeft + TOC_RIGHT_TAB_INSET_PX * scale;
-      let rtlWidth = (lastLine ? lastLine.left : contentRight) - rtlStop - pageWidth;
+      let wordsLeft = lastLine ? lastLine.left : contentRight;
+      if (rects && rects.length > 1) {
+        const lowest = Array.from(rects).reduce((low, rect) => (rect.top > low.top ? rect : low));
+        for (const rect of Array.from(rects)) {
+          if (rect.width > 0 && rect.bottom > lowest.top + lowest.height / 2 && rect.left < wordsLeft) wordsLeft = rect.left;
+        }
+      }
+      let rtlWidth = wordsLeft - rtlStop - pageWidth;
       if (rtlWidth < em * TOC_MIN_LEADER_EM) rtlWidth = contentRight - rtlStop - pageWidth;
       return Math.max(0, rtlWidth / scale);
     }
@@ -247,6 +272,7 @@ export function layoutTocLeaders(list: HTMLElement | null): void {
   });
   widths.forEach((width, index) => {
     const leader = leaders[index];
+    if (leader && width === null && options.fromCollapsed) leader.style.width = copied[index] ?? "";
     if (!leader || width === null) return;
     const value = `${width}px`;
     if (leader.style.width !== value) leader.style.width = value;
@@ -809,6 +835,11 @@ function nativeRowLinkTarget(node: Record<string, unknown>): string | null {
   return null;
 }
 
+function tocRowsByKeyOrder(): boolean {
+  return typeof window !== "undefined" &&
+    (window as Window & { __docsTocRowsByKeyOrder?: boolean }).__docsTocRowsByKeyOrder === true;
+}
+
 function nativeTocLook(
   source: unknown,
   entries: unknown = null,
@@ -878,11 +909,17 @@ function nativeTocLook(
     }
   }
   const cached = (source as { tocCachedEntries?: unknown }).tocCachedEntries;
+  // The same entries, whatever order their keys came in: a room reads a
+  // node's attributes back with each entry's keys in its own order, and the
+  // text comparison then took Word's rows for edited ones (R512-D04: a page
+  // opened whole through its room drew the template rows, 400 px; the same
+  // page opened from its parts, Word's, 423 px; its later pages fell
+  // differently). `window.__docsTocRowsByKeyOrder = true`: as text, as before.
   const untouched =
     Array.isArray(entries) &&
     Array.isArray(cached) &&
     entries.length === rowLooks.length &&
-    JSON.stringify(entries) === JSON.stringify(cached);
+    (tocRowsByKeyOrder() ? JSON.stringify(entries) === JSON.stringify(cached) : sameJsonData(entries, cached));
   return {
     title,
     levels,
@@ -920,6 +957,46 @@ function liveTocEntries(
     byLevels.set(levelKey, entries);
   }
   return entries;
+}
+
+/** The right-to-left headings' entry ids, once per document and level range. */
+const rtlIdsByDoc = new WeakMap<ProseMirrorNode, Map<string, Set<string>>>();
+
+function liveTocRightToLeftIds(
+  doc: ProseMirrorNode,
+  levelKey: string,
+  normalizeLevel: TocLevelNormalizer,
+): Set<string> {
+  let byLevels = rtlIdsByDoc.get(doc);
+  if (!byLevels) {
+    byLevels = new Map();
+    rtlIdsByDoc.set(doc, byLevels);
+  }
+  let ids = byLevels.get(levelKey);
+  if (!ids) {
+    ids = collectTocRightToLeftIdsFromDoc(doc, normalizeLevel);
+    byLevels.set(levelKey, ids);
+  }
+  return ids;
+}
+
+/** `window.__docsMadeTocRowsDirOff = true` draws the rows of a table made here
+ * left to right whatever their headings' direction, as before, for an A/B of
+ * one build. */
+function madeTocRowsDirOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsMadeTocRowsDirOff?: boolean }).__docsMadeTocRowsDirOff === true;
+}
+
+/** A right-to-left row's Modify Style indents: Word's left indent is its
+ * starting edge, the right. */
+function startEndIndentCss(css: CSSProperties | undefined, rtl: boolean): CSSProperties | undefined {
+  if (!css || !rtl || (css.paddingLeft === undefined && css.paddingRight === undefined)) return css;
+  const { paddingLeft, paddingRight, ...rest } = css;
+  return {
+    ...rest,
+    ...(paddingLeft !== undefined ? { paddingRight: paddingLeft } : {}),
+    ...(paddingRight !== undefined ? { paddingLeft: paddingRight } : {}),
+  };
 }
 
 /** How long the edits pause before an unlaid table's page numbers are checked. */
@@ -981,6 +1058,27 @@ function TableOfContentsView(props: NodeViewProps) {
     if (!rows || !cachedHeadings || cachedHeadings.length !== rows.length) return null;
     return new Map(cachedHeadings.map((heading, index) => [heading, rows[index]] as const));
   }, [nativeLook, cachedHeadings]);
+  // A table made here of right-to-left headings (each heading's `dir`, not
+  // its first letter) is right to left, every row and its title, as its
+  // Word file says (append_docx_table_of_contents). One direction a table,
+  // as Word's: its update writes every row in its TOC N style alone, a
+  // heading's or a row's own direction dropped (truth probe toc-rtl-rows,
+  
+  // left to right. An imported table's rows are the file's (nativeRowCss).
+  // The headings are read in the document as it stands when the rows are
+  // drawn again (an update of the table, a new snapshot): a heading turned
+  // right to left shows once the table is updated, as in Word, and no
+  // keystroke pays a walk of the document.
+  const rtlIds = useMemo(
+    () =>
+      nativeLook || madeTocRowsDirOff()
+        ? null
+        : liveTocRightToLeftIds(editor.state.doc, levelKey, normalizeConfiguredLevel),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [nativeLook, renderSnapshot, cachedHeadings, levelKey, normalizeConfiguredLevel],
+  );
+  const entryRows = allHeadings.filter((heading) => heading.kind !== "text");
+  const tableRtl = !!rtlIds && entryRows.length > 0 && entryRows.every((heading) => rtlIds.has(heading.id));
   const headingStylesAttr = editor.state.doc.attrs?.headingStyles;
   const titleStyle = useMemo<CSSProperties | undefined>(() => {
     if (nativeLook?.title) return nativeLook.title;
@@ -1291,6 +1389,7 @@ function TableOfContentsView(props: NodeViewProps) {
           className="note-editor-toc__heading"
           data-testid="document-toc-heading"
           contentEditable={false}
+          dir={tableRtl ? "rtl" : undefined}
           style={titleStyle}
         >
           {settings.title}
@@ -1343,6 +1442,7 @@ function TableOfContentsView(props: NodeViewProps) {
               key={heading.id}
               className={`note-editor-toc__item note-editor-toc__item--level-${heading.level}`}
               data-level={heading.level}
+              dir={tableRtl ? "rtl" : undefined}
               {...{ [PAGE_ROW_ATTR]: index }}
               {...{ [TOC_ROW_ID_ATTR]: heading.id }}
               {...(cachedWordLine(heading.id) !== undefined ? { [TOC_WORD_LINE_ATTR]: "" } : {})}
@@ -1357,8 +1457,9 @@ function TableOfContentsView(props: NodeViewProps) {
               }
               style={{
                 ...(rowLookByHeading?.get(heading) ?? nativeLook?.levels.get(heading.level)),
-                ...referenceStyleCss(
-                  referenceStyles?.[`TOC${heading.level}` as ReferenceStyleId],
+                ...startEndIndentCss(
+                  referenceStyleCss(referenceStyles?.[`TOC${heading.level}` as ReferenceStyleId]),
+                  tableRtl,
                 ),
                 // The Word line this row was last laid out with, from the
                 // first paint (tocWordLineCache); layoutTocWordLines confirms it.

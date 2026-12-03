@@ -36,6 +36,8 @@ export interface ClientPrintPayload {
   readonly include_hidden?: boolean;
   readonly embedded_fonts?: unknown;
   readonly now_ms?: number;
+  /** The reader's app locale: an automatic date stating no language prints in it. */
+  readonly viewer_locale?: string;
 }
 
 export type ClientPrintOutcome = "dialog" | "unavailable";

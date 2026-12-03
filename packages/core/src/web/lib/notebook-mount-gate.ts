@@ -13,6 +13,14 @@
  */
 export type NotebookMountGate = (notebookId: string) => Promise<unknown>;
 
+/**
+ * What the gate answers when it placed the notebook from this browser's
+ * memory of it as the user's own, the shared list still on its way
+ * (lib/own-notebook-placement): the request is sent at once, and one the
+ * server refuses is withdrawn and sent the way it always was (lib/api).
+ */
+export const NOTEBOOK_PLACED_FROM_MEMORY = "placed-from-memory";
+
 let gate: NotebookMountGate | null = null;
 
 export function registerNotebookMountGate(next: NotebookMountGate): void {

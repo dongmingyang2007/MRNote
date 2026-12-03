@@ -37,6 +37,13 @@ type CrownStyle = CSSProperties & {
  */
 export const ContinuousZoomPanelContext = createContext(false);
 
+
+
+
+
+
+export const ContinuousZoomCompactContext = createContext(false);
+
 export interface ContinuousZoomCrownGlyphProps {
   /** Unit position in the caller's mapping; the glyph never owns zoom state. */
   position: number;

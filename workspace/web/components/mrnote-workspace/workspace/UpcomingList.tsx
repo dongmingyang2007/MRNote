@@ -1,5 +1,17 @@
 "use client";
 
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -33,6 +45,7 @@ type CachedEvent = MeetingEvent &
 const DEADLINE_GLYPH: CalendarEventGlyph = { kind: "deadline", repeating: false, ai: false };
 const MEETING_NOTES_GLYPH: CalendarEventGlyph = { kind: "meetingNotes", repeating: false, ai: false };
 
+ 
 export const UPCOMING_MAX_ROWS = 5;
 
 function cacheKey(days: number): string {
@@ -68,7 +81,7 @@ function keepEvents(days: number, events: readonly FirstClassCalendarEvent[]): v
       is_occurrence: event.is_occurrence ?? false,
       occurrence_original_start: event.occurrence_original_start ?? null,
       recurrence_rule: event.recurrence_rule ?? null,
-
+      
       organizer_user_id: event.organizer_user_id ?? null,
       description: (event.description ?? "").slice(0, 4000) || null,
       location_name: event.location_name ?? null,
@@ -87,12 +100,16 @@ function keepEvents(days: number, events: readonly FirstClassCalendarEvent[]): v
   }
 }
 
+
+
+
+
 export function oneRowPerSeries<T extends Pick<FirstClassCalendarEvent, "id" | "series_master_id">>(events: readonly T[]): T[] {
   const seen = new Set<string>();
   const rows: T[] = [];
   for (const event of events) {
     // an occurrence names its series; one that does not (a list kept before it did) is known by its id's own
-
+    
     const series = event.series_master_id || event.id.split(":occ:")[0];
     if (seen.has(series)) continue;
     seen.add(series);
@@ -111,6 +128,7 @@ export function UpcomingList({
   onOpenCalendar,
   notebookId,
   offerOpenCalendar = true,
+  onCount,
 }: {
   readonly limit: number;
   readonly days: number;
@@ -119,6 +137,8 @@ export function UpcomingList({
   readonly notebookId?: string;
   /** Nothing planned: also offer "Open calendar" -- not where the host already has that row (the sidebar's calendar mode). */
   readonly offerOpenCalendar?: boolean;
+  /** How many events and tasks there are (null: not known yet): the home shows its card only with some. */
+  readonly onCount?: (count: number | null) => void;
 }) {
   const t = useTranslations("console-notebooks");
   const tc = useTranslations("console");
@@ -157,6 +177,8 @@ export function UpcomingList({
     };
   }, [days, reload]);
   const tasks = useUpcomingTasks(days, reload);
+  const count = events === null ? null : events.length + tasks.length;
+  useEffect(() => onCount?.(count), [count, onCount]);
   const notes = useMeetingNotes(notebookId, events, shown);
   useMeetingStartAlerts(notebookId ? events : null, notes.open);
   if (events === null) return <div className={styles.loadingRow} aria-busy="true" />;
@@ -180,7 +202,7 @@ export function UpcomingList({
   const tomorrow = dayKey(new Date(Date.now() + 86_400_000));
   const day = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" });
   const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
-
+  
   const all = [
     ...events.map((event) => ({ at: Date.parse(event.start_at), event, task: null as UpcomingTask | null })),
     ...tasks.map((task) => ({ at: taskMoment(task), event: null as CachedEvent | null, task })),
@@ -300,9 +322,10 @@ function useUpcomingTasks(days: number, reload: number): UpcomingTask[] {
   return tasks;
 }
 
+ 
 function NewMeetingNotesRow({ notebookId }: { readonly notebookId: string }) {
   const t = useTranslations("console-notebooks");
-
+  
   const locale = useLocale();
   const [busy, setBusy] = useState(false);
   if (process.env.NEXT_PUBLIC_MRNOTE_WORKSPACE !== "1") return null;
@@ -321,6 +344,9 @@ function NewMeetingNotesRow({ notebookId }: { readonly notebookId: string }) {
     />
   );
 }
+
+
+
 
 const STARTING_KEY = "mrai.mrnote-workspace.meetings.starting-announced";
 const STARTING_LEAD_MS = 5 * 60_000;
@@ -387,6 +413,11 @@ function useMeetingStartAlerts(events: readonly CachedEvent[] | null, open: (eve
 function offersActions(event: MeetingEvent, notes: MeetingNotesState): boolean {
   return isMeetingEvent(event) || notes.pages.has(meetingNoteKey(event)) || Boolean(joinableMeetingUrl(event));
 }
+
+
+
+
+
 
 function EventActions({ event, notes, cadence }: { readonly event: MeetingEvent; readonly notes: MeetingNotesState; readonly cadence: string | null }) {
   const t = useTranslations("console-notebooks");

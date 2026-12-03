@@ -37,6 +37,14 @@ import { COMMENT_MARK_NAME, normalizeCommentThreads, removeReplyAt, removeThread
 export const INSERTION_MARK_NAME = "trackInsertion";
 export const DELETION_MARK_NAME = "trackDeletion";
 export const FORMAT_REVISION_MARK_NAME = "trackFormatting";
+/**
+ * Set on a Replace transaction (Home > Replace, the AI's Replace): deleted
+ * text it replaces is deleted again by the replacer, as Word records it
+ * (office-truth bl20-wrep, docx-backlog RULES.md: the found word stays
+ * deleted, its deletion re-recorded with the replacer's name and time, the
+ * deletion around it split before and after it).
+ */
+export const TRACK_CHANGES_REDELETE_META = "trackChangesRedelete";
 export const PARAGRAPH_FORMAT_REVISION_ATTR = "trackParagraphFormatting";
 
 
@@ -583,7 +591,78 @@ function removeTrackedDeletedObject(tr: Transaction, pos: number): boolean {
   if (!node || !trackedObjectKind(node)) return false;
   tr.deleteRange(pos, pos + node.nodeSize);
   if (node.type.name === FOOTNOTE_MARK_NAME) dropNoteLeftWithoutReference(tr, node.attrs.noteId);
+  if (node.type.name === "pageBreak" || node.type.name === "columnBreak") rejoinSourceParagraphSegments(tr, pos);
   return true;
+}
+
+/**
+ * Which piece of which Word paragraph a paragraph of the page is, when the
+ * import cut that paragraph at its page / column breaks (`source.sourceAnchor`
+ * `…#p[n]` for the first piece, `…#p[n]/seg[k]` for the k-th after it, with
+ * `source.hardBreakSegment.index`). Null for any other block.
+ */
+function sourceParagraphSegment(node: ProseMirrorNode | null): { paragraph: string; index: number } | null {
+  if (!node || node.type.name !== "paragraph") return null;
+  const source = node.attrs.source as { sourceAnchor?: unknown; hardBreakSegment?: { index?: unknown } } | null;
+  if (!source || typeof source !== "object" || typeof source.sourceAnchor !== "string") return null;
+  const index = source.hardBreakSegment?.index;
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0) return null;
+  const piece = /^(.*)\/seg\[(\d+)\]$/.exec(source.sourceAnchor);
+  const stated = piece ? Number(piece[2]) : 0;
+  return stated === index ? { paragraph: piece ? piece[1] : source.sourceAnchor, index } : null;
+}
+
+/**
+ * A page or column break of Word's is a character inside ONE paragraph
+ * (`w:br`, ECMA-376 17.3.3.1): the page draws the paragraph as two, the
+ * break between them. With the break gone for good -- its tracked deletion
+ * accepted, its tracked insertion rejected -- the words before and after it
+ * are that one paragraph again, as in Word, where no paragraph mark ever
+ * stood between them. Left as two, the page showed an empty line Word does
+ * not have (corpus R547-D02 E42, "DISCUSIÓN:" after a deleted page break).
+ * The joined paragraph is the first piece (the one the save names the
+ * paragraph by); the paragraph's mark was the last piece's, so a tracked
+ * change of the mark stays on the joined paragraph.
+ *
+ * On a paged document the break ended its sheet (a forced break is the last
+ * block of its pageBlock: wrapBlocksIntoPages), so the piece after it opens
+ * the NEXT sheet and nothing follows the removed break in its own. With the
+ * break gone nothing parts the two sheets: they are joined, as the pieces
+ * then are (the layout cuts the sheets again where the text ends a page).
+ * Read only inside one sheet, the pieces were never met on a real page --
+ * R547-D02's p[305] stayed two paragraphs through the editor, joined only in
+ * a document built as one sheet.
+ */
+function rejoinSourceParagraphSegments(tr: Transaction, pos: number): void {
+  if (pos <= 0 || pos >= tr.doc.content.size) return;
+  let $at = tr.doc.resolve(pos);
+  const before = $at.nodeBefore;
+  const first = sourceParagraphSegment(before);
+  if (!before || !first) return;
+  let after = $at.nodeAfter;
+  if (!after && $at.depth === 1 && $at.parent.type.name === "pageBlock") {
+    const boundary = $at.after(1);
+    const nextSheet = boundary < tr.doc.content.size ? tr.doc.resolve(boundary).nodeAfter : null;
+    const opening = nextSheet?.type.name === "pageBlock" ? nextSheet.firstChild : null;
+    const piece = sourceParagraphSegment(opening);
+    if (!piece || piece.paragraph !== first.paragraph || piece.index !== first.index + 1) return;
+    if (!canJoin(tr.doc, boundary)) return;
+    // The two sheets become one: `pos`, the end of the first sheet's blocks,
+    // is now the place between the two pieces.
+    tr.join(boundary);
+    $at = tr.doc.resolve(pos);
+    after = $at.nodeAfter;
+  }
+  const second = sourceParagraphSegment(after);
+  if (!after || !second) return;
+  if (first.paragraph !== second.paragraph || second.index !== first.index + 1) return;
+  if (!canJoin(tr.doc, pos)) return;
+  const mark = after.attrs.trackParagraphMark ?? null;
+  const start = pos - before.nodeSize;
+  tr.join(pos);
+  if ((before.attrs.trackParagraphMark ?? null) !== mark) {
+    tr.setNodeMarkup(start, undefined, { ...before.attrs, trackParagraphMark: mark });
+  }
 }
 
 /**

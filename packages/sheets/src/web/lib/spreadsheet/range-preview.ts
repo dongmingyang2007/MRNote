@@ -54,15 +54,24 @@ export function headerSelectionMark(index: number, from: number, to: number, who
 
 export interface SheetExtent { rows: number; cols: number }
 
+/** The headings a selection marks: the grid's, and a Page Layout page's. */
+const HEADING_SELECTOR =
+  'th[data-header-row], th[data-header-col], [role="rowheader"][data-page-layout-row], [role="columnheader"][data-page-layout-column]';
+
 /** Brings every mounted heading to the mark its own render would produce.
  * Row headings live in rows that do not re-render for a selection change. */
 function writeHeaderMarks(root: HTMLElement | null, range: RangeRect | null, extent: SheetExtent | null, remember?: (header: HTMLElement) => void) {
   if (!root) return;
   const wholeRows = range !== null && extent !== null && extent.cols > 0 && range.c1 <= 0 && range.c2 >= extent.cols - 1;
   const wholeCols = range !== null && extent !== null && extent.rows > 0 && range.r1 <= 0 && range.r2 >= extent.rows - 1;
-  for (const header of root.querySelectorAll<HTMLElement>("th[data-header-row], th[data-header-col]")) {
-    const isRow = header.dataset.headerRow !== undefined;
-    const index = Number(isRow ? header.dataset.headerRow : header.dataset.headerCol);
+  for (const header of root.querySelectorAll<HTMLElement>(HEADING_SELECTOR)) {
+    // A Page Layout page's headings carry the line as data-page-layout-row
+    // (its source row) / data-page-layout-column.
+    const isRow = header.dataset.headerRow !== undefined || header.dataset.pageLayoutRow !== undefined;
+    const index = Number(isRow
+      ? header.dataset.headerRow ?? header.dataset.pageLayoutRow
+      : header.dataset.headerCol ?? header.dataset.pageLayoutColumn);
+    if (!Number.isFinite(index)) continue;
     const mark = range === null ? null
       : isRow ? headerSelectionMark(index, range.r1, range.r2, wholeRows) : headerSelectionMark(index, range.c1, range.c2, wholeCols);
     remember?.(header);

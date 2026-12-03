@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Fərdi",
  "zoom.levels": "Miqyas səviyyələri",
+ "webBuild.staleTitle": "Sayt yeniləndi",
+ "webBuild.reload": "Səhifəni yenilə",
  "dialog.close": "Bağla",
  "toast.close": "Bildirişi bağla",
  "button.confirm": "OK",

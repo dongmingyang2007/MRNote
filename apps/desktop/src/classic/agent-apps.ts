@@ -29,6 +29,7 @@ import {
   AppEntry, AppNode, Snapshot, WindowGeometry, matchApp, pictureSize, pictureToScreen, screenToPicture, settle, snapshotOf, treeAnswer,
 } from "./app-state";
 import { winScript } from "./agent-apps-win";
+import { guardChildPipes } from "./process-guards";
 
 export type Answer = Record<string, unknown> & { ok: boolean };
 
@@ -56,6 +57,10 @@ export class HelperProcess {
 
   private start(): ChildProcess {
     const child = spawn(this.file(), this.args, { stdio: ["pipe", "pipe", "ignore"] });
+    // A request written to a helper that has just ended (a crash, a hung app's
+    // stop) fails with EPIPE on its stdin: that is the helper gone (its exit
+    // answers what waits), never an uncaught error of the app's.
+    guardChildPipes(child, "computer helper");
     this.generation += 1;
     this.buffer = "";
     child.stdout!.setEncoding("utf8");

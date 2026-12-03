@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiPost, isApiRequestError } from "@/lib/api";
 
 /** Ask again after these waits while the server does not find the comment yet (the editor's save on its way). */
@@ -35,6 +39,8 @@ export function tellThreadOfReply(reply: ThreadReply): Promise<void> {
     page_id: reply.pageId, thread_ref: reply.threadRef, message_ref: reply.messageRef ?? null,
   });
 }
+
+
 
 export function tellThreadOfReplyInLab(reply: Omit<ThreadReply, "pageId"> & { readonly pageId: string | null | undefined }): void {
   if (process.env.NEXT_PUBLIC_MRNOTE_WORKSPACE !== "1" || !reply.pageId) return;

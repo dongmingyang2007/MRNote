@@ -25,7 +25,7 @@ import {
 } from "@mrnote/core/web/components/office-ribbon/icons/houseIcons.tsx";
 import { OfficeSemanticIcon } from "@mrnote/core/web/components/office-ribbon/icons/OfficeSemanticIcon.tsx";
 import { IconSlideShowFromCurrent } from "../PresentationRibbonIcons";
-import { OfficeStatusProgress, type OfficeStatusPhase } from "@mrnote/core/web/components/office-ribbon/OfficeStatusBar.tsx";
+import { OfficeStatusProgress, officeStatusViewGroup, type OfficeStatusPhase } from "@mrnote/core/web/components/office-ribbon/OfficeStatusBar.tsx";
 import type { useTranslations } from "@mrnote/core/host/next-intl.tsx";
 import type { PresentationLiveView, PresentationViewportZoomMode } from "../../../../lib/presentation/view-zoom";
 import { useDeferredValue, useMemo, type RefObject } from "react";
@@ -107,23 +107,8 @@ export function PresentationStatusBar({ ctl }: { ctl: PresentationStatusBarCtl }
     () => collectPresentationAccessibilityIssues(deferredSlides).length,
     [deferredSlides],
   );
-  return (
-      <div
-        className={presentationChrome.zoomStatusBar}
-        role="toolbar"
-        aria-label={`${t("presentation.view.presentationViewsGroup")}, ${t(
-          "presentation.view.notes",
-        )}, ${t(
-          "presentation.slideshow.startGroup",
-        )}, ${t(
-          "presentation.view.zoomGroup",
-        )}`}
-        data-testid="presentation-status-bar"
-        data-office-chrome-reveal={chromeReveal ? "bottom" : undefined}
-        // The status bar is a ScreenTip region like the ribbon: its view,
-        // notes and zoom buttons show the card (acceptance step 47).
-        data-office-screen-tips="presentation"
-      >
+  const slideCounter = (
+    <>
         {/* PowerPoint's status bar opens with "Slide X of Y". */}
         <span
           className={presentationChrome.statusSlideCounter}
@@ -134,6 +119,10 @@ export function PresentationStatusBar({ ctl }: { ctl: PresentationStatusBarCtl }
             total: Math.max(1, slides.length),
           })}
         </span>
+    </>
+  );
+  const accessibilityStatus = (
+    <>
         {/* PowerPoint's status bar: "Accessibility: Good to go" or
             "Accessibility: Investigate" after the slide counter, opening the
             Accessibility checker (PPT-E010). */}
@@ -156,6 +145,138 @@ export function PresentationStatusBar({ ctl }: { ctl: PresentationStatusBarCtl }
               : "presentation.status.accessibilityGood",
           )}
         </button>
+    </>
+  );
+  const notesButton = (
+        <button
+          type="button"
+          className={presentationChrome.zoomStatusButton}
+          data-control-id="PPTCTL.WINDOW.STATUS.NOTES"
+          data-testid="presentation-status-notes"
+          aria-label={
+            notesVisible
+              ? t("presentation.hideNotesLabel")
+              : t("presentation.showNotesLabel")
+          }
+          aria-pressed={notesVisible}
+          aria-expanded={notesVisible}
+          aria-controls={`presentation-notes-${pageId}`}
+          onClick={togglePresentationNotesPane}
+        >
+          <StickyNote size={14} aria-hidden="true" />
+          <span className={presentationChrome.statusPaneLabel} aria-hidden="true">
+            {t("presentation.view.notes")}
+          </span>
+        </button>
+  );
+  const commentsButton = (
+        <button
+          ref={commentsToggleRef}
+          type="button"
+          className={presentationChrome.zoomStatusButton}
+          data-control-id="PPTCTL.WINDOW.STATUS.COMMENTS"
+          data-testid="presentation-comments-toggle"
+          aria-label={
+            commentsPanelOpen
+              ? t("presentation.comments.hideLabel")
+              : t("presentation.comments.showLabel")
+          }
+          aria-pressed={commentsPanelOpen}
+          aria-expanded={commentsPanelOpen}
+          aria-controls={`presentation-comments-${pageId}`}
+          onClick={toggleReviewCommentsPane}
+        >
+          <MessageSquare size={14} aria-hidden="true" />
+          <span className={presentationChrome.statusPaneLabel} aria-hidden="true">
+            {t("presentation.comments.title")}
+          </span>
+          <span
+            className="sr-only"
+            data-testid="presentation-comments-count"
+            data-open={openCommentCount}
+            data-total={activeComments.length}
+          >
+            {t("presentation.comments.count", {
+              open: openCommentCount,
+              total: activeComments.length,
+            })}
+          </span>
+        </button>
+  );
+  const exportStatus = (
+    <>
+        {serverExportStatus ? (
+          <OfficeStatusProgress
+            phase={serverExportStatus.phase}
+            testId="presentation-export-status"
+            data={{ "data-export-phase": serverExportStatus.phase }}
+            title={serverExportStatus.error}
+            transferName={t("toolbar.exportPreparing", { format: serverExportStatus.format })}
+            label={
+              <>
+                {t(
+                  serverExportStatus.phase === "preparing"
+                    ? "toolbar.exportPreparing"
+                    : serverExportStatus.phase === "ready"
+                      ? "toolbar.exportReady"
+                      : "toolbar.exportFailed",
+                  { format: serverExportStatus.format },
+                )}
+                {serverExportStatus.phase === "failed" && serverExportStatus.error
+                  ? ` — ${serverExportStatus.error}`
+                  : null}
+              </>
+            }
+          />
+        ) : null}
+    </>
+  );
+  const zoomGroup = (
+        <div
+          className={presentationChrome.zoomStatusControls}
+          role="group"
+          aria-label={t("presentation.view.zoomGroup")}
+          data-testid="presentation-zoom-status"
+        >
+          {renderPresentationZoomDial(
+            "presentation-status",
+            "top",
+            "end",
+            "PPTCTL.WINDOW.STATUS.ZOOM.DIALOG_ENTRY",
+          )}
+          <button
+            type="button"
+            className={presentationChrome.zoomStatusButton}
+            data-control-id="PPTCTL.WINDOW.STATUS.ZOOM.FIT"
+            data-testid="presentation-zoom-status-fit"
+            aria-label={t("presentation.view.fitToWindow")}
+            aria-pressed={slideZoomMode === "fit"}
+            disabled={!viewportZoomCommandAuthority.isEnabled()}
+            onClick={zoomFitToWindow}
+          >
+            <Maximize2 size={14} aria-hidden="true" />
+          </button>
+        </div>
+  );
+  return (
+      <div
+        className={presentationChrome.zoomStatusBar}
+        role="toolbar"
+        aria-label={`${t("presentation.view.presentationViewsGroup")}, ${t(
+          "presentation.view.notes",
+        )}, ${t(
+          "presentation.slideshow.startGroup",
+        )}, ${t(
+          "presentation.view.zoomGroup",
+        )}`}
+        data-testid="presentation-status-bar"
+        data-office-chrome-reveal={chromeReveal ? "bottom" : undefined}
+        // The status bar is a ScreenTip region like the ribbon: its view,
+        // notes and zoom buttons show the card (acceptance step 47).
+        data-office-screen-tips="presentation"
+      >
+        {slideCounter}
+        {accessibilityStatus}
         <div
           className={presentationChrome.sessionStatusGroup}
           role="group"
@@ -165,61 +286,11 @@ export function PresentationStatusBar({ ctl }: { ctl: PresentationStatusBarCtl }
             "presentation.slideshow.startGroup",
           )}`}
         >
+          {notesButton}
+          {commentsButton}
           <button
             type="button"
-            className={presentationChrome.zoomStatusButton}
-            data-control-id="PPTCTL.WINDOW.STATUS.NOTES"
-            data-testid="presentation-status-notes"
-            aria-label={
-              notesVisible
-                ? t("presentation.hideNotesLabel")
-                : t("presentation.showNotesLabel")
-            }
-            aria-pressed={notesVisible}
-            aria-expanded={notesVisible}
-            aria-controls={`presentation-notes-${pageId}`}
-            onClick={togglePresentationNotesPane}
-          >
-            <StickyNote size={14} aria-hidden="true" />
-            <span className={presentationChrome.statusPaneLabel} aria-hidden="true">
-              {t("presentation.view.notes")}
-            </span>
-          </button>
-          <button
-            ref={commentsToggleRef}
-            type="button"
-            className={presentationChrome.zoomStatusButton}
-            data-control-id="PPTCTL.WINDOW.STATUS.COMMENTS"
-            data-testid="presentation-comments-toggle"
-            aria-label={
-              commentsPanelOpen
-                ? t("presentation.comments.hideLabel")
-                : t("presentation.comments.showLabel")
-            }
-            aria-pressed={commentsPanelOpen}
-            aria-expanded={commentsPanelOpen}
-            aria-controls={`presentation-comments-${pageId}`}
-            onClick={toggleReviewCommentsPane}
-          >
-            <MessageSquare size={14} aria-hidden="true" />
-            <span className={presentationChrome.statusPaneLabel} aria-hidden="true">
-              {t("presentation.comments.title")}
-            </span>
-            <span
-              className="sr-only"
-              data-testid="presentation-comments-count"
-              data-open={openCommentCount}
-              data-total={activeComments.length}
-            >
-              {t("presentation.comments.count", {
-                open: openCommentCount,
-                total: activeComments.length,
-              })}
-            </span>
-          </button>
-          <button
-            type="button"
-            className={presentationChrome.zoomStatusButton}
+            {...officeStatusViewGroup(presentationChrome.zoomStatusButton)}
             data-control-id="PPTCTL.WINDOW.STATUS.VIEW.NORMAL"
             data-testid="presentation-status-view-normal"
             aria-label={t("presentation.view.normal")}
@@ -231,7 +302,7 @@ export function PresentationStatusBar({ ctl }: { ctl: PresentationStatusBarCtl }
           </button>
           <button
             type="button"
-            className={presentationChrome.zoomStatusButton}
+            {...officeStatusViewGroup(presentationChrome.zoomStatusButton)}
             data-control-id="PPTCTL.WINDOW.STATUS.VIEW.SLIDE_SORTER"
             data-testid="presentation-status-view-sorter"
             aria-label={t("presentation.view.slideSorter")}
@@ -244,7 +315,7 @@ export function PresentationStatusBar({ ctl }: { ctl: PresentationStatusBarCtl }
           <button
             ref={statusReadingViewTriggerRef}
             type="button"
-            className={presentationChrome.zoomStatusButton}
+            {...officeStatusViewGroup(presentationChrome.zoomStatusButton)}
             data-control-id="PPTCTL.WINDOW.STATUS.VIEW.READING"
             data-testid="presentation-status-view-reading"
             aria-label={t("presentation.view.reading")}
@@ -272,55 +343,8 @@ export function PresentationStatusBar({ ctl }: { ctl: PresentationStatusBarCtl }
             <IconSlideShowFromCurrent home size={14} />
           </button>
         </div>
-        {serverExportStatus ? (
-          <OfficeStatusProgress
-            phase={serverExportStatus.phase}
-            testId="presentation-export-status"
-            data={{ "data-export-phase": serverExportStatus.phase }}
-            title={serverExportStatus.error}
-            transferName={t("toolbar.exportPreparing", { format: serverExportStatus.format })}
-            label={
-              <>
-                {t(
-                  serverExportStatus.phase === "preparing"
-                    ? "toolbar.exportPreparing"
-                    : serverExportStatus.phase === "ready"
-                      ? "toolbar.exportReady"
-                      : "toolbar.exportFailed",
-                  { format: serverExportStatus.format },
-                )}
-                {serverExportStatus.phase === "failed" && serverExportStatus.error
-                  ? ` — ${serverExportStatus.error}`
-                  : null}
-              </>
-            }
-          />
-        ) : null}
-        <div
-          className={presentationChrome.zoomStatusControls}
-          role="group"
-          aria-label={t("presentation.view.zoomGroup")}
-          data-testid="presentation-zoom-status"
-        >
-          {renderPresentationZoomDial(
-            "presentation-status",
-            "top",
-            "end",
-            "PPTCTL.WINDOW.STATUS.ZOOM.DIALOG_ENTRY",
-          )}
-          <button
-            type="button"
-            className={presentationChrome.zoomStatusButton}
-            data-control-id="PPTCTL.WINDOW.STATUS.ZOOM.FIT"
-            data-testid="presentation-zoom-status-fit"
-            aria-label={t("presentation.view.fitToWindow")}
-            aria-pressed={slideZoomMode === "fit"}
-            disabled={!viewportZoomCommandAuthority.isEnabled()}
-            onClick={zoomFitToWindow}
-          >
-            <Maximize2 size={14} aria-hidden="true" />
-          </button>
-        </div>
+        {exportStatus}
+        {zoomGroup}
       </div>
   );
 }

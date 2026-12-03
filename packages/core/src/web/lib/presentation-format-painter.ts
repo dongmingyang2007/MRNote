@@ -30,6 +30,7 @@
  * snapshot) — never a crash, never a corrupt block.
  */
 
+import { normalizeRunScriptFaces, runScriptFacesEqual } from "./presentation-run-script-faces";
 import {
   mergeRuns,
   normalizeRunStyle,
@@ -473,6 +474,10 @@ function captureRunStyle(block: PaintableBlock): RunStyle | undefined {
   if (flat && picked?.color) picked = { ...picked, textPaint: { fill: flat.fill, fillOpacity: flat.opacity, outline: "none", outlineWidthPt: 0 } };
   // A face that follows the theme's heading or body font goes as that
   // reference, so the painted words follow the theme as the source's do.
+  // The faces its East Asian and complex-script words draw from (reading row
+  // 1053) go with the face: a run's whole character format.
+  const scriptFaces = normalizeRunScriptFaces((style as { scriptFaces?: unknown }).scriptFaces);
+  if (picked?.fontFamily && scriptFaces) picked = { ...picked, scriptFaces };
   const role = (style as { themeFontRole?: unknown }).themeFontRole;
   if (picked?.fontFamily && (role === "heading" || role === "body")) {
     return { ...picked, themeFontRole: role } as RunStyle;
@@ -602,6 +607,14 @@ export function captureTextSelectionFormatSnapshot(
         Record<keyof RunStyle, RunStyle[keyof RunStyle] | null>
       >
     )[key] = first ?? null;
+  }
+  // Script faces alike on every selected run go with their face (row 1053).
+  const firstFaces = normalizeRunScriptFaces(styles[0]?.scriptFaces);
+  if (
+    patch.fontFamily && firstFaces &&
+    styles.every((style) => runScriptFacesEqual(normalizeRunScriptFaces(style?.scriptFaces), firstFaces))
+  ) {
+    (patch as { scriptFaces?: RunStyle["scriptFaces"] }).scriptFaces = firstFaces;
   }
   // A colour seen through, alike on every selected run, goes with the colour.
   const flats = styles.map((style) => officeTextPaintFlatFill(style?.textPaint));

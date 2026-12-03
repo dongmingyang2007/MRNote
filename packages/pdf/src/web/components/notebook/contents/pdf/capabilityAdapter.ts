@@ -143,7 +143,36 @@ export function consumePdfSavePolicyConsentReceipt(options: {
  * binding contract.  The shared registry owns authority identity; PDF keeps
  * native-save, flattening, feature-flag, and host availability semantics.
  */
+// One string per capability: each command binding issued (every authority a
+// window draws) names its contract, and the registry keeps the binding's
+// catalog with it -- a new copy of the same JSON each time was 0.5 MB a round
+// of edits of the PDF window, held as long as its bindings (p6 snapshot
+
+// A capability made again (each issued binding's catalog keeps its own frozen
+// copy alive) still names one instance of its contract: 163 copies of
+// PDF-EDT-IMAGE-02's after twenty rounds, each the value of its own
+
+const pdfFeatureCommandSemanticContracts = new WeakMap<PdfFeatureCapability, string>();
+const internedPdfFeatureCommandSemanticContracts = new Map<string, string>();
+function internPdfFeatureCommandSemanticContract(contract: string): string {
+  const known = internedPdfFeatureCommandSemanticContracts.get(contract);
+  if (known !== undefined) return known;
+  if (internedPdfFeatureCommandSemanticContracts.size >= 1024) internedPdfFeatureCommandSemanticContracts.clear();
+  internedPdfFeatureCommandSemanticContracts.set(contract, contract);
+  return contract;
+}
+
 export function pdfFeatureCommandSemanticContract(
+  capability: PdfFeatureCapability,
+): string {
+  const known = pdfFeatureCommandSemanticContracts.get(capability);
+  if (known !== undefined) return known;
+  const contract = internPdfFeatureCommandSemanticContract(pdfFeatureCommandSemanticContractOf(capability));
+  if (Object.isFrozen(capability)) pdfFeatureCommandSemanticContracts.set(capability, contract);
+  return contract;
+}
+
+function pdfFeatureCommandSemanticContractOf(
   capability: PdfFeatureCapability,
 ): string {
   return JSON.stringify({

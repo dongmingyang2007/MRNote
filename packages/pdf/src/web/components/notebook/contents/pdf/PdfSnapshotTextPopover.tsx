@@ -8,6 +8,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "@mrnote/core/web/components/office-ribbon/icons/houseIcons.tsx";
 import { useTranslations } from "@mrnote/core/host/next-intl.tsx";
+
+import { publicModelLabel } from "@mrnote/core/web/lib/public-model-name.ts";
 import { useKeepPopoverInsidePage } from "./useKeepPopoverInsidePage";
 
 import {
@@ -563,10 +565,10 @@ export default function PdfSnapshotTextPopover({
       {preflight && state.status !== "done" ? (
         <div className={`${parts.hint} grid gap-1.5`}>
           <div data-testid="pdf-snapshot-text-provider">
-            {t("pdf.ocrPreflight.factProviderUnnamed")} · {t("pdf.ocrPreflight.factRegionMainland")}
+            {t("pdf.ocrPreflight.factProviderUnnamed")}
           </div>
           <div data-testid="pdf-snapshot-text-model">
-            {t("pdf.snapshotText.model", { model: preflight.modelId })}
+            {t("pdf.snapshotText.model", { model: publicModelLabel(preflight.modelId, preflight.modelId, t) })}
           </div>
           <div data-testid="pdf-snapshot-text-scope">
             {t("pdf.snapshotText.scope", { page: pageIndex + 1, area: selectedArea })}

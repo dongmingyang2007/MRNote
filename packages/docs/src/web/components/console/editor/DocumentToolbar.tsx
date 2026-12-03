@@ -5,6 +5,7 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
+import { BULK_FILL_CHUNK_META } from "@mrnote/core/web/components/console/editor/native-document/bulkFillTransaction.ts";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import { onlyofficeRulerAtOpen } from "@mrnote/core/web/lib/embed/onlyoffice-frame.ts";
 import { PAGED_HISTORY_APPLIED_META } from "@mrnote/core/web/lib/collab/paged-history-meta.ts";
@@ -36,6 +37,8 @@ import {
   type OfficeChartHitEventDetail,
 } from "@mrnote/core/web/lib/office-charts/chart-hit.ts";
 import { promptText } from "@mrnote/core/web/components/ui/modal-dialog.tsx";
+import { type PeerPlace } from "@/components/notebook/PeerPlaceAvatars";
+import { readPeerCarets, subscribePeerCarets } from "@mrnote/core/web/lib/collab/peer-caret-overlay.ts";
 import { officeBlurWentIntoChrome } from "@mrnote/core/web/lib/office-inactive-selection.ts";
 import { isCompatMouseFromTouch } from "@mrnote/core/web/lib/pointer-capability.ts";
 import { importedDocumentStyleIdentity } from "@mrnote/core/web/lib/document-style-identity.ts";
@@ -647,7 +650,8 @@ import {
   type ToolbarReadContext,
 } from "./native-document/toolbarReadContext";
 import type { SectionBreakType } from "@mrnote/core/web/components/console/editor/extensions/SectionBreak.ts";
-import { DOCUMENT_CELL_BACKGROUND_CSS_VARIABLE, cellMarginsEqual, normalizeCellBackgroundColor, normalizeCellBorderStyle, normalizeCellFormula, normalizeCellFormulaNumberFormat, normalizeCellMargins, normalizeTableCellSpacingPx, normalizeCellTextDirection, normalizeCellTextAlign, normalizeCellVerticalAlign, tableInheritedCellMargins, type CellBorderStyle, type CellFormulaNumberFormat, type CellMargin, type CellMargins, type CellTextDirection, type CellTextAlign, type CellVerticalAlign } from "@mrnote/core/web/components/console/editor/native-document/tableCellStyle.ts";
+import { DOCUMENT_CELL_BACKGROUND_CSS_VARIABLE, cellMarginsEqual, normalizeCellBackgroundColor, normalizeCellBorderStyle, normalizeCellFormula, normalizeCellFormulaNumberFormat, normalizeCellMargins, normalizeTableCellSpacingPx, normalizeCellTextDirection, normalizeCellTextAlign, normalizeCellVerticalAlign, type CellBorderStyle, type CellFormulaNumberFormat, type CellMargin, type CellMargins, type CellTextDirection, type CellTextAlign, type CellVerticalAlign } from "@mrnote/core/web/components/console/editor/native-document/tableCellStyle.ts";
+import { documentTableInheritedCellMargins } from "@mrnote/core/web/components/console/editor/native-document/tableCellMarginsPlugin.ts";
 import { wordTableContentFit } from "@mrnote/core/web/components/console/editor/native-document/wordTableLayout.ts";
 import { DEFAULT_DOCUMENT_TABLE_BORDER, documentTableGridlinesVisible, type DocumentTableBorderPen } from "@mrnote/core/web/components/console/editor/native-document/tableBorders.ts";
 import { documentTableSelectionScope, readDocumentTableColumnWidthTarget, readDocumentTableRowHeightTarget, selectDocumentTableScope, type DocumentTableColumnWidthTarget, type DocumentTableRowHeightTarget, type DocumentTableSelectionScope } from "@mrnote/core/web/components/console/editor/native-document/tableStructureExtension.ts";
@@ -1036,7 +1040,7 @@ import {
   stripPrintEditorChrome,
 } from "./native-document/printDocument";
 import { documentPrintFailureMessages, printWindowWhenReady, PRINT_ASSET_TIMEOUT_MS, PrintReadinessError, renderPrintReadinessFailure, waitForDocumentPrintSource } from "./native-document/printReadiness";
-import { getTrackedChangeMarkupFilter, getShownTrackedChanges, getTrackedChanges, trackedChangeIsShown, getTrackChangesMode, hasShownTrackedChanges, isSuggestingActive, type TrackedChangeMarkupFilter } from "@mrnote/core/web/components/console/editor/native-document/trackChangesExtension.ts";
+import { getTrackedChangeMarkupFilter, getShownTrackedChanges, getTrackedChanges, markupViewNarrowsChanges, readHiddenReviewers, readMarkupView, trackedChangeIsVisible, getTrackChangesMode, hasShownTrackedChanges, isSuggestingActive, type TrackedChangeMarkupFilter } from "@mrnote/core/web/components/console/editor/native-document/trackChangesExtension.ts";
 import type { TrackChangesMode } from "@mrnote/core/web/components/console/editor/native-document/trackChangesMode.ts";
 import {
   adjacentTrackedChange,
@@ -1140,6 +1144,7 @@ import {
   WORD_SHORTCUT_EDITS,
   formatShortcut,
   wordShortcutCommand,
+  wordShortcutYieldsToSelectedEmbed,
   wordShortcutLabel,
   type WordShortcutCommand,
   type WordShortcutModifiers,
@@ -1288,6 +1293,7 @@ import {
   getBookmarks,
 } from "@mrnote/core/web/components/console/editor/native-document/bookmarkExtension.ts";
 import { toast } from "@mrnote/core/web/hooks/use-toast.ts";
+import { noticeWebPicturesNotEmbedded } from "./native-document/webPictureExportNotice";
 import { LibreOfficeNeededText, libreOfficeToastAction } from "@mrnote/core/web/components/console/LibreOfficeEnableAction.tsx";
 import { canEnableLibreOfficeFor } from "@mrnote/core/web/lib/desktop-libreoffice.ts";
 import { subscribeBreakRefusal } from "@mrnote/core/web/components/console/editor/native-document/breakPlacement.ts";
@@ -1297,6 +1303,7 @@ import {
   isPageExportLossConfirmationError,
   type PageExportLastGoodCopy,
   type PageExportMarkupView,
+  type PageExportReviewDisplay,
 } from "@mrnote/core/web/lib/page-export.ts";
 import { downloadBlobFile } from "@mrnote/core/web/lib/download-file.ts";
 import {
@@ -1313,6 +1320,14 @@ import {
   officePictureFileByteCeiling,
 } from "@mrnote/core/web/lib/office-picture-envelope.ts";
 import { uploadPageAttachment } from "@mrnote/core/web/lib/page-attachment-upload.ts";
+import {
+  DOCUMENT_MEDIA_DEFAULT_HEIGHT,
+  DOCUMENT_MEDIA_DEFAULT_WIDTH,
+  DOCUMENT_MEDIA_LOCAL_VIDEO_ACCEPT,
+  DOCUMENT_MEDIA_MAX_HEIGHT,
+  DOCUMENT_MEDIA_MIN_HEIGHT,
+  isDocumentLocalVideoFile,
+} from "@mrnote/core/web/lib/document-media.ts";
 import { canonicalDocxExportSourceFingerprint } from "../../../lib/document-export/canonical-docx-export-authority";
 import { isApiRequestError } from "@mrnote/core/web/lib/api.ts";
 import { BROWSER_PRINT_EXPORT_INTENT, BROWSER_PRINT_MARKUP_EXPORT_INTENT, CANONICAL_DOCUMENT_EXPORT_INTENTS, defaultPrintIntent, INITIAL_EXPORT_STATUS, OFFLINE_DOCUMENT_EXPORT_INTENTS, documentExportMenuIntents, documentExportSourceFingerprint, exportErrorMessage, exportStatusReducer, isPdfExportUnsupportedObjectError, type ExportIntent } from "../../../lib/document-export/export-intent";
@@ -1353,6 +1368,7 @@ import {
 import { buildOfflineDocumentHtmlFromPagedJson, prefetchDocumentExportCharts } from "../../../lib/document-export/html-export";
 import { mergePagedRuntimeContinuationsJson } from "@mrnote/core/web/components/console/editor/native-document/paged/serialization.ts";
 import { applyPrintMarkupToSheet } from "./native-document/paged/printRevisionMarkup";
+import { applyPrintDateFields } from "./native-document/printFields";
 import { isActiveAcrossSheets } from "@mrnote/core/web/components/console/editor/native-document/paged/crossSheetEditing.ts";
 import { REBALANCE_META } from "@mrnote/core/web/components/console/editor/native-document/paged/pageRebalanceExtension.ts";
 import {
@@ -1477,7 +1493,7 @@ import {
 } from "@mrnote/core/web/lib/office-ink-conversion.ts";
 import { DOCUMENT_INK_PEN_PROFILE_STORAGE_KEY, DOCUMENT_INK_PRESETS, documentInkPenProfileFromStorage, documentInkPresetById, serializeDocumentInkPenProfile, withDocumentInkPen, withDocumentInkPenRemoved, type DocumentInkEraser, type DocumentInkPenProfile, type DocumentInkPreset, type DocumentInkTool, DOCUMENT_INK_TAPE_WIDTHS_PT, isDocumentInkShapeAttrs } from "@mrnote/core/web/lib/document-ink.ts";
 import type { TapeInkEffect } from "@mrnote/core/web/lib/office-ink-effects.ts";
-import { documentHasInk, documentHasInkErasable, insertDocumentFreeformShape, convertDocumentInkToShapes, documentInkClientStrokes, documentInkFlightStrokes, documentInkPositionsOf, insertDocumentDrawnShape, replaceDocumentInkWithReading, replaceDocumentInkWithTextBox, documentInkEquationPosition, extendDocumentInkEquation, documentInkRangeRetyped, documentInkRangeRowAt, DOCUMENT_INK_READING_META, documentInkRangeText, replaceDocumentInkRangeText, setDocumentInkPagesJoined, keepDocumentPagesCentred, DOCUMENT_INK_LANDING_META, type DocumentInkReadingPlacement, type DocumentInkTextRange } from "@mrnote/core/web/components/console/editor/native-document/documentInk.ts";
+import { insertDocumentFreeformShape, convertDocumentInkToShapes, documentInkClientStrokes, documentInkFlightStrokes, documentInkPositionsOf, insertDocumentDrawnShape, replaceDocumentInkWithReading, replaceDocumentInkWithTextBox, documentInkEquationPosition, extendDocumentInkEquation, documentInkRangeRetyped, documentInkRangeRowAt, DOCUMENT_INK_READING_META, documentInkRangeText, replaceDocumentInkRangeText, setDocumentInkPagesJoined, keepDocumentPagesCentred, DOCUMENT_INK_LANDING_META, type DocumentInkReadingPlacement, type DocumentInkTextRange } from "@mrnote/core/web/components/console/editor/native-document/documentInk.ts";
 import {
   applyDocumentShapeFormat,
   captureDocumentShapeFormat,
@@ -1641,7 +1657,20 @@ const EXPORT_REVISION_MESSAGE = {
  * markup the screen shows); asked for the markup, a screen showing none
  * prints All Markup. */
 function pdfMarkupView(filter: ReturnType<typeof getTrackedChangeMarkupFilter>): PageExportMarkupView {
+  // Show Markup's two check-box combinations are asked for by name (the API
+  // prints every display the editor has, 6a2459f4649); they printed as the
+  // nearest of five before it did.
   return filter === "none" ? "all" : filter;
+}
+
+/** Show Markup's own choices on this screen, for a PDF showing markup: it
+ * prints only the reviewers (and comments) shown, as Word's Print Markup
+ * does. Nothing hidden: nothing is said, and the request is the one made
+ * before this choice existed. */
+function pdfReviewDisplay(state: Parameters<typeof readHiddenReviewers>[0]): { reviewDisplay?: PageExportReviewDisplay } {
+  const hiddenReviewers = readHiddenReviewers(state);
+  const commentsHidden = !readMarkupView(state).commentsShown;
+  return hiddenReviewers.length > 0 || commentsHidden ? { reviewDisplay: { hiddenReviewers, commentsHidden } } : {};
 }
 
 /** What an intent does with tracked changes, named as Word names it: a Word
@@ -1839,6 +1868,9 @@ type OfficeChain = ReturnType<Editor["chain"]> & {
     kind: "iframe" | "video" | "audio";
     url: string;
     title?: string;
+    attachmentId?: string;
+    width?: number;
+    height?: number;
   }) => OfficeChain;
   updateAttributes: (
     typeOrName: string,
@@ -2375,6 +2407,12 @@ interface ToolbarSnapshot {
   selectionInTrackedChange: boolean;
   /** Session-only tracked-revision presentation; never a document attribute. */
   trackedChangeMarkupFilter: TrackedChangeMarkupFilter;
+  /** "All Shown" differs from "All" (a type filter or a hidden reviewer). */
+  trackedChangeMarkupNarrowed: boolean;
+  /** Reviewers Show Markup > Specific People hides (session only). */
+  hiddenReviewerCount: number;
+  /** Show Markup > Comments (session only). */
+  commentsMarkupShown: boolean;
   /** Whether the complete document comment store contains any thread. */
   hasComments: boolean;
   /** Whether at least one stored thread has a live document anchor. */
@@ -4120,6 +4158,9 @@ function trackChangesState(
   | "hasShownTrackedChanges"
   | "selectionInTrackedChange"
   | "trackedChangeMarkupFilter"
+  | "trackedChangeMarkupNarrowed"
+  | "hiddenReviewerCount"
+  | "commentsMarkupShown"
 > {
   // Read straight off the live ProseMirror state. Both helpers degrade to false
   // when the editor/state is not yet ready, so the toolbar never throws.
@@ -4132,14 +4173,23 @@ function trackChangesState(
       hasShownTrackedChanges: false,
       selectionInTrackedChange: false,
       trackedChangeMarkupFilter: "all",
+      trackedChangeMarkupNarrowed: false,
+      hiddenReviewerCount: 0,
+      commentsMarkupShown: true,
     };
   }
   try {
     const typedState = state as Parameters<typeof getTrackedChanges>[0];
     // A paged document is read page by page, each page kept by node: a
     // keystroke reads only the page it edited, not the whole list.
-    const filter = getTrackedChangeMarkupFilter(state as never);
-    const summary = trackedChangesSummary(typedState.doc, typedState.selection, (change) => trackedChangeIsShown(change, filter));
+    const view = readMarkupView(state as never);
+    const filter = view.filter;
+    const viewFields = {
+      trackedChangeMarkupNarrowed: markupViewNarrowsChanges(view),
+      hiddenReviewerCount: view.hiddenAuthors.size,
+      commentsMarkupShown: view.commentsShown,
+    };
+    const summary = trackedChangesSummary(typedState.doc, typedState.selection, (change) => trackedChangeIsVisible(change, view));
     if (summary) {
       return {
         suggesting: isSuggestingActive(state as never),
@@ -4148,6 +4198,7 @@ function trackChangesState(
         hasShownTrackedChanges: summary.shown,
         selectionInTrackedChange: summary.inSelection,
         trackedChangeMarkupFilter: filter,
+        ...viewFields,
       };
     }
     const changes = getTrackedChanges(typedState);
@@ -4159,7 +4210,8 @@ function trackChangesState(
       selectionInTrackedChange:
         trackedChangeEntriesInSelection(changes, typedState.selection).length >
         0,
-      trackedChangeMarkupFilter: getTrackedChangeMarkupFilter(state as never),
+      trackedChangeMarkupFilter: filter,
+      ...viewFields,
     };
   } catch {
     return {
@@ -4169,6 +4221,9 @@ function trackChangesState(
       hasShownTrackedChanges: false,
       selectionInTrackedChange: false,
       trackedChangeMarkupFilter: "all",
+      trackedChangeMarkupNarrowed: false,
+      hiddenReviewerCount: 0,
+      commentsMarkupShown: true,
     };
   }
 }
@@ -6417,9 +6472,16 @@ const DocumentTextStats = memo(function DocumentTextStats({
  *  page blocks (one per page sheet); null when the body is not paged. */
 function documentPagePosition(editor: Editor): { current: number; total: number } | null {
   if (editor.isDestroyed) return null;
-  const { doc, selection } = editor.state;
+  const current = documentPageNumberAt(editor, editor.state.selection.head);
+  return current === null ? null : { current, total: documentPageCount(editor.state.doc, editor.view.dom) };
+}
+
+/** The physical page number `pos` is on; null when the body is not paged. */
+function documentPageNumberAt(editor: Editor, pos: number): number | null {
+  if (editor.isDestroyed) return null;
+  const { doc } = editor.state;
   if (doc.firstChild?.type.name !== "pageBlock") return null;
-  const head = Math.max(0, Math.min(selection.head, doc.content.size));
+  const head = Math.max(0, Math.min(pos, doc.content.size));
   const index = Math.min(doc.childCount - 1, doc.resolve(head).index(0));
   // A blank page Word adds for an odd/even section start is a page too: the
   // Word Count dialog's count (documentPageCount) includes it, and so does
@@ -6439,11 +6501,42 @@ function documentPagePosition(editor: Editor): { current: number; total: number 
   } catch {
     blanksBefore = 0;
   }
-  return {
-    current: index + 1 + blanksBefore,
-    total: documentPageCount(doc, editor.view.dom),
-  };
+  return index + 1 + blanksBefore;
 }
+
+
+
+
+
+
+
+
+const DocumentPeerPages = memo(function DocumentPeerPages({ editor }: { editor: Editor }) {
+  const t = useTranslations("console-notebooks");
+  const view = editor.isDestroyed ? null : editor.view;
+  const subscribe = useCallback((listener: () => void) => subscribePeerCarets(view, listener), [view]);
+  const read = useCallback(() => readPeerCarets(view), [view]);
+  const carets = useSyncExternalStore(subscribe, read, read);
+  const peers = useMemo<PeerPlace[]>(() => {
+    if (editor.isDestroyed) return [];
+    return carets.map((caret) => {
+      const page = documentPageNumberAt(editor, caret.head);
+      return {
+        clientId: caret.clientId,
+        userId: caret.userId ?? null,
+        name: caret.name,
+        color: caret.color,
+        label: page === null ? null : String(page),
+        where: page === null ? null : t("collab.peerOnPage", { page }),
+      };
+    });
+  }, [carets, editor, t]);
+  const label = useCallback((peer: PeerPlace) => t("collab.goToPeer", { name: peer.name }), [t]);
+  if (peers.length === 0) return null;
+  return (
+    null
+  );
+});
 
 
 
@@ -7640,12 +7733,6 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
   const trackingLocked = isDocumentTrackingLocked(
     snapshot.documentProtection,
   );
-  // Native Table Design authenticates exact immutable doc/selection refs.
-  // Keep this target fresh even when every primitive toolbar field is equal.
-  const [nativeTableDesignTargetState, setNativeTableDesignTarget] =
-    useChangedState<DocumentTableDesignTarget | null>(() =>
-      readDocumentTableDesignTarget(editor),
-    );
   const selectedSectionLayout = docsOfficeParityV2
     ? (() => {
         const resolved = resolveSectionAtSelection(editor.state);
@@ -8270,6 +8357,9 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
     documentExportStatusReducer,
     INITIAL_EXPORT_STATUS,
   );
+  // The loss codes of the file the export in flight downloaded, and the
+  // editor it was exported from (read when the export is reported ready).
+  const exportedLossCodesRef = useRef<{ editor: unknown; codes: readonly string[] } | null>(null);
   const exportInFlightRef = useRef<DocumentExportInFlightAuthority | null>(
     null,
   );
@@ -8324,16 +8414,6 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
   }, [editor]);
   useEffect(() => {
     return;
-    const authority = unequalColumnsAuthorityRef.current;
-    if (
-      !authority ||
-      authority.editor !== editor ||
-      authority.layoutJson !== selectedSectionLayoutJson ||
-      editor.isDestroyed ||
-      !editor.isEditable
-    ) {
-      closeUnequalColumns();
-    }
   }, [
     closeUnequalColumns,
     editor,
@@ -9688,6 +9768,11 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
     },
     [editor, inkConversion, selectedInkPositions],
   );
+  
+  useEffect(() => {
+    // (the switch off: nothing here, as main)
+    return undefined;
+  }, [editor, runInkConvert, selectedInkPositions]);
   const [inkMoreColorsPenId, setInkMoreColorsPenId] = useState<string | null>(null);
   // The pen palette's pens: More Colors opens from there while the ribbon is folded.
   const palettePenRefs = useRef(new Map<string, HTMLButtonElement | null>());
@@ -10146,39 +10231,8 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
   }, [handwritingPaperColor, inkPens.pens]);
   const handwritingSettingRef = useRef(handwritingSetting);
   handwritingSettingRef.current = handwritingSetting;
-  // The toolbar re-renders when the formatting it shows changes, which a
-  // stroke drawn or rubbed out does not: counted during render, the Eraser
-  // stayed greyed out after the ink was all erased and a new stroke drawn.
-  // The Draw tab recounts whenever the document changes instead, whatever
-  // changed it: a stroke, the Eraser, Undo/Redo or a co-author's edit.
-  // Only whether any ink exists matters here: a count changed with every
-  // stroke and re-rendered this whole toolbar each time (iPad heat while
-  
-  // or the last one goes, and the scan stops at the first stroke it finds.
-  const [hasInk, setHasInk] = useState(false);
-  // What the Eraser and the Lasso can take: the ink, and in a handwriting
-  // document the objects over its paper too (a picture, converted text's
-  // box), which they take whole (documentHasInkErasable).
-  const [hasInkErasable, setHasInkErasable] = useState(false);
   useEffect(() => {
     return;
-    const runtime: Partial<Pick<Editor, "on" | "off">> = editor;
-    let counted: unknown = null;
-    const recount = () => {
-      if (editor.isDestroyed || editor.state.doc === counted) return;
-      counted = editor.state.doc;
-      const ink = documentHasInk(editor.state.doc);
-      setHasInk(ink);
-      setHasInkErasable(ink || documentHasInkErasable(editor.state.doc));
-    };
-    recount();
-    if (typeof runtime.on !== "function" || typeof runtime.off !== "function") {
-      return;
-    }
-    runtime.on("transaction", recount);
-    return () => {
-      runtime.off?.("transaction", recount);
-    };
   }, [editor, ribbonTab]);
   // Read through the surface's write authority (state) as well: a document
   // that turns editable after the ribbon mounted (a handwriting document
@@ -10206,6 +10260,12 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
     setInkReplay(null);
   }, [inkMode, ribbonTab]);
   const armInkMode = useCallback((mode: DocumentInkMode) => setInkMode(mode), []);
+  
+  // pen down (the event is raised only by the object-graph extensions, which
+  // exist only with the switch on).
+  useEffect(() => {
+    return undefined;
+  }, [editor, setRibbonTab]);
   // While a pen, an eraser or the lasso is armed the document holds no DOM
   // focus and no DOM selection: the caret stays in the editor's state only.
   // Focused, every landing of ink made ProseMirror write the DOM selection
@@ -10292,22 +10352,10 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
     }
   }, [exitInkMode, inkArmable, ribbonTab]);
   useEffect(() => {
-    if (inkMode === "eraser" && !hasInkErasable) exitInkMode();
-  }, [exitInkMode, inkMode, hasInkErasable]);
+    if (inkMode === "eraser" && true) exitInkMode();
+  }, [exitInkMode, inkMode, false]);
   useEffect(() => {
     return;
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || inkMode === null || event.defaultPrevented) return;
-      // Esc in a pen's menu, the eraser's or a dialog closes that alone (as
-      // in Word); only an Esc from the page stops inking.
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('[role="menu"], [role="listbox"], [role="dialog"], [data-radix-popper-content-wrapper]')) return;
-      event.preventDefault();
-      exitInkMode();
-      if (!editor.isDestroyed) editor.view.focus();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
   }, [editor, exitInkMode, inkMode, ribbonTab]);
   // Word draws ink in Print Layout only ("If Draw is grayed out, switch to
   // Print Layout"): Web Layout has no pages for a stroke to anchor to.
@@ -12386,16 +12434,6 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
     };
     const refreshNativeTableDesignTarget = () => {
       return;
-      const next = readDocumentTableDesignTarget(editor);
-      setNativeTableDesignTarget((current) =>
-        current?.doc === next?.doc &&
-        current?.selectionRef === next?.selectionRef &&
-        current?.tableNode === next?.tableNode &&
-        current?.tablePos === next?.tablePos &&
-        current?.authorityJson === next?.authorityJson
-          ? current
-          : next,
-      );
     };
     // What the last full read of the toolbar state was read from.
     let readContext: ToolbarReadContext | null = null;
@@ -12488,6 +12526,11 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
       transaction: Transaction;
     }) => {
       if (transaction && isLayoutProjectionTransaction(transaction)) return;
+      // A first fill's chunk or a later part's task but the last
+      // (bulkFillTransaction, paged/partFrames): pages put in past what is
+      // loaded, read once on the last. Each read dry-ran the ribbon's commands
+      // (~8 ms of each of a part's 47 tasks, R509-D06).
+      if (transaction?.getMeta?.(BULK_FILL_CHUNK_META) === true) return;
       announced = transaction ?? null;
       if (transaction?.getMeta?.(DOCUMENT_INK_LANDING_META) === true) {
         // Undo is the one button the writer reaches for at once. A landing is
@@ -12621,6 +12664,8 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
       if (runtime.isDestroyed || !runtime.isFocused) return;
       const command = wordShortcutCommand(event, mac);
       if (!command) return;
+      // An embed selected whole: Ctrl/Cmd+Enter opens its original (the document's own keys, MrEmbedKeys).
+      if (wordShortcutYieldsToSelectedEmbed(command, runtime.state?.selection)) return;
       const run = wordShortcutRunnerRef.current;
       if (!run) return;
       // A read-only document still finds and goes to; it is not edited.
@@ -17219,6 +17264,81 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
       pictureReplaceFileInputRef.current.click();
     }
   }, [editor, pageId, pictureReplaceBusy]);
+  
+  // its attachment, as a deck keeps its movies, and a video block that plays it goes in at the caret. Word itself
+  // takes only an online video; a .docx written from the page carries the video's poster frame (and the file, for
+  // MR Office to read back).
+  const localVideoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const localVideoCaretRef = useRef<number | null>(null);
+  const [localVideoBusy, setLocalVideoBusy] = useState(false);
+  const openLocalVideoPicker = useCallback(() => {
+    if (!canWriteEditor() || bodyContentLocked || !pageId || localVideoBusy) return;
+    localVideoCaretRef.current = editor.state.selection.to;
+    localVideoFileInputRef.current?.click();
+  }, [bodyContentLocked, canWriteEditor, editor, localVideoBusy, pageId]);
+  const insertLocalVideoFromDevice = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.currentTarget.files?.[0] ?? null;
+      event.currentTarget.value = "";
+      const caret = localVideoCaretRef.current;
+      localVideoCaretRef.current = null;
+      if (!file || !pageId || localVideoBusy) return;
+      if (!isDocumentLocalVideoFile(file)) {
+        toast({ title: t("toolbar.localVideoFormat"), variant: "destructive" });
+        return;
+      }
+      setLocalVideoBusy(true);
+      try {
+        // the frame's shape: the video's own, 640 wide like an online video, never taller than the block allows
+        const size = await new Promise<{ width: number; height: number } | null>((resolve) => {
+          const probe = document.createElement("video");
+          const address = URL.createObjectURL(file);
+          const done = (value: { width: number; height: number } | null) => {
+            URL.revokeObjectURL(address);
+            resolve(value);
+          };
+          const timer = window.setTimeout(() => done(null), 8000);
+          probe.preload = "metadata";
+          probe.muted = true;
+          probe.onloadedmetadata = () => {
+            window.clearTimeout(timer);
+            done(probe.videoWidth > 0 && probe.videoHeight > 0 ? { width: probe.videoWidth, height: probe.videoHeight } : null);
+          };
+          probe.onerror = () => {
+            window.clearTimeout(timer);
+            done(null);
+          };
+          probe.src = address;
+        });
+        const width = DOCUMENT_MEDIA_DEFAULT_WIDTH;
+        const height = size
+          ? Math.max(DOCUMENT_MEDIA_MIN_HEIGHT, Math.min(DOCUMENT_MEDIA_MAX_HEIGHT, Math.round((width * size.height) / size.width)))
+          : DOCUMENT_MEDIA_DEFAULT_HEIGHT;
+        const uploaded = await uploadPageAttachment(pageId, file, { title: file.name });
+        if (editor.isDestroyed || !editor.isEditable) return;
+        if (caret !== null) {
+          editor.commands.setTextSelection(Math.min(caret, editor.state.doc.content.size));
+        }
+        const inserted = (editor.chain().focus() as OfficeChain)
+          .insertDocumentMedia({
+            kind: "video",
+            url: "",
+            attachmentId: uploaded.attachment_id,
+            title: file.name.replace(/\.(mp4|m4v)$/i, ""),
+            width,
+            height,
+          })
+          .run();
+        if (!inserted) toast({ title: t("toolbar.localVideoHere"), variant: "destructive" });
+      } catch {
+        toast({ title: t("toolbar.localVideoUploadFailed"), variant: "destructive" });
+      } finally {
+        if (toolbarMountedRef.current) setLocalVideoBusy(false);
+      }
+    },
+    [editor, localVideoBusy, pageId, t],
+  );
+
   const replacePictureFromDevice = useCallback(
     async (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.currentTarget.files?.[0] ?? null;
@@ -19430,7 +19550,9 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
         initialTableMargins: pendingTable
           ? normalizeCellMargins(pendingTable.margins)
           : normalizeCellMargins(target.node.attrs.tableCellMargin),
-        inheritedTableMargins: tableInheritedCellMargins(target.node.attrs),
+        // Word's Normal Table margins for a table made here (Table Options
+        // shows 0" / 0.08" for it in Word), the file's for an imported one
+        inheritedTableMargins: documentTableInheritedCellMargins(editor.state.doc, target.pos),
         initialTableCellSpacing: pendingTable
           ? normalizeTableCellSpacingPx(pendingTable.cellSpacingPx)
           : normalizeTableCellSpacingPx(target.node.attrs.tableCellSpacingPx),
@@ -21396,6 +21518,8 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
     // out again in the print).
     stripPrintEditorChrome(clone, { printMarkup });
     if (!printMarkup) applyPrintMarkupToSheet(clone, null, undefined, document);
+    // A PRINTDATE field prints the print's date; the page keeps its result.
+    applyPrintDateFields(clone);
     // The document defaults are CSS variables on the page-surface ancestor,
     // outside `editor.view.dom`. Materialize the inherited values onto the
     // clone before it leaves this document so unmarked paragraphs keep their
@@ -22009,7 +22133,10 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
               format: intent.format,
               revisionPolicy: intent.revisionPolicy,
               ...(intent.format === "pdf" && intent.revisionPolicy === "preserve"
-                ? { markupView: pdfMarkupView(getTrackedChangeMarkupFilter(invocationEditor.state)) }
+                ? {
+                    markupView: pdfMarkupView(getTrackedChangeMarkupFilter(invocationEditor.state)),
+                    ...pdfReviewDisplay(invocationEditor.state),
+                  }
                 : {}),
               expectedContentVersion: version,
               ...(lossConsent ? { lossyConsent: true } : {}),
@@ -22017,8 +22144,9 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
               ...(intent.fidelity === "fillable-form" ? { fillableForm: true } : {}),
               signal: abortAuthority.controller.signal,
             });
+          let downloaded: Awaited<ReturnType<typeof download>> | null = null;
           try {
-            await download(expectedContentVersion);
+            downloaded = await download(expectedContentVersion);
           } catch (error) {
             // Another window or a peer saved the page after this editor did
             // (the same page open on the computer while the iPad exports):
@@ -22034,11 +22162,15 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
             if (!Number.isSafeInteger(newer) || newer <= expectedContentVersion || !invocationIsCurrent()) throw error;
             expectedContentVersion = newer;
             abortAuthority.pinnedVersion = newer;
-            await download(newer);
+            downloaded = await download(newer);
           }
           if (!invocationIsCurrent()) {
             throw staleAuthorityError();
           }
+          // Pictures the page names by a web address that the export could
+          // not fetch are placeholders in the file: said when the export is
+          // reported ready (requestExport), with a way to them.
+          exportedLossCodesRef.current = { editor: invocationEditor, codes: downloaded?.lossCodes ?? [] };
         } catch (error) {
           if (abortAuthority.controller.signal.aborted) {
             throw staleAuthorityError();
@@ -22166,12 +22298,18 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
         exportInFlightRef.current === exportAuthority;
       dispatchExportStatus({ type: "start", intent });
       try {
+        exportedLossCodesRef.current = null;
         await performExport(intent, lossConsent);
         if (!requestAuthorityIsCurrent()) return;
         dispatchExportStatus({ type: "succeed", intentId: intent.id });
+        // One notice at a time is shown: a file with picture placeholders
+        // says so in place of the plain "ready" (which replaced it).
+        const exported = exportedLossCodesRef.current as { editor: Parameters<typeof noticeWebPicturesNotEmbedded>[1]; codes: readonly string[] } | null;
+        exportedLossCodesRef.current = null;
+        const picturesNoticed = exported ? noticeWebPicturesNotEmbedded(exported.codes, exported.editor, t) : false;
         if (
-          intent.renderer === "canonical-server" ||
-          intent.renderer === "inline-server"
+          !picturesNoticed &&
+          (intent.renderer === "canonical-server" || intent.renderer === "inline-server")
         ) {
           toast({
             title: t("toolbar.exportReady", {
@@ -23148,16 +23286,39 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
   // The chart's own box on the page, where Word draws the buttons beside it.
   const chartQuickHost = (() => {
     return null;
-    try {
-      const dom = editor.view.nodeDOM(chartContextTarget.pos);
-      if (!(dom instanceof HTMLElement)) return null;
-      return dom.matches('[data-testid="chart-block"]')
-        ? dom
-        : dom.querySelector<HTMLElement>('[data-testid="chart-block"]');
-    } catch {
-      return null;
-    }
   })();
+
+  // The status bar's word count (Word's "Word Count" button: it opens the Word Count dialog). Off, it sits at the
+  
+  const documentStatusStats = (
+    <button
+      type="button"
+      className="note-editor-statusbar-stats"
+      onMouseDown={(event) => {
+        if (event.button === 0) event.preventDefault();
+      }}
+      onClick={toggleReadabilityStats}
+      aria-haspopup="dialog"
+      aria-expanded={readabilityStats !== null}
+      title={t("toolbar.readabilityTitle")}
+      data-testid="doc-readability-toggle"
+      style={{
+        border: "none",
+        background: "transparent",
+        cursor: "pointer",
+        display: "inline-flex",
+        gap: 12,
+        padding: 0,
+        font: "inherit",
+        color: "inherit",
+      }}
+    >
+      <DocumentTextStats
+        editor={documentEditor}
+        includeExtras={wordCountIncludeExtras}
+      />
+    </button>
+  );
 
   return (
     <OfficeScreenTipProvider scope="document">
@@ -27799,6 +27960,21 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
                 <DocsInsertIcon name="media" size={24} />
                 <span>{t("toolbar.onlineVideo")}</span>
               </button>
+              <button
+                type="button"
+                className="office-ribbon-control note-editor-ribbon-big docs-insert-command"
+                data-office-control-part="button"
+                data-testid="document-toolbar-local-video"
+                disabled={!pageId || bodyContentLocked || localVideoBusy || !editorSurfaceEditable}
+                aria-busy={localVideoBusy || undefined}
+                aria-label={t("toolbar.localVideoTitle")}
+                title={t("toolbar.localVideoTitle")}
+                onPointerDown={rememberEditorSelection}
+                onClick={openLocalVideoPicker}
+              >
+                <DocsInsertIcon name="localVideo" size={24} />
+                <span>{localVideoBusy ? t("toolbar.localVideoUploading") : t("toolbar.localVideo")}</span>
+              </button>
             </div>
           </div>
           ) : null}
@@ -29136,7 +29312,7 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
             tool={inkTapeArmed ? "tape" : inkMode ?? "select"}
             disabled={Boolean(inkDisabledReason)}
             disabledReason={inkDisabledReason}
-            inkMissing={!hasInkErasable}
+            inkMissing={true}
             onSelect={exitInkMode}
             onPen={chooseInkPreset}
             onEraser={() => armInkMode("eraser")}
@@ -30549,6 +30725,18 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
           tabIndex={-1}
           disabled={pictureChangeDisabled}
           onChange={(event) => void replacePictureFromDevice(event)}
+        />
+
+        {/* Insert > Video (This Device) clicks this one. */}
+        <input
+          ref={localVideoFileInputRef}
+          className="sr-only"
+          data-testid="document-toolbar-local-video-file-input"
+          type="file"
+          accept={DOCUMENT_MEDIA_LOCAL_VIDEO_ACCEPT}
+          tabIndex={-1}
+          disabled={localVideoBusy}
+          onChange={(event) => void insertLocalVideoFromDevice(event)}
         />
 
         {/* The SmartArt tab's picture menu clicks this one. It is a SEPARATE
@@ -32055,6 +32243,7 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
         data={{ "data-document-chrome": "bottom" }}
         style={{ position: "relative" }}
         left={
+          <>
           <DocumentPageIndicator
             editor={documentEditor}
             followView={handwriting}
@@ -32065,6 +32254,12 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
               setGoToMode("all");
             }}
           />
+          <DocumentPeerPages editor={documentEditor} />
+          { }
+          {null}
+          { }
+          {null}
+          </>
         }
         status={
           exportStatus.intent && exportStatus.phase !== "idle" ? (
@@ -32125,36 +32320,17 @@ function DocumentToolbar({ editor: documentEditor, footerPortalTarget, liveInkAw
           ) : null
         }
         right={
-          // A handwriting document is pages of ink: its words are not counted.
+          
           handwriting ? null : (
-          <button
-            type="button"
-            className="note-editor-statusbar-stats"
-            onMouseDown={(event) => {
-              if (event.button === 0) event.preventDefault();
-            }}
-            onClick={toggleReadabilityStats}
-            aria-haspopup="dialog"
-            aria-expanded={readabilityStats !== null}
-            title={t("toolbar.readabilityTitle")}
-            data-testid="doc-readability-toggle"
-            style={{
-              border: "none",
-              background: "transparent",
-              cursor: "pointer",
-              display: "inline-flex",
-              gap: 12,
-              padding: 0,
-              font: "inherit",
-              color: "inherit",
-            }}
-          >
-            <DocumentTextStats
-              editor={documentEditor}
-              includeExtras={wordCountIncludeExtras}
-            />
-          </button>
+          <>
+          {documentStatusStats}
+          </>
           )
+        }
+        
+        // the zoom at the right (OfficeStatusLayout).
+        views={
+          undefined
         }
       >
         {readabilityStats ? (

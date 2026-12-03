@@ -230,6 +230,11 @@ export interface UseDeckPagePartsOptions<S extends DeckSlideLike> {
   readonly onMerged: (merge: DeckPartMerge<S>, partIndex: number) => void;
   /** Read the page body again (its order moved on, the server said). */
   readonly refreshBody: () => Promise<void>;
+  /** The deck's whole read rewrote its first part, the slides the body holds
+   * (`deckPartReady` part 0, server `finish_first_part`): the window takes
+   * the stored deck when it has nothing unsaved, else asks the author. Never
+   * read as a later part. */
+  readonly onFirstPartRewritten?: () => void;
   /** Queue the editor's deck for saving again (a part's change is made
    * afresh from it). */
   readonly resave: () => void;
@@ -674,6 +679,11 @@ export function useDeckPageParts<S extends DeckSlideLike>(options: UseDeckPagePa
       // Letters the window still holds are in the room or a draft first: what
       // says whether the part may be let go has to know of them.
       optionsRef.current.liveSlides();
+      if (index === 0) {
+        // Part 0 is the body's own slides, not a part this hook reads.
+        optionsRef.current.onFirstPartRewritten?.();
+        return;
+      }
       if (session.isHeld(index) && !session.forgetStalePart(index, sha)) return;
       notBefore.current.delete(index);
       session.setStatus(index, "unknown");

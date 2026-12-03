@@ -6,6 +6,7 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { stackPrimaryFamily } from "@mrnote/core/web/lib/office-fonts/hangul-em.ts";
+import type { ExcelFontRecordClass } from "@mrnote/core/web/lib/office-fonts/excel-windows-faces.ts";
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { contentKey } from "@mrnote/core/web/lib/content-hash.ts";
 import { clampRowHeight, MAX_NATIVE_ROW_HEIGHT_PX, officeCombinedRowHeight, officeCombinedRowParts, officeFloorRowHeight, officeRowHeight, officeStandingRowHeight, officeRowMetricsKnown, officeStackedLinesHeight, stackedTextLetterSpacing, type OfficeRowFont } from "@mrnote/core/web/lib/spreadsheet/grid-sizing.ts";
@@ -44,10 +45,14 @@ export interface AutoRowMeasurement {
   /** The faces of the row's positions with no cell (its format's, else the
    * columns' and the workbook's): an imported Windows grid's row fits them
    * with its cells' faces (officeCombinedRowHeight). */
-  rowFonts?: { family: string; sizePt: number; bold?: boolean; record?: OfficeRowFont["record"]; standing?: boolean }[];
+  rowFonts?: { family: string; sizePt: number; bold?: boolean; italic?: boolean; record?: OfficeRowFont["record"]; standing?: boolean }[];
   /** False for a cell aligned top, center, justify or distributed: its lines
    * do not stand on the row's baseline (officeStackedLinesHeight). */
   baseline?: false;
+  /** The style of an empty run ending the text (the cell's endRunStyle): its
+   * face joins the faces of the line that holds the text's end, as Windows
+   * Excel fits the row (lookwin p11; R504-X11). */
+  endStyle?: CSSProperties;
   /** The workbook's Normal font's widest digit, px: the steps of Windows
    * Excel's wrap room (officeHintedWrapRoom, lookwin p116b-lw). */
   normalDigitPx?: number;
@@ -179,11 +184,15 @@ function scriptMarked(item: AutoRowMeasurement): boolean {
 
 /** The face one line of a cell styled `style` stands its row in, where the
  * row tables know it (Windows Excel's own measure); undefined for a face they
- * lack. */
-export function officeKnownStyleFace(style: CSSProperties): OfficeRowFont | undefined {
+ * lack. `record`: the cell's font record class where Windows lacks its face
+ * (excelFontRecordOf of its `fontRecord`): the row is the face GDI draws it
+ * in (R504-X07: Google Sans Mono 9 cells, printed in Arial 9, stand their
+ * rows at Arial 10's 17 px under a fitted custom default). */
+export function officeKnownStyleFace(style: CSSProperties, record?: ExcelFontRecordClass): OfficeRowFont | undefined {
   const face = officeStyleFace(style, style);
-  if (!face || !officeRowMetricsKnown(face.family, face.sizePt)) return undefined;
-  return { family: face.family, sizePt: face.sizePt, bold: face.bold, ...(face.script ? { script: face.script } : {}) };
+  if (!face || !officeRowMetricsKnown(face.family, face.sizePt, record)) return undefined;
+  return { family: face.family, sizePt: face.sizePt, bold: face.bold, ...(face.italic ? { italic: true } : {}), ...(face.script ? { script: face.script } : {}),
+    ...(record ? { record } : {}) };
 }
 
 /** The face a style draws its text in, as Excel's rows and wraps read it: a
@@ -200,13 +209,16 @@ function officeStyleFace(style: CSSProperties, base: CSSProperties): (OfficeRowF
   return { family, sizePt: size * 0.75, bold: boldWeight(style.fontWeight), italic: style.fontStyle === "italic", ...(script ? { script } : {}) };
 }
 
-function officeLineFaces(item: AutoRowMeasurement): { height: number; fonts: OfficeRowFont[] } | undefined {
+/** `withEnd`: with the face of an empty run ending the text (`endStyle`),
+ * for the line that holds the text's end. */
+function officeLineFaces(item: AutoRowMeasurement, withEnd = false): { height: number; fonts: OfficeRowFont[] } | undefined {
   let height = 0;
   const fonts: OfficeRowFont[] = [];
-  for (const style of [item.style, ...(item.parts ?? []).map((part) => ({ ...item.style, ...(part.style as CSSProperties | undefined) }))]) {
+  for (const style of [item.style, ...(item.parts ?? []).map((part) => ({ ...item.style, ...(part.style as CSSProperties | undefined) })),
+    ...(withEnd && item.endStyle ? [{ ...item.style, ...item.endStyle }] : [])]) {
     const face = officeStyleFace(style, item.style);
     if (!face || !officeRowMetricsKnown(face.family, face.sizePt)) return undefined;
-    const font = { family: face.family, sizePt: face.sizePt, bold: face.bold, ...(face.script ? { script: face.script } : {}) };
+    const font = { family: face.family, sizePt: face.sizePt, bold: face.bold, ...(face.italic ? { italic: true } : {}), ...(face.script ? { script: face.script } : {}) };
     fonts.push(font);
     height = Math.max(height, officeRowHeight(font));
   }
@@ -226,10 +238,11 @@ export function withRowBaselineFonts(items: readonly AutoRowMeasurement[]): Auto
   const byRow = new Map<number, { index: number; fonts: NonNullable<AutoRowMeasurement["rowFonts"]> }[]>();
   items.forEach((item, index) => {
     if (item.baseline === false || item.rotation || item.stacked || item.baseHeightOnly) return;
-    const faces = officeLineFaces(item);
+    const faces = officeLineFaces(item, true);
     if (!faces) return;
     const fonts = faces.fonts.flatMap((font) => font.family && typeof font.sizePt === "number"
-      ? [{ family: font.family, sizePt: font.sizePt, ...(font.bold ? { bold: true } : {}), ...(font.record ? { record: font.record } : {}) }]
+      ? [{ family: font.family, sizePt: font.sizePt, ...(font.bold ? { bold: true } : {}), ...(font.italic ? { italic: true } : {}),
+        ...(font.record ? { record: font.record } : {}) }]
       : []);
     const entries = byRow.get(item.row);
     if (entries) entries.push({ index, fonts });
@@ -242,7 +255,7 @@ export function withRowBaselineFonts(items: readonly AutoRowMeasurement[]): Auto
   // (R492-X08's title sheet, a white fill over every column to XFD) took
   // gigabytes and passed the print's 420 s ceiling.
   const faceKey = (font: NonNullable<AutoRowMeasurement["rowFonts"]>[number]) =>
-    `${font.family}\u0000${font.sizePt}\u0000${font.bold === true}\u0000${font.record === undefined ? "" : JSON.stringify(font.record)}`;
+    `${font.family}\u0000${font.sizePt}\u0000${font.bold === true}\u0000${font.italic === true}\u0000${font.record === undefined ? "" : JSON.stringify(font.record)}`;
   for (const entries of byRow.values()) {
     if (entries.length < 2) continue;
     const next = (out ??= items.slice());
@@ -277,8 +290,10 @@ export function withRowBaselineFonts(items: readonly AutoRowMeasurement[]): Auto
  * alone. Laid-out lines (`laid`) each stand at the faces of their own text.
  */
 function officeLinesHeight(item: AutoRowMeasurement, office: number, lines: number, laid?: readonly NativeTextLine[]): number {
-  const faces = officeLineFaces(item);
+  const faces = officeLineFaces(item, lines <= 1 && !laid?.length);
   if (lines <= 1 && !laid?.length) {
+    // The one line holds the text's end: an empty run ending it stands it too.
+    if (item.endStyle && faces) office = Math.max(office, faces.height);
     // One line: its faces set with the row's other faces (a top-aligned line
     // too stands no lower than the row's own line, officeStackedLinesHeight).
     if (item.baseline === false) {
@@ -294,6 +309,12 @@ function officeLinesHeight(item: AutoRowMeasurement, office: number, lines: numb
   }
   let own = lines * office;
   let last = faces ? officeCombinedRowParts(faces.fonts) : undefined;
+  // The last line holds the text's end: an empty run ending it stands it too.
+  const ended = item.endStyle && faces && !laid?.length ? officeLineFaces(item, true) : undefined;
+  if (ended) {
+    own += Math.max(0, (officeCombinedRowHeight(ended.fonts) ?? office) - office);
+    last = officeCombinedRowParts(ended.fonts) ?? last;
+  }
   if (laid?.length) {
     let sum = 0;
     const fonts = officeLaidLinesFonts(item, laid);
@@ -339,6 +360,8 @@ function officeLaidLinesFonts(item: AutoRowMeasurement, laid: readonly NativeTex
       ? [...line.parts.map((part) => ({ ...item.style, ...(part.style as CSSProperties | undefined) })),
         ...(line.hardBreak && line.breakStyle ? [{ ...item.style, ...line.breakStyle }] : [])]
       : [{ ...item.style, ...line.emptyStyle }];
+    // The last line holds the text's end, and an empty run ending it.
+    if (item.endStyle && index === laid.length - 1) styles.push({ ...item.style, ...item.endStyle });
     out.push(officeStyleFonts(styles, item.style));
   }
   return out;
@@ -349,7 +372,7 @@ function officeStyleFonts(styles: readonly CSSProperties[], base: CSSProperties)
   for (const style of styles) {
     const face = officeStyleFace(style, base);
     if (!face || !officeRowMetricsKnown(face.family, face.sizePt)) return undefined;
-    fonts.push({ family: face.family, sizePt: face.sizePt, bold: face.bold, ...(face.script ? { script: face.script } : {}) });
+    fonts.push({ family: face.family, sizePt: face.sizePt, bold: face.bold, ...(face.italic ? { italic: true } : {}), ...(face.script ? { script: face.script } : {}) });
   }
   return fonts;
 }
@@ -487,10 +510,14 @@ function measureAutoRowItem(item: AutoRowMeasurement, defaultHeight: number, tex
     const office = officeLineHeight(item);
     return office === undefined ? 0 : officeAutoRowHeight(officeLinesHeight(item, office, 1));
   }
-  if (item.singleLine && item.dpi === 96 && !item.rotation && !item.stacked && !item.baseHeightOnly && scriptMarked(item)) {
+  if (item.singleLine && item.dpi === 96 && !item.rotation && !item.stacked && !item.baseHeightOnly &&
+      (scriptMarked(item) || (!item.parts?.length && !item.endStyle))) {
     // One line with a Superscript / Subscript face: Excel's own row of its
     // faces, the script's rise or drop included (officeScriptExtra), not the
-    // browser's line box of its shrunk text.
+    // browser's line box of its shrunk text. One line of plain text in a
+    // face the row tables know: the same row the probe below arrives at for
+    // one line, worked out without laying it out (a bold Arial 11 number in
+    // every row of R510-X34). Rich text keeps its laid lines' faces.
     const office = officeLineHeight(item);
     if (office !== undefined) return officeAutoRowHeight(officeLinesHeight(item, office, 1));
   }

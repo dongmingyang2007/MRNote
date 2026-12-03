@@ -236,6 +236,22 @@ export function isTrustedReadOnlyDocumentMutation(
  */
 export const SAVED_WITHOUT_HISTORY_META = "mrnoteSavedWithoutHistory";
 
+
+
+
+
+
+
+
+export function autoRecoverKeepsTransaction(
+  transaction: { docChanged: boolean; getMeta(key: unknown): unknown },
+  options: { undoRedo: boolean; canonicalHistory: () => boolean },
+): boolean {
+  if (!transaction.docChanged) return false;
+  if (transaction.getMeta("addToHistory") !== false) return true;
+  return options.undoRedo || transaction.getMeta(SAVED_WITHOUT_HISTORY_META) === true || options.canonicalHistory();
+}
+
 export function isUserAuthoredDocumentMutation(
   transaction: ReadOnlyTransactionProbe | null | undefined,
 ): boolean {

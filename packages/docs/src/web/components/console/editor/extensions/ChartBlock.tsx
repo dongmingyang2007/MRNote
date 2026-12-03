@@ -814,8 +814,9 @@ export function ChartBlockView(props: NodeViewProps) {
         linkedValueNumberFormat: planInputs.linkedValueNumberFormat,
         otherSliceLabel,
         themeFontFamily,
+        chartUserShapes: planInputs.chartUserShapes,
       }).contentKey,
-    [canvasAttrsV2, nativeLook, documentAccents, planInputs.linkedValueNumberFormat, otherSliceLabel, themeFontFamily],
+    [canvasAttrsV2, nativeLook, documentAccents, planInputs.linkedValueNumberFormat, otherSliceLabel, themeFontFamily, planInputs.chartUserShapes],
   );
 
   const persistV2 = useCallback(
@@ -1116,6 +1117,8 @@ export function ChartBlockView(props: NodeViewProps) {
             themeAccents={documentAccents}
             themeFontFamily={themeFontFamily}
             linkedValueNumberFormat={planInputs.linkedValueNumberFormat}
+            // The chart's own drawing (`c:userShapes`), over the plot as in Word.
+            chartUserShapes={planInputs.chartUserShapes}
             // The title is drawn in the chart, as in Word, sized or not: a
             // chart whose host gives no size is drawn at the height Word gives
             // a chart without extents (the offline HTML's fallback too).

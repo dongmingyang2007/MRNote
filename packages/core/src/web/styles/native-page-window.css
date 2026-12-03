@@ -21,7 +21,7 @@
    has no window wrapper. */
 .native-create-page-menu__button,
  
-.native-page-window button:where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .pdf-viewer__note-marker, .pdf-note-popover *, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-office-ribbon-shell *, .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target)) {
+.native-page-window button:where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .pdf-viewer__note-marker, .pdf-note-popover *, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-office-ribbon-shell *, .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target)) {
   align-items: center;
   border: 1px solid var(--office-control-border, color-mix(in srgb, var(--console-accent, #0d9488) 16%, transparent));
   border-radius: 8px;
@@ -55,8 +55,8 @@
    buttons, and over a cell they read as the button going transparent. */
 .native-create-page-menu__button:hover,
 .native-create-page-menu__button:focus-visible,
-.native-page-window button:hover:where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target, .pdf-office-ribbon-shell *, .spreadsheet-window__grid *)),
-.native-page-window button:focus-visible:where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-office-ribbon-shell *, .spreadsheet-window__grid *)) {
+.native-page-window button:hover:where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target, .pdf-office-ribbon-shell *, .spreadsheet-window__grid *)),
+.native-page-window button:focus-visible:where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-office-ribbon-shell *, .spreadsheet-window__grid *)) {
   border-color: var(--office-control-border, color-mix(
     in srgb,
     var(--console-accent, #0d9488) 32%,
@@ -66,8 +66,8 @@
 
 .native-create-page-menu__button:hover:not(.office-ribbon-control),
 .native-create-page-menu__button:focus-visible:not(.office-ribbon-control),
-.native-page-window button:hover:not(.office-ribbon-control):where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target, .pdf-office-ribbon-shell *, .spreadsheet-window__grid *)),
-.native-page-window button:focus-visible:not(.office-ribbon-control):where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-office-ribbon-shell *, .spreadsheet-window__grid *)) {
+.native-page-window button:hover:not(.office-ribbon-control):where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target, .pdf-office-ribbon-shell *, .spreadsheet-window__grid *)),
+.native-page-window button:focus-visible:not(.office-ribbon-control):where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-office-ribbon-shell *, .spreadsheet-window__grid *)) {
   /* Laid over the button's own colour, like the pressed tint below: an
      opaque button (a zoom thumb, a theme card) stays opaque under the
      pointer. */
@@ -80,7 +80,7 @@
   outline: none;
 }
 
-.native-page-window button:active:not(:disabled):where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target, .pdf-office-ribbon-shell *)) {
+.native-page-window button:active:not(:disabled):where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target, .pdf-office-ribbon-shell *)) {
   border-color: var(--office-control-border, color-mix(
     in srgb,
     var(--console-accent, #0d9488) 42%,
@@ -94,7 +94,7 @@
    field box, the open sheet tab, a rotate handle, a zoom thumb, a theme card
    -- see-through for the moment of the press, whatever sat under it showing
    through; a button with no colour of its own still gets the bare tint. */
-.native-page-window button:active:not(:disabled):not(.office-ribbon-control):where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target)) {
+.native-page-window button:active:not(:disabled):not(.office-ribbon-control):where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target)) {
   background-image: linear-gradient(
     color-mix(in srgb, var(--console-accent, #0d9488) 13%, transparent),
     color-mix(in srgb, var(--console-accent, #0d9488) 13%, transparent)
@@ -103,12 +103,12 @@
 }
 
 .native-create-page-menu__button:disabled,
-.native-page-window button:disabled:where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item])) {
+.native-page-window button:disabled:where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item])) {
   cursor: not-allowed;
 }
 
 .native-create-page-menu__button:disabled:not(.office-ribbon-control),
-.native-page-window button:disabled:not(.office-ribbon-control):where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target)) {
+.native-page-window button:disabled:not(.office-ribbon-control):where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item], .pdf-viewer__highlight-rect, .pdf-viewer__native-text-markup-target, .pdf-viewer__native-text-note-target, .pdf-viewer__link-region, .pdf-viewer__user-link-region, .pdf-viewer__ref-link, .pdf-viewer__form-field, .pdf-viewer__native-vector-target)) {
   opacity: 0.58;
 }
 
@@ -219,12 +219,12 @@
   font-size: 16px;
 }
 
-.native-page-window--center button {
+.native-page-window--center button:where(:not([data-lab-db] *)) {
   font-weight: 700;
   padding: 0 14px;
 }
 
-.native-page-window--center button:not(.office-ribbon-control) {
+.native-page-window--center button:not(.office-ribbon-control):where(:not([data-lab-db] *)) {
   background: #ffffff;
   color: var(--console-text-primary, #244641);
 }
@@ -1681,8 +1681,55 @@
   z-index: 1;
 }
 
-[data-page-layout-stage]:is([data-selection-glide], [data-selection-frame]) [data-page-layout-cell]::after {
+/* Under the box the cells' own frame steps back, in flight and landed. The
+   selectors repeat the frame rule's :is() so this one outranks it (an equal
+   :is() plus the stage's mark): without it the cells kept drawing their frame
+   under the box, and a drag showed the frame twice -- the cells' at the
+   range, the box gliding after it. */
+[data-page-layout-stage]:is([data-selection-glide], [data-selection-frame]) [data-page-layout-cell]:is([data-selection-edges], [data-active="true"]:not([data-selected="true"]))::after {
   box-shadow: none;
+}
+
+/* A page's headings answer the selection as the grid's do (data-selection-
+   header, written by the page's render and by range-preview's drag paint):
+   the lines the range crosses shaded, a whole selected line filled stronger,
+   the accent line on the side facing the cells. */
+.spreadsheet-window__page-heading {
+  background-color: #f5f6f8;
+  color: #4b5563;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.spreadsheet-window__page-heading[data-selection-header] {
+  background-color: color-mix(
+    in srgb,
+    var(--console-accent, #0d9488) 20%,
+    var(--console-accent-tint-soft, #eff6f4)
+  );
+  color: color-mix(in srgb, var(--console-accent, #0d9488) 58%, #000000);
+}
+
+.spreadsheet-window__page-heading[data-selection-header="full"] {
+  background-color: color-mix(
+    in srgb,
+    var(--console-accent, #0d9488) 42%,
+    var(--console-accent-tint-soft, #eff6f4)
+  );
+  color: color-mix(in srgb, var(--console-accent, #0d9488) 30%, #000000);
+}
+
+.spreadsheet-window__page-heading[role="columnheader"][data-selection-header] {
+  box-shadow: inset 0 -2px 0 0 var(--console-accent, #0d9488);
+}
+
+.spreadsheet-window__page-heading[role="rowheader"][data-selection-header] {
+  box-shadow: inset -2px 0 0 0 var(--console-accent, #0d9488);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spreadsheet-window__page-heading {
+    transition: none;
+  }
 }
 
 /* The box draws the fill handle's look over the page; the cell's own handle
@@ -2579,6 +2626,16 @@
 }
 
 .spreadsheet-window[data-spreadsheet-surface="preview"]
+  :is(.spreadsheet-window__image-object, [data-chart-id]) {
+  pointer-events: none;
+}
+
+ 
+.spreadsheet-window[data-spreadsheet-surface="select"] .spreadsheet-window__fill-handle {
+  display: none;
+}
+
+.spreadsheet-window[data-spreadsheet-surface="select"]
   :is(.spreadsheet-window__image-object, [data-chart-id]) {
   pointer-events: none;
 }
@@ -5669,6 +5726,19 @@
   animation: presentation-present-slide-shape-plus 320ms ease-out both;
 }
 
+/*
+ * Shape In / Out (the 2006 p:zoom, PowerPoint's ppEffectBoxIn / BoxOut): the
+ * new slide is revealed by a box in the slide's own proportions -- Out opens
+ * it from the centre, In closes it from the edges toward the centre.
+ */
+.presentation-present__slide--enter-shape-out {
+  animation: presentation-present-slide-shape-out 320ms ease-out both;
+}
+
+.presentation-present__slide--enter-shape-in {
+  animation: presentation-present-slide-shape-in 320ms ease-out both;
+}
+
 .presentation-present__slide--enter-split-horizontal-out {
   animation: presentation-present-slide-split-horizontal-out 320ms ease-out both;
 }
@@ -5804,48 +5874,17 @@
 }
 
 /*
- * Page Curl turns the page toward the named side, so the arriving slide is
- * uncovered from the opposite edge. The trailing shade is the curl itself:
- * it rides just inside the uncovered edge and inherits the slide's animation
- * duration, so a deck's own Duration still times the whole effect.
+ * Page Curl (Single and Double, Left and Right): PowerPoint turns the page
+ * being LEFT, over a still arriving slide (truth office-truth/probes/
+ * page-curl-double, PowerPoint 16.0, frames at 750-4500 ms of a 6 s curl).
+ * The arriving slide stays put under it; the slide left is drawn above it by
+ * the show's outgoing layer (`presentation-present__push-exit`, the
+ * exit-page-curl-* classes below), which is where the curl plays. The
+ * arriving slide of a Double only lets its own edge settle at the end.
  */
-.presentation-present__slide--enter-page-curl-left {
-  animation: presentation-present-slide-page-curl-left 320ms ease-out both;
-}
-
+.presentation-present__slide--enter-page-curl-left,
 .presentation-present__slide--enter-page-curl-right {
-  animation: presentation-present-slide-page-curl-right 320ms ease-out both;
-}
-
-.presentation-present__slide--enter-page-curl-left::after,
-.presentation-present__slide--enter-page-curl-right::after {
-  animation-duration: inherit;
-  animation-fill-mode: both;
-  animation-timing-function: ease-out;
-  bottom: 0;
-  content: "";
-  pointer-events: none;
-  position: absolute;
-  top: 0;
-  width: 12%;
-}
-
-.presentation-present__slide--enter-page-curl-left::after {
-  animation-name: presentation-present-slide-page-curl-shade-left;
-  background: linear-gradient(
-    to right,
-    rgba(0, 0, 0, 0.32),
-    rgba(0, 0, 0, 0)
-  );
-}
-
-.presentation-present__slide--enter-page-curl-right::after {
-  animation-name: presentation-present-slide-page-curl-shade-right;
-  background: linear-gradient(
-    to left,
-    rgba(0, 0, 0, 0.32),
-    rgba(0, 0, 0, 0)
-  );
+  animation: presentation-present-slide-page-curl-settle 320ms linear both;
 }
 
 .presentation-present__slide--enter-airplane-left,
@@ -6059,13 +6098,11 @@
 .presentation-present__slide--enter-clock-eight-spokes {
   animation: presentation-present-slide-clock 320ms linear both;
   -webkit-mask-image: repeating-conic-gradient(
-    from -90deg,
     #000 0deg var(--presentation-transition-clock-sweep),
     transparent var(--presentation-transition-clock-sweep)
       var(--presentation-transition-clock-sector)
   );
   mask-image: repeating-conic-gradient(
-    from -90deg,
     #000 0deg var(--presentation-transition-clock-sweep),
     transparent var(--presentation-transition-clock-sweep)
       var(--presentation-transition-clock-sector)
@@ -6093,6 +6130,10 @@
 }
 
 /*
+ * Every Clock option starts at 12 o'clock, as PowerPoint's does: a conic
+ * gradient's 0deg is already the top (CSS Images 4), so no "from" angle (the
+ * hand used to start at 9 o'clock, from -90deg).
+ *
  * Clock's two other Effect Options (GAP 23). Counterclockwise
  * (p14:wheelReverse) sweeps the same hand the other way; Wedge (p:wedge)
  * opens from 12 o'clock both ways at once, as two hands meeting at 6.
@@ -6101,12 +6142,10 @@
   animation: presentation-present-slide-clock 320ms linear both;
   --presentation-transition-clock-sector: 360deg;
   -webkit-mask-image: conic-gradient(
-    from -90deg,
     transparent 0deg calc(360deg - var(--presentation-transition-clock-sweep)),
     #000 calc(360deg - var(--presentation-transition-clock-sweep)) 360deg
   );
   mask-image: conic-gradient(
-    from -90deg,
     transparent 0deg calc(360deg - var(--presentation-transition-clock-sweep)),
     #000 calc(360deg - var(--presentation-transition-clock-sweep)) 360deg
   );
@@ -6116,14 +6155,12 @@
   animation: presentation-present-slide-clock 320ms linear both;
   --presentation-transition-clock-sector: 180deg;
   -webkit-mask-image: conic-gradient(
-    from -90deg,
     #000 0deg var(--presentation-transition-clock-sweep),
     transparent var(--presentation-transition-clock-sweep)
       calc(360deg - var(--presentation-transition-clock-sweep)),
     #000 calc(360deg - var(--presentation-transition-clock-sweep)) 360deg
   );
   mask-image: conic-gradient(
-    from -90deg,
     #000 0deg var(--presentation-transition-clock-sweep),
     transparent var(--presentation-transition-clock-sweep)
       calc(360deg - var(--presentation-transition-clock-sweep)),
@@ -6167,12 +6204,137 @@
 }
 
 /*
- * Page Curl Double (pageCurlDouble, GAP 23): both halves of the page turn
- * toward the named side at once, so the arriving slide opens from the middle.
+ * Page Curl Double's arriving page (pageCurlDouble, GAP 23): still, but its
+ * edge on the side the page left by is still curled as the page left goes
+ * (from 62.5% of the duration) and lies flat at the end (truth frames 3750 /
+ * 4500 ms of 6 s: a shaded band 12% wide on that edge, gone by the end).
  */
 .presentation-present__slide--enter-page-curl-double-left,
 .presentation-present__slide--enter-page-curl-double-right {
-  animation: presentation-present-slide-page-curl-double 320ms ease-out both;
+  animation: presentation-present-slide-page-curl-settle 320ms linear both;
+}
+
+.presentation-present__slide--enter-page-curl-double-left::after,
+.presentation-present__slide--enter-page-curl-double-right::after {
+  animation: inherit;
+  animation-name: presentation-present-slide-page-curl-settle-band;
+  bottom: 0;
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  width: 12%;
+}
+
+.presentation-present__slide--enter-page-curl-double-left::after {
+  left: 0;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0));
+}
+
+.presentation-present__slide--enter-page-curl-double-right::after {
+  right: 0;
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0));
+}
+
+/*
+ * The page left, curling (truth page-curl-double; fractions of the slide's
+ * width at 12.5% steps of the duration, read off the 750-4500 ms frames of a
+ * 6 s curl, linear in between):
+ * - Double Left rolls the page up from its right edge into a cylinder that
+ *   travels left: the slide uncovered from the right 0.4% / 7% / 17% / 40% /
+ *   81% / 100% at 12.5% / 25% / 37.5% / 50% / 62.5% / 75%; the cylinder, the
+ *   band beside the uncovered edge, is 50% / 43% / 36% / 28% / 4% of the
+ *   width (its far side holds at the middle until 37.5%). Double Right is its
+ *   mirror.
+ * - Single Left carries the whole page off to the left, its leading edge
+ *   bent away: moved 0 / 0 / 3% / 19% / 44% / 87.5% at 12.5% ... 75%, gone at
+ *   80%. Single Right is its mirror.
+ */
+.presentation-present__push-exit.presentation-present__slide--exit-page-curl-double-left,
+.presentation-present__push-exit.presentation-present__slide--exit-page-curl-double-right,
+.presentation-present__push-exit.presentation-present__slide--exit-page-curl-left,
+.presentation-present__push-exit.presentation-present__slide--exit-page-curl-right {
+  animation: none;
+  z-index: 1;
+}
+
+.presentation-present__slide--exit-page-curl-double-left > .presentation-present__slide,
+.presentation-present__slide--exit-page-curl-double-right > .presentation-present__slide,
+.presentation-present__slide--exit-page-curl-left > .presentation-present__slide,
+.presentation-present__slide--exit-page-curl-right > .presentation-present__slide {
+  animation-duration: inherit;
+  animation-fill-mode: both;
+  animation-timing-function: linear;
+}
+
+.presentation-present__slide--exit-page-curl-double-left > .presentation-present__slide::after,
+.presentation-present__slide--exit-page-curl-double-right > .presentation-present__slide::after,
+.presentation-present__slide--exit-page-curl-left > .presentation-present__slide::after,
+.presentation-present__slide--exit-page-curl-right > .presentation-present__slide::after {
+  animation-duration: inherit;
+  animation-fill-mode: both;
+  animation-timing-function: linear;
+  bottom: 0;
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  z-index: 1;
+}
+
+.presentation-present__slide--exit-page-curl-double-left > .presentation-present__slide {
+  animation-name: presentation-present-slide-exit-page-curl-double-left;
+}
+
+.presentation-present__slide--exit-page-curl-double-right > .presentation-present__slide {
+  animation-name: presentation-present-slide-exit-page-curl-double-right;
+}
+
+/* The cylinder: the page's own colour under a rolled shading. */
+.presentation-present__slide--exit-page-curl-double-left > .presentation-present__slide::after {
+  animation-name: presentation-present-slide-page-curl-cylinder-left;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.34),
+    rgba(0, 0, 0, 0.08) 30%,
+    rgba(255, 255, 255, 0.1) 62%,
+    rgba(0, 0, 0, 0.26)
+  );
+}
+
+.presentation-present__slide--exit-page-curl-double-right > .presentation-present__slide::after {
+  animation-name: presentation-present-slide-page-curl-cylinder-right;
+  background: linear-gradient(
+    to left,
+    rgba(0, 0, 0, 0.34),
+    rgba(0, 0, 0, 0.08) 30%,
+    rgba(255, 255, 255, 0.1) 62%,
+    rgba(0, 0, 0, 0.26)
+  );
+}
+
+.presentation-present__slide--exit-page-curl-left > .presentation-present__slide {
+  animation-name: presentation-present-slide-exit-page-curl-left;
+}
+
+.presentation-present__slide--exit-page-curl-right > .presentation-present__slide {
+  animation-name: presentation-present-slide-exit-page-curl-right;
+}
+
+/* The bent leading edge of a Single. */
+.presentation-present__slide--exit-page-curl-left > .presentation-present__slide::after {
+  animation-name: presentation-present-slide-page-curl-bend;
+  left: 0;
+  width: 30%;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0));
+}
+
+.presentation-present__slide--exit-page-curl-right > .presentation-present__slide::after {
+  animation-name: presentation-present-slide-page-curl-bend;
+  right: 0;
+  width: 30%;
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0));
 }
 
 .presentation-present__slide--enter-reveal-left,
@@ -6567,6 +6729,51 @@
 
   to {
     clip-path: circle(75% at 50% 50%);
+  }
+}
+
+@keyframes presentation-present-slide-shape-out {
+  from {
+    clip-path: inset(50%);
+  }
+
+  to {
+    clip-path: inset(0);
+  }
+}
+
+/* The slide less a centred box that shrinks to nothing (an even-odd hole). */
+@keyframes presentation-present-slide-shape-in {
+  from {
+    clip-path: polygon(
+      evenodd,
+      0 0,
+      100% 0,
+      100% 100%,
+      0 100%,
+      0 0,
+      0 0,
+      0 100%,
+      100% 100%,
+      100% 0,
+      0 0
+    );
+  }
+
+  to {
+    clip-path: polygon(
+      evenodd,
+      0 0,
+      100% 0,
+      100% 100%,
+      0 100%,
+      0 0,
+      50% 50%,
+      50% 50%,
+      50% 50%,
+      50% 50%,
+      50% 50%
+    );
   }
 }
 
@@ -7344,50 +7551,6 @@
   }
 }
 
-@keyframes presentation-present-slide-page-curl-left {
-  from {
-    clip-path: inset(0 0 0 100%);
-  }
-
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
-
-@keyframes presentation-present-slide-page-curl-right {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
-
-@keyframes presentation-present-slide-page-curl-shade-left {
-  from {
-    left: 100%;
-    opacity: 1;
-  }
-
-  to {
-    left: 0;
-    opacity: 0;
-  }
-}
-
-@keyframes presentation-present-slide-page-curl-shade-right {
-  from {
-    right: 100%;
-    opacity: 1;
-  }
-
-  to {
-    right: 0;
-    opacity: 0;
-  }
-}
-
 @keyframes presentation-present-slide-airplane {
   from {
     opacity: 0;
@@ -7680,14 +7843,82 @@
   }
 }
 
-@keyframes presentation-present-slide-page-curl-double {
-  from {
-    clip-path: inset(0 50% 0 50%);
-  }
+@keyframes presentation-present-slide-page-curl-settle {
+  from { opacity: 1; }
+  to { opacity: 1; }
+}
 
-  to {
-    clip-path: inset(0 0 0 0);
-  }
+@keyframes presentation-present-slide-page-curl-settle-band {
+  0%, 55% { opacity: 0; width: 12%; }
+  62.5% { opacity: 1; width: 16%; }
+  75% { opacity: 1; width: 12%; }
+  100% { opacity: 0; width: 0; }
+}
+
+@keyframes presentation-present-slide-exit-page-curl-double-left {
+  0% { clip-path: inset(0 0 0 0); }
+  12.5% { clip-path: inset(0 0.4% 0 0); }
+  25% { clip-path: inset(0 7% 0 0); }
+  37.5% { clip-path: inset(0 17% 0 0); }
+  50% { clip-path: inset(0 40% 0 0); }
+  62.5% { clip-path: inset(0 81% 0 0); }
+  75%, 100% { clip-path: inset(0 100% 0 0); }
+}
+
+@keyframes presentation-present-slide-exit-page-curl-double-right {
+  0% { clip-path: inset(0 0 0 0); }
+  12.5% { clip-path: inset(0 0 0 0.4%); }
+  25% { clip-path: inset(0 0 0 7%); }
+  37.5% { clip-path: inset(0 0 0 17%); }
+  50% { clip-path: inset(0 0 0 40%); }
+  62.5% { clip-path: inset(0 0 0 81%); }
+  75%, 100% { clip-path: inset(0 0 0 100%); }
+}
+
+/* left / width: the band beside the uncovered edge (the right edge for a
+   Double Left), its width the cylinder's. */
+@keyframes presentation-present-slide-page-curl-cylinder-left {
+  0% { left: 50%; width: 50%; opacity: 0; }
+  12.5% { left: 49.6%; width: 50%; opacity: 0.55; }
+  25% { left: 50%; width: 43%; opacity: 1; }
+  37.5% { left: 47%; width: 36%; opacity: 1; }
+  50% { left: 32%; width: 28%; opacity: 1; }
+  62.5% { left: 15%; width: 4%; opacity: 1; }
+  75%, 100% { left: 0; width: 0; opacity: 1; }
+}
+
+@keyframes presentation-present-slide-page-curl-cylinder-right {
+  0% { right: 50%; width: 50%; opacity: 0; }
+  12.5% { right: 49.6%; width: 50%; opacity: 0.55; }
+  25% { right: 50%; width: 43%; opacity: 1; }
+  37.5% { right: 47%; width: 36%; opacity: 1; }
+  50% { right: 32%; width: 28%; opacity: 1; }
+  62.5% { right: 15%; width: 4%; opacity: 1; }
+  75%, 100% { right: 0; width: 0; opacity: 1; }
+}
+
+@keyframes presentation-present-slide-exit-page-curl-left {
+  0%, 25% { transform: translateX(0); }
+  37.5% { transform: translateX(-3%); }
+  50% { transform: translateX(-19%); }
+  62.5% { transform: translateX(-44%); }
+  75% { transform: translateX(-87.5%); }
+  80%, 100% { transform: translateX(-100%); visibility: hidden; }
+}
+
+@keyframes presentation-present-slide-exit-page-curl-right {
+  0%, 25% { transform: translateX(0); }
+  37.5% { transform: translateX(3%); }
+  50% { transform: translateX(19%); }
+  62.5% { transform: translateX(44%); }
+  75% { transform: translateX(87.5%); }
+  80%, 100% { transform: translateX(100%); visibility: hidden; }
+}
+
+@keyframes presentation-present-slide-page-curl-bend {
+  0% { opacity: 0; }
+  25% { opacity: 0.5; }
+  50%, 100% { opacity: 1; }
 }
 
 @keyframes presentation-present-slide-reveal {
@@ -7870,8 +8101,9 @@
   }
 }
 
+/* Reduced motion plays a slide's transition as a Fade (lib/presentation-reduced-motion), so the Fade is not
+   reset here; every other entrance is (a slide played without the projection still never moves). */
 @media (prefers-reduced-motion: reduce) {
-  .presentation-present__slide--enter-fade,
   .presentation-present__slide--enter-slide-left,
   .presentation-present__slide--enter-slide-up,
   .presentation-present__slide--enter-slide-right,
@@ -7890,6 +8122,8 @@
   .presentation-present__slide--enter-shape-circle,
   .presentation-present__slide--enter-shape-diamond,
   .presentation-present__slide--enter-shape-plus,
+  .presentation-present__slide--enter-shape-out,
+  .presentation-present__slide--enter-shape-in,
   .presentation-present__slide--enter-split-horizontal-out,
   .presentation-present__slide--enter-split-horizontal-in,
   .presentation-present__slide--enter-split-vertical-out,
@@ -8004,12 +8238,19 @@
     animation: none;
   }
 
-  /* The Page Curl shade only means something while it travels, so drop it
-     rather than leaving a dark band parked on the slide. */
-  .presentation-present__slide--enter-page-curl-left::after,
-  .presentation-present__slide--enter-page-curl-right::after {
+  /* Page Curl's shading only means something while the page moves, and the
+     page left is not drawn at all: the arriving slide simply stands. */
+  .presentation-present__slide--enter-page-curl-double-left::after,
+  .presentation-present__slide--enter-page-curl-double-right::after {
     animation: none;
     content: none;
+  }
+
+  .presentation-present__slide--exit-page-curl-double-left,
+  .presentation-present__slide--exit-page-curl-double-right,
+  .presentation-present__slide--exit-page-curl-left,
+  .presentation-present__slide--exit-page-curl-right {
+    display: none;
   }
 }
 
@@ -8334,11 +8575,11 @@
   }
 }
 
+/* Reduced motion plays entrances as Fade and exits as Fade Out (lib/presentation-reduced-motion): those two are
+   not reset; the other block effects are. */
 @media (prefers-reduced-motion: reduce) {
-  .presentation-present__block--anim-fade,
   .presentation-present__block--anim-fly-in,
   .presentation-present__block--anim-zoom,
-  .presentation-present__block--anim-fade-out,
   .presentation-present__block--anim-fly-out,
   .presentation-present__block--anim-pulse,
   .presentation-present__block--anim-spin,
@@ -8348,15 +8589,10 @@
   }
 
   /*
-   * MOTION-PATH reset. The motion path runs via an INLINE `animation` shorthand
-   * (the keyframe is generated per-path, so it cannot live in a static class), so
-   * a plain `animation: none` rule would lose to the inline declaration. `!important`
-   * neutralizes the inline animation under reduced-motion — the block reveals at
-   * its resting position with no travel, in lock-step with the class resets above.
+   * The timeline's inline animations (marked presentation-present__block--motion) are not reset: under reduced
+   * motion a slide is played as its reduced-motion projection (lib/presentation-reduced-motion), whose steps
+   * are Fade, Fade Out, or an emphasis or motion path that takes no time and shows its end state.
    */
-  .presentation-present__block--motion {
-    animation: none !important;
-  }
 
   .presentation-present__shape-fill-overlay,
   .presentation-present__shape-line-overlay,
@@ -8371,10 +8607,9 @@
  * scripted sequence that belongs to a not-yet-revealed click group is held
  * off-stage until the audience advances to it. `visibility: hidden` keeps it in
  * layout (so geometry never shifts as steps reveal) while invisible. Under
- * prefers-reduced-motion the steps still reveal (visibility flips) but with no
- * entrance keyframes — the timeline-driven anim class is suppressed in JS, and
- * the keyframe rules above are already neutralised, so a reduced-motion viewer
- * sees each group appear instantly on advance with no motion.
+ * reduced motion the steps still reveal in order, each as its reduced-motion
+ * projection plays it (lib/presentation-reduced-motion): an entrance fades in,
+ * an exit fades out, an emphasis or motion path shows its end state at once.
  */
 .presentation-present__block--pending {
   visibility: hidden;
@@ -9667,13 +9902,13 @@
 }
 
 [data-theme-mode] .native-create-page-menu__button,
-[data-theme-mode] .native-page-window button:where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .pdf-viewer__note-marker, .pdf-note-popover *, .office-dialog *, [data-office-style-gallery-preview-item])),
+[data-theme-mode] .native-page-window button:where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .pdf-viewer__note-marker, .pdf-note-popover *, .office-dialog *, [data-office-style-gallery-preview-item])),
 [data-theme-mode] .native-page-window__actions a {
   border-color: var(--office-control-border, var(--border, #30363d));
 }
 
 [data-theme-mode] .native-create-page-menu__button:not(.office-ribbon-control),
-[data-theme-mode] .native-page-window button:not(.office-ribbon-control):where(:not(.note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item])),
+[data-theme-mode] .native-page-window button:not(.office-ribbon-control):where(:not([data-lab-db] *, .note-editor-ribbon-tabs__pager, .note-editor-ribbon-tab, .office-dialog *, [data-office-style-gallery-preview-item])),
 [data-theme-mode] .native-page-window__actions a:not(.office-ribbon-control) {
   background: var(--bg-surface, #161b22);
   color: var(--text-primary, #e2e8f0);
@@ -9792,7 +10027,7 @@
 }
 
 [data-theme-mode] .page-save-conflict-banner__actions button:not(.office-ribbon-control),
-[data-theme-mode] .native-page-window--center button:not(.office-ribbon-control) {
+[data-theme-mode] .native-page-window--center button:not(.office-ribbon-control):where(:not([data-lab-db] *)) {
   background: rgb(255 255 255 / 8%);
   color: var(--text-primary, #f2f2f7);
 }
@@ -10685,4 +10920,11 @@
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
+}
+
+ 
+@media screen and (prefers-reduced-motion: no-preference) {
+  .spreadsheet-window__grid-wrap[data-lab-view-enter] > * {
+    animation: surface-view-in var(--duration-normal, 200ms) var(--ease-out-v2, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
+  }
 }

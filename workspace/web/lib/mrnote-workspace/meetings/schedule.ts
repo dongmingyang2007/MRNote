@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { ApiRequestError, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { FirstClassCalendarEvent } from "@/lib/calendar-api";
 import { listNotebookMembers, type NotebookMemberRecord } from "@/lib/collaboration-sdk";
@@ -37,6 +40,11 @@ export function nextDay(day: string): string {
   return dayOf(new Date(year, month - 1, date + 1));
 }
 
+
+
+
+
+
 export function meetingRange(day: string, from: string, to: string, endDay?: string): { start: string; end: string; nextDay: boolean } {
   const start = `${day}T${from}`;
   let endDate = endDay && endDay >= day ? endDay : day;
@@ -57,7 +65,7 @@ export function daysApart(start: string, end: string): number {
   return Math.round((b.getTime() - a.getTime()) / DAY_MS);
 }
 
-/** Why the calendar did not take a change, as a message key (mrnoteWorkspace.meeting.error.*). */
+ 
 export function scheduleFailureKey(error: unknown): string {
   if (error instanceof ApiRequestError) {
     const code = String((error as { code?: string }).code ?? "");
@@ -80,7 +88,7 @@ export async function readCalendarEvent(id: string): Promise<FirstClassCalendarE
     if (!(error instanceof ApiRequestError) || (error.status !== 404 && error.status !== 403)) throw error;
   }
   // a calendar row is an immutable version: an event moved (or its people changed) in the calendar is a new row,
-
+  
   try {
     return await apiGet<FirstClassCalendarEvent>(`/api/v1/mrnote-workspace/meeting-event/${encodeURIComponent(id)}`);
   } catch (error) {
@@ -138,6 +146,7 @@ export function linkOfEvent(event: FirstClassCalendarEvent, occurrence = ""): Me
     attendees: attendeeNames(event), people: peopleOfEvent(event), allDay: !!event.all_day,
   };
 }
+
 
 /** The local wall time of an instant ("YYYY-MM-DDTHH:MM"), "" for none. */
 export function wallTime(iso: string | null | undefined): string {

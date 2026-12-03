@@ -495,6 +495,8 @@ export function PresentationPrintSettingsDialog({
   );
   const [scale, setScale] = useState<string>(() => String(current.scale));
   const [printHiddenSlides, setPrintHiddenSlides] = useState<boolean>(() => current.printHiddenSlides);
+  const [handoutOrder, setHandoutOrder] = useState<"horizontal" | "vertical">(() => current.handoutOrder);
+  const [frameSlides, setFrameSlides] = useState<boolean>(() => current.frameSlides);
   const slidesPerPageRef = useRef<HTMLSelectElement | null>(null);
   return (
     <OfficeDialogShell
@@ -513,6 +515,10 @@ export function PresentationPrintSettingsDialog({
           // (`printHiddenSlidesAnswer`): off is `false`, on is PowerPoint's
           // default (checked when the deck states nothing).
           printHiddenSlides,
+          // Horizontal is PowerPoint's default and stored as nothing (`normalizePresentationPrintSettings`).
+          handoutOrder,
+          // Stated either way once the dialog applies: it overrides the file's own p:prnPr/@frameSlides.
+          frameSlides,
         })
       }
       onCancel={onClose}
@@ -552,6 +558,21 @@ export function PresentationPrintSettingsDialog({
           ))}
         </select>
       </label>
+      {slidesPerPage === 4 || slidesPerPage === 6 || slidesPerPage === 9 ? (
+        // PowerPoint's Print > Handouts: Horizontal or Vertical, for a grid with columns.
+        <label className={dialogParts.field}>
+          <span className={dialogParts.label}>{t("presentation.printHandoutOrder")}</span>
+          <select
+            value={handoutOrder}
+            data-testid="presentation-print-handout-order"
+            aria-label={t("presentation.printHandoutOrder")}
+            onChange={(event) => setHandoutOrder(event.target.value === "vertical" ? "vertical" : "horizontal")}
+          >
+            <option value="horizontal">{t("presentation.printHandoutOrderHorizontal")}</option>
+            <option value="vertical">{t("presentation.printHandoutOrderVertical")}</option>
+          </select>
+        </label>
+      ) : null}
       <label className={dialogParts.field}>
         <span className={dialogParts.label}>{t("presentation.printScale")}</span>
         <input
@@ -573,6 +594,15 @@ export function PresentationPrintSettingsDialog({
           onChange={(event) => setPrintHiddenSlides(event.target.checked)}
         />
         <span>{t("presentation.printHiddenSlides")}</span>
+      </label>
+      <label className={dialogParts.check}>
+        <input
+          type="checkbox"
+          checked={frameSlides}
+          data-testid="presentation-print-frame-slides"
+          onChange={(event) => setFrameSlides(event.target.checked)}
+        />
+        <span>{t("presentation.printFrameSlides")}</span>
       </label>
     </OfficeDialogShell>
   );

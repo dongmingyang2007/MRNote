@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { ReactNode } from "react";
 
 export interface ReactSnapshotPortal {
@@ -24,6 +27,11 @@ export function mountReactSnapshot(host: HTMLElement, render: () => ReactNode): 
     listeners.forEach((listener) => listener());
   };
 }
+
+
+
+
+
 
 export function mountReactSnapshotWhenReady(host: HTMLElement, render: () => ReactNode, waiting: () => void): () => void {
   const now = mountReactSnapshot(host, render);

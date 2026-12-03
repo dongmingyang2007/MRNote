@@ -3,7 +3,6 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-import { pdfLibParseSpeed } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
 /**
  * The parts of a third-party drawing markup that pdf.js does not hand to the
  * page: a Line's own `/L` endpoints in their stored order (pdf.js normalizes
@@ -62,13 +61,11 @@ export async function readNativePdfShapeSourceDetails(
     return null;
   }
   try {
-    const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFNumber } =
+    const { PDFName, PDFDict, PDFArray, PDFRef, PDFNumber } =
       await import("pdf-lib");
     // Numbers are never encrypted, so an encrypted file still yields /L and /IC.
-    const document = await PDFDocument.load(sourceBytes, {
-      parseSpeed: pdfLibParseSpeed(),
+    const document = await (await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts")).loadPdfStructureOnly(sourceBytes, {
       updateMetadata: false,
-      ignoreEncryption: true,
     });
     const numbers = (value: unknown): number[] | null => {
       const array = document.context.lookup(value as never);

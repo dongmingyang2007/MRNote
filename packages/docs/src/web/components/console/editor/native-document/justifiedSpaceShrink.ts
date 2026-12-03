@@ -37,6 +37,7 @@
  * breaking only: nothing is saved.
  */
 import { requestQuietFrame } from "@mrnote/core/web/lib/canvas-gesture.ts";
+import { typingMeasuredAtOnce } from "@mrnote/core/web/components/console/editor/native-document/typingMeasureAtOnce.ts";
 import { firstLayoutHoldsFaces } from "@mrnote/core/web/components/console/editor/native-document/paged/coldFirstLayout.ts";
 import { engineDeclinedBlock, textblockOfElement } from "./engineDeclinedBlocks";
 import { Extension } from "@tiptap/core";
@@ -562,7 +563,10 @@ export const JustifiedSpaceShrink = Extension.create({
               return;
             }
             const paused = msSinceTyping();
-            if (paused < TYPING_PAUSE_MS && (full || state.dirty === "all" || state.dirty.length > 0 || again.length > 0)) {
+            // A paragraph typed in, in Chromium: measured at the key
+            // (typingMeasuredAtOnce), not 1.6 s after the last one.
+            const atOnce = !full && again.length === 0 && typingMeasuredAtOnce(win, state.dirty);
+            if (!atOnce && paused < TYPING_PAUSE_MS && (full || state.dirty === "all" || state.dirty.length > 0 || again.length > 0)) {
               if (waitTimer === null) {
                 waitTimer = win.setTimeout(() => {
                   waitTimer = null;
@@ -631,7 +635,7 @@ export const JustifiedSpaceShrink = Extension.create({
               // starts it over.
               if (!flushing) {
                 const sinceTyping = msSinceTyping();
-                if (sinceTyping < TYPING_PAUSE_MS) {
+                if (!atOnce && sinceTyping < TYPING_PAUSE_MS) {
                   if (waitTimer === null) {
                     waitTimer = win.setTimeout(() => {
                       waitTimer = null;

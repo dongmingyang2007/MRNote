@@ -19,6 +19,8 @@
 
 import type { Editor } from "@tiptap/core";
 
+import { TRACK_CHANGES_SKIP_META } from "./trackChangesExtension";
+
 /** Word's "Heading" in the languages its built-in style names are shown in. */
 export const HEADING_WORDS = new Set([
   "heading", "标题", "標題", "見出し", "제목", "titre", "überschrift", "título", "titolo", "заголовок",
@@ -222,6 +224,13 @@ export function modifyImportedParagraphStyle(
     });
     return false;
   });
+  // Modify Style is no tracked change: Word records none for it, with Track
+  // Changes on or off (a style's definition is not a revision), and the runs
+  // that follow the style are still the style's. Recorded, every run of the
+  // style became a formatting revision of its own -- direct formatting the
+  // save then had to write run by run, and declined where it could not
+  // (corpus R547-D10 E47: Normal modified in a tracked document).
+  tr.setMeta(TRACK_CHANGES_SKIP_META, true);
   editor.view.dispatch(tr);
   return true;
 }

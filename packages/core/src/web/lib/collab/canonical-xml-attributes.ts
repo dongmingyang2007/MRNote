@@ -4,7 +4,7 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import * as Y from "yjs";
-import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
+import type { MarkType, Node as ProseMirrorNode, NodeType, Schema } from "@tiptap/pm/model";
 import { updateYFragment } from "@tiptap/y-tiptap";
 import { installPositionalTextWrites } from "./y-text-run-write";
 import { reconcileRootByIdentity } from "./y-root-reconcile";
@@ -135,7 +135,54 @@ export function holdsForeignCanonicalXmlAttributes(doc: Y.Doc): boolean {
   return false;
 }
 
+/** Options of {@link updateCanonicalYFragment}. */
+export interface CanonicalYFragmentOptions {
+  /**
+   * An attribute the room does not state reads as the schema's default, and
+   * one the view holds at its default is no change of it (sameAttrs). For a
+   * room the server reads in its semantic form and saves from (a Word
+   * document part's room: `POST .../save`), never for the page room, whose
+   * save mirrors the room's attributes exactly and needs the editor's
+   * defaults in it (paged-document-bridge's first-gesture materialization).
+   */
+  readonly defaultsAbsent?: boolean;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+function statesNull(type: NodeType, key: string): boolean {
+  const spec = type.spec.attrs?.[key];
+  return spec !== undefined && spec.default !== null;
+}
+
+/** While an update runs with `defaultsAbsent` (synchronous, so one at a time). */
+let defaultsAsAbsent = false;
+
 export function updateCanonicalYFragment(
+  doc: Y.Doc, fragment: Y.XmlFragment, node: ProseMirrorNode,
+  meta: Parameters<typeof updateYFragment>[3],
+  options: CanonicalYFragmentOptions = {},
+) {
+  const outer = defaultsAsAbsent;
+  defaultsAsAbsent = options.defaultsAbsent === true;
+  try {
+    updateCanonicalYFragmentNow(doc, fragment, node, meta);
+  } finally {
+    defaultsAsAbsent = outer;
+  }
+}
+
+function updateCanonicalYFragmentNow(
   doc: Y.Doc, fragment: Y.XmlFragment, node: ProseMirrorNode,
   meta: Parameters<typeof updateYFragment>[3],
 ) {
@@ -200,8 +247,7 @@ export function updateCanonicalYFragment(
       const attrs = child.getAttributes();
       omitUndefinedElementAttributes(child);
       for (const [key, value] of Object.entries(mapped.attrs)) {
-        if (value === null && mapped.type.spec.attrs?.[key]?.default === undefined &&
-            (!Object.hasOwn(attrs, key) || attrs[key] !== null)) {
+        if (value === null && statesNull(mapped.type, key) && (!Object.hasOwn(attrs, key) || attrs[key] !== null)) {
           child.setAttribute(key, null as unknown as string);
         }
       }
@@ -224,8 +270,7 @@ function alignsWithoutWrite(element: Y.XmlElement, model: ProseMirrorNode): bool
   const attrs = element.getAttributes() as Record<string, unknown>;
   for (const value of Object.values(attrs)) if (value === undefined) return false;
   for (const [key, value] of Object.entries(model.attrs)) {
-    if (value === null && model.type.spec.attrs?.[key]?.default === undefined &&
-        (!Object.hasOwn(attrs, key) || attrs[key] !== null)) return false;
+    if (value === null && statesNull(model.type, key) && (!Object.hasOwn(attrs, key) || attrs[key] !== null)) return false;
   }
   const elements = element.toArray().filter((child): child is Y.XmlElement => child instanceof Y.XmlElement);
   const models: ProseMirrorNode[] = [];
@@ -254,16 +299,47 @@ function alignsWithoutWrite(element: Y.XmlElement, model: ProseMirrorNode): bool
  * y-tiptap scans, and inside a changed node of the same shape. */
 const absent = (value: unknown) => value === null || value === undefined;
 
-function sameAttrs(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+/** A node or mark type's attributes as its schema declares them (their defaults). */
+type DeclaredAttrs = Readonly<Record<string, { readonly hasDefault?: boolean; readonly default?: unknown }>>;
+
+
+
+
+
+
+
+
+
+
+
+
+function sameAttrs(left: Record<string, unknown>, right: Record<string, unknown>, declared?: DeclaredAttrs): boolean {
   for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
     if (key === "ychange") continue;
     const a = left[key], b = right[key];
     if (absent(a) && absent(b)) continue;
     if (a === b) continue;
     if (isObject(a) && isObject(b) && sameAttrs(a, b)) continue;
+    const spec = declared?.[key];
+    if (spec?.hasDefault && (absent(a) || absent(b)) && atDefault(absent(a) ? b : a, spec.default)) continue;
     return false;
   }
   return true;
+}
+
+/** A type's declared attributes, read only while an update takes defaults as absent. */
+function declaredOf(type: NodeType | MarkType): DeclaredAttrs | undefined {
+  // ProseMirror keeps each type's computed attributes (defaults) on `attrs`, not in its typings.
+  return defaultsAsAbsent ? (type as unknown as { attrs: DeclaredAttrs }).attrs : undefined;
+}
+
+function atDefault(value: unknown, declared: unknown): boolean {
+  if (value === declared) return true;
+  if (Array.isArray(value) && Array.isArray(declared)) {
+    return value.length === declared.length && value.every((item, index) => item === declared[index] ||
+      (isObject(item) && isObject(declared[index]) && sameAttrs(item, declared[index] as Record<string, unknown>)));
+  }
+  return isObject(value) && isObject(declared) && !Array.isArray(value) && !Array.isArray(declared) && sameAttrs(value, declared);
 }
 
 /** One XmlText against the run of text nodes y-tiptap pairs it with. */
@@ -274,7 +350,7 @@ function sameRun(text: Y.XmlText, nodes: readonly ProseMirrorNode[]): boolean {
     const attributes = op.attributes ?? {};
     if (op.insert !== node.text || Object.keys(attributes).length !== node.marks.length) return false;
     return Object.entries(attributes).every(([key, value]) => isObject(value) &&
-      node.marks.some(mark => mark.type.name === markName(key) && sameAttrs(value, mark.attrs)));
+      node.marks.some(mark => mark.type.name === markName(key) && sameAttrs(value, mark.attrs, declaredOf(mark.type))));
   });
 }
 
@@ -294,7 +370,7 @@ function viewUnits(node: ProseMirrorNode): ViewUnit[] {
 function sameUnit(child: Y.XmlElement | Y.XmlText | Y.XmlHook, unit: ViewUnit): boolean {
   if (child instanceof Y.XmlText) return Array.isArray(unit) && sameRun(child, unit);
   if (!(child instanceof Y.XmlElement) || Array.isArray(unit) || child.nodeName !== unit.type.name ||
-      !sameAttrs(child.getAttributes() as Record<string, unknown>, unit.attrs)) return false;
+      !sameAttrs(child.getAttributes() as Record<string, unknown>, unit.attrs, declaredOf(unit.type))) return false;
   const children = child.toArray(), units = viewUnits(unit);
   return children.length === units.length && children.every((grandchild, index) => sameUnit(grandchild, units[index]));
 }
@@ -591,11 +667,13 @@ function writeTextAcross(texts: Y.XmlText[], nodes: ProseMirrorNode[]) {
   if (replacement) target.text.insert(start - target.low, replacement);
 }
 
-/** y-tiptap's attribute update for an element it will now skip. */
+/** y-tiptap's attribute update for an element it will now skip (a null the
+ * room must state, statesNull, written as null rather than taken out). */
 function writeAttributes(element: Y.XmlElement, node: ProseMirrorNode) {
   const current = element.getAttributes() as Record<string, unknown>;
   for (const [key, value] of Object.entries(node.attrs)) {
-    if (value === null) { if (key in current) element.removeAttribute(key); }
+    if (value === null && statesNull(node.type, key)) { if (current[key] !== null) element.setAttribute(key, null as unknown as string); }
+    else if (value === null) { if (key in current) element.removeAttribute(key); }
     else if (current[key] !== value && key !== "ychange") element.setAttribute(key, value as string);
   }
   for (const key of Object.keys(current)) if (node.attrs[key] === undefined) element.removeAttribute(key);

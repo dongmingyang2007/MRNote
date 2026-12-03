@@ -21,7 +21,7 @@ import { measureText, onTextEngineChange, resolveFace } from "../text-engine/mea
 import { splitFamilyList } from "../text-engine/face-index";
 import { localOnlyFaceState } from "../text-engine/verify";
 import { layoutProbeParent } from "../layout-probe-root";
-import { glyphPath, onGlyphPaths, releaseOutlineGlyphs, type GlyphPath } from "./outline-client";
+import { drawnWeight, glyphPath, onGlyphPaths, releaseOutlineGlyphs, type GlyphPath } from "./outline-client";
 import {
   OFFICE_TEXT_OUTLINE_COLOR,
   OFFICE_TEXT_OUTLINE_FILLED,
@@ -1042,7 +1042,13 @@ function drawElement(element: HTMLElement): boolean {
         fallbacks.push({ text: segment, x: left, y: baseline, font: fontCss, fill: fillOf(parent, own) });
         continue;
       }
-      if (resolved.face.wght !== undefined || resolved.metrics.variationTables) {
+      // A variable face (Google's Noto Sans SC, its default instance Thin)
+      // is outlined at the instance the page draws. Only one that varies
+      // along an axis the browser sets from something else is drawn by the
+      // picture itself -- an SVG image reads none of the page's web fonts,
+      // so that is a stand-in's outline, never one over these glyphs.
+      const wght = drawnWeight(resolved.face, resolved.metrics, weight);
+      if (wght === null) {
         fallbacks.push({ text: segment, x: left, y: baseline, font: fontCss, fill: fillOf(parent, own) });
         continue;
       }
@@ -1053,7 +1059,7 @@ function drawElement(element: HTMLElement): boolean {
       }
       if (!served) installedDrawn = true;
       const url = resolved.face.url!;
-      const path = glyphPath(url, resolved.glyph);
+      const path = glyphPath(url, resolved.glyph, wght);
       if (path === "pending") {
         waiting = true;
         continue;
@@ -1275,7 +1281,9 @@ function svgTitleGlyphs(
     if (grapheme.text.trim()) {
       const resolved = resolveFace(families, weight, italic, codePoint === 0xa0 ? 0x20 : codePoint, true, false);
       if (typeof resolved === "string" || !resolved.face.url) return null;
-      const path = glyphPath(resolved.face.url, resolved.glyph);
+      const wght = drawnWeight(resolved.face, resolved.metrics, weight);
+      if (wght === null) return null;
+      const path = glyphPath(resolved.face.url, resolved.glyph, wght);
       if (path === "pending") complete = false;
       else if (!path) return null;
       else if (path.d) {
@@ -1341,7 +1349,9 @@ function canvasGlyphs(context: CanvasRenderingContext2D, text: string): { placed
     const served = drawsServedFile(resolved);
     if (served === "pending") return null;
     if (!served) installed = true;
-    const path = glyphPath(resolved.face.url, resolved.glyph);
+    const wght = drawnWeight(resolved.face, resolved.metrics, font.weight);
+    if (wght === null) return null;
+    const path = glyphPath(resolved.face.url, resolved.glyph, wght);
     if (path === "pending") {
       complete = false;
       continue;
@@ -1406,10 +1416,12 @@ setOfficeTextOutlineGlyphLookup((text, family, weight, italic, sizePx) => {
   const codePoint = text.codePointAt(0)!;
   const resolved = resolveFace(splitFamilyList(family), weight, italic, codePoint === 0xa0 ? 0x20 : codePoint, true, false);
   if (resolved === "pending") return "pending";
-  if (typeof resolved === "string" || !resolved.face.url || resolved.face.wght !== undefined || resolved.metrics.variationTables) return null;
+  if (typeof resolved === "string" || !resolved.face.url) return null;
+  const wght = drawnWeight(resolved.face, resolved.metrics, weight);
+  if (wght === null) return null;
   const served = drawsServedFile(resolved);
   if (served === "pending") return "pending";
-  const path = glyphPath(resolved.face.url, resolved.glyph);
+  const path = glyphPath(resolved.face.url, resolved.glyph, wght);
   if (path === "pending") return "pending";
   if (!path) return null;
   return {

@@ -181,3 +181,11 @@ function readSurfaceOverrides(): Map<TextEngineSurface, boolean> | null {
 export function setTextEngineOverrideForTests(value: boolean | null | undefined): void {
   override = value;
 }
+
+// The names newer editors read from this module, which the frozen engine
+// predates: inert, as the frozen engine behaves.
+
+/** Whether the Docs layout switches are the engine's defaults (the frozen engine keeps no layout receipts: never). */
+export function docsLayoutSwitchesAsDefault(): boolean {
+  return false;
+}

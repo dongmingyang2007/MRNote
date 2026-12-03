@@ -3,6 +3,7 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
+import { focusRestsOnWindowAround } from "@mrnote/core/web/lib/window-keystroke-owner.ts";
 /**
  * Pure routing for the PDF viewer's GLOBAL keyboard shortcuts (Acrobat / WPS
  * parity): zoom in / out / reset and page navigation.
@@ -268,4 +269,65 @@ export function resolveViewerShortcut(
     default:
       return null;
   }
+}
+
+/**
+ * Whether a keystroke whose focus is `target` is the reader's (`viewer`, the
+ * `.pdf-viewer` element) to take as a viewer shortcut.
+ *
+ * Inside the reader, always. A press on the page leaves the focus outside it:
+ * on the window around the reader (the PDF window's root is focusable, so its
+ * own shortcuts hear the keyboard) or, where nothing takes it, on the body.
+ * There the reader's keys did nothing at all: Page Down, the arrows, Home and
+ * End turned no page and scrolled nothing after a click on the page, in every
+ * view (the browser scrolls from the focused element upward, and the page
+ * area is below the window's root). Such a key is the reader's when the focus
+ * is on something that holds this reader inside its own notebook window, or
+ * on the body while that window is the one in front. A reader in no window is
+ * given only what starts inside it, as before.
+ */
+export function viewerOwnsKeystroke(
+  viewer: Element | null,
+  target: EventTarget | null,
+): boolean {
+  if (!viewer || !target || typeof (target as Node).nodeType !== "number") return false;
+  if (viewer.contains(target as Node)) return true;
+  return focusRestsOnWindowAround(viewer, target);
+}
+
+/** One wheel event over the page area in Single Page view. */
+export interface SinglePageWheelInput {
+  /** A monotonic time in ms. */
+  now: number;
+  deltaX: number;
+  deltaY: number;
+  /** How far the shown page still reaches past the view, below and above (px). */
+  roomBelow: number;
+  roomAbove: number;
+}
+
+/**
+ * Single Page view shows one page: a wheel turned when that page's end is
+ * already in view turns the page, as Page Down does there (and as Acrobat and
+ * WPS turn it); the wheel did nothing at a page's end, and nothing at all on
+ * a page fitted whole. One turn per gesture: only a wheel that starts at the
+ * end turns (`gapMs` since the wheel before it), so the momentum of a scroll
+ * that arrives at the end stays on the page, and a turn is followed by
+ * `lockMs` in which the same gesture turns no further page.
+ */
+export function createSinglePageWheelTurn(
+  { gapMs = 180, lockMs = 350 }: { gapMs?: number; lockMs?: number } = {},
+): (input: SinglePageWheelInput) => "next" | "previous" | null {
+  let lastWheelAt = Number.NEGATIVE_INFINITY;
+  let lockedUntil = Number.NEGATIVE_INFINITY;
+  return (input) => {
+    const fresh = input.now - lastWheelAt >= gapMs;
+    lastWheelAt = input.now;
+    if (input.deltaY === 0 || Math.abs(input.deltaY) <= Math.abs(input.deltaX)) return null;
+    const down = input.deltaY > 0;
+    if ((down ? input.roomBelow : input.roomAbove) > 1) return null;
+    if (!fresh || input.now < lockedUntil) return null;
+    lockedUntil = input.now + lockMs;
+    return down ? "next" : "previous";
+  };
 }

@@ -14,7 +14,12 @@
 
 import type { ExcelFontRecordClass } from "@mrnote/core/web/lib/office-fonts/excel-windows-faces.ts";
 import { officePrimaryFontFamily } from "@mrnote/core/web/components/office-ribbon/officeTypographyCatalog.ts";
-import { officePrintScale, type OfficePrintScale } from "./office-print-metrics";
+import {
+  OFFICE_APPLICATION_STANDARD_FONT,
+  officePrintScale,
+  officeThemeFacePrintsInStandardFont,
+  type OfficePrintScale,
+} from "./office-print-metrics";
 import {
   cellShiftMetadataBlocker,
   canAdjustCellShiftFormulas,
@@ -646,9 +651,20 @@ export interface ResolvedNativeGrid {
   /** Windows Excel's printer scale of this grid (officePrintScale): rows by
    * the grid font, columns by the face they are counted in. */
   printScale?: OfficePrintScale;
+  /** Where the pages break, when that is another printer scale's than the
+   * one the grid prints at (Save as PDF of a worksheet File > Print lays out
+   * in the application's standard font: officePrintsInApplicationStandardFont). */
+  pageBreakScale?: OfficePrintScale;
   /** One indent level on the screen, px: three of the grid font's spaces
    * (officeIndentStepPx, lookwin p87-lw). */
   indentStepPx?: number;
+  /** The printed column-letter band, px, when the file marks its default row
+   * custom: one line of the grid font (fontRowHeight), not the stated default.
+   * R534-X32 states a custom 15 pt default in a Microsoft Sans Serif 8.25
+   * workbook and Windows Excel prints its headings 87 dots (10.44 pt), the
+   * font's 14 px line; the API's _headingRowHeight. Undefined otherwise: the
+   * band is the sheet's default row. */
+  headingRowHeight?: number;
 }
 
 /**
@@ -698,17 +714,33 @@ export function resolveSpreadsheetNativeGrid(
   // change puts a different face on the sheet, whose rows must be re-derived.
   const fontReplaced = Boolean(changedTheme && measurementFont?.themeRole && replacement);
   const automaticDefaultRow = fontReplaced || officeRowMetricsKnown(font.family, font.sizePt, font.record);
-  const rowPrint = officePrintScale(font, digitWidth);
+  // A Western UI's theme face that prints in the application's standard
+  // font's metrics (an Aptos face put in place of an East Asian record's:
+  // R507-X27, R500-X15); the screen grid keeps the face's own pixels.
+  const printerFamily = localeRows && columnFamily !== displayFamily && officeThemeFacePrintsInStandardFont(columnFamily, measurementFont?.family)
+    ? OFFICE_APPLICATION_STANDARD_FONT.family : undefined;
+  const rowPrint = officePrintScale(font, digitWidth, printerFamily);
   const printScale = columnFamily === rowFamily
     ? rowPrint
-    : { x: officePrintScale({ family: columnFamily, sizePt: measurementFont?.sizePt, ...recordOf(columnFamily) }, digitWidth).x, y: rowPrint.y };
+    : { x: officePrintScale({ family: columnFamily, sizePt: measurementFont?.sizePt, ...recordOf(columnFamily) }, digitWidth, printerFamily).x, y: rowPrint.y };
+  const resolvedDefault = defaultWidth === grid.defaultPixels
+    ? nativeDefaultWidth(grid, digitWidth, dpi, measurementFont
+      ? officeDigitWidth({ family: measurementFont.family, sizePt: measurementFont.sizePt, ...recordOf(measurementFont.family) })
+      : undefined)
+    : defaultWidth;
+  // The columns the default's `<col>` sized past the grid as it stood when
+  // the grid was read hold its pixels with no pair of their own: they take
+  // the default's width, as Excel draws and prints them (R509-X18: H:T of
+  // `<col min="8" max="16384">` under a 游ゴシック Normal, 69 px where a
+  // Western UI's Calibri gives 61). The API's _native_print_sheet_scaled.
+  if (defaultWidth === grid.defaultPixels && resolvedDefault !== undefined && resolvedDefault !== grid.defaultPixels && widths) {
+    for (const [index, pixels] of Object.entries(widths)) {
+      if (pixels === grid.defaultPixels && !Object.prototype.hasOwnProperty.call(grid.columns, index)) resolved[index] = resolvedDefault;
+    }
+  }
   return { grid, dpi, digitWidth, fontRowHeight, fontReplaced, automaticDefaultRow, indentStepPx: officeIndentStepPx(font),
     rowFont: { family: rowFamily, sizePt: measurementFont?.sizePt ?? 11, ...recordOf(rowFamily) }, widths: resolved, printScale,
-    defaultWidth: defaultWidth === grid.defaultPixels
-      ? nativeDefaultWidth(grid, digitWidth, dpi, measurementFont
-        ? officeDigitWidth({ family: measurementFont.family, sizePt: measurementFont.sizePt, ...recordOf(measurementFont.family) })
-        : undefined)
-      : defaultWidth };
+    defaultWidth: resolvedDefault, ...(grid.rowMetrics?.default.customHeight ? { headingRowHeight: fontRowHeight } : {}) };
 }
 
 export interface LineSizeSheet extends CellButtonsSheet {

@@ -3,24 +3,6 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-/**
- * PowerPoint's Office themes (Design > Themes > Office) as the deck editor
- * draws and applies them: each theme's id, localized name, heading / body
- * faces, the 4 (Integral: 8) colour variants and the placeholder frames of
- * its layouts, in the gallery's order. The data is
- * `presentation-office-themes.json`, generated from the facts of the
- * installed .thmx packages (MRAI-corpus/ppt-themes/tools/build_catalog.py)
- * in a compact positional encoding this module decodes -- names, colours,
- * font names and frame numbers only. The family and variant GUIDs stay on
- * the server (its catalog writes and recognises them). Never hand-edit the
- * file, and never put package XML, artwork or thumbnails into it: the
- * browser draws every tile itself, and the server writes the theme part
- * from its own catalog.
- *
- * Dependency-free apart from the catalog types so the deck theme model
- * (`lib/presentation-theme`) and the zod schema can import it.
- */
-
 import source from "./presentation-office-themes.json";
 import {
   officeThemeLabel,
@@ -76,6 +58,8 @@ export interface PresentationOfficeThemeVariant {
   readonly id: PresentationOfficeVariantId;
   /** MRAI layout id -> frame indices for the layouts this variant places differently. */
   readonly layoutFrames: Readonly<Record<string, readonly number[]>>;
+  /** MRAI layout id (and `blank`) -> date / footer / slide number frames where this variant's differ from the base's. */
+  readonly footerFrames: Readonly<Record<string, readonly PresentationOfficePlaceholderFrame[]>>;
   /** 1-based position in the theme's variant manager (16:9 entries). */
   readonly index: number;
   readonly colors: PresentationOfficeColors;
@@ -130,6 +114,10 @@ export interface PresentationOfficePlaceholderFrame {
   readonly clr?: string;
   readonly mods?: ReadonlyArray<readonly [string, number]>;
   readonly vert?: boolean;
+  /** Text insets [left, top, right, bottom] in EMU where the layout states other than 91440 / 45720 (footer frames). */
+  readonly ins?: readonly [number, number, number, number];
+  /** The words are in the theme's heading face (`+mj-lt`) rather than its body face (footer frames). */
+  readonly majorFace?: boolean;
 }
 
 /** The slide every catalog frame was recorded on (all Office themes are 16:9). */
@@ -148,6 +136,12 @@ export interface PresentationOfficeTheme {
   readonly placeholderFrames: readonly PresentationOfficePlaceholderFrame[];
   /** MRAI layout id -> frame indices, in the editor's pour order (base variant). */
   readonly layoutFrames: Readonly<Record<string, readonly number[]>>;
+  
+
+
+
+
+  readonly footerFrames: Readonly<Record<string, readonly PresentationOfficePlaceholderFrame[]>>;
 }
 
 /** `c`: the 12 slot colours, `k`: ground / title / body, as packed hex digits. */
@@ -158,6 +152,8 @@ interface CatalogVariantSource {
   l?: Record<string, number[]>;
   /** The master's colour map of bg1/tx1/bg2/tx2 as four slots; absent = lt1/dk1/lt2/dk2. */
   m?: string[];
+  /** Position in `footerLayoutIds` -> `[dt, ftr, sldNum]` footer frame (`fg`) indices, -1 for none, for the layouts that differ from the base variant's. */
+  o?: Record<string, number[]>;
 }
 
 /**
@@ -174,6 +170,12 @@ interface CatalogThemeSource {
   frames: CatalogFrameSource[];
   /** Frame indices of each layout of `layoutIds` (base variant). */
   layouts: number[][];
+  /** `[dt, ftr, sldNum]` footer frame (`fg`) indices of each layout of `footerLayoutIds`, -1 for none (base variant). */
+  footers?: number[][];
+  /** Footer styles: `[clr, mods, sz (0 = 1200), algn (0 = the type's own), anchor (0 = ctr), cap, b, ins, face]`, trailing 0 cut. */
+  fs?: unknown[][];
+  /** Footer frames: `[x, y, cx, cy, style index]`. */
+  fg?: unknown[][];
   variants: CatalogVariantSource[];
 }
 
@@ -181,6 +183,7 @@ interface CatalogSource {
   defaultThemeId: string;
   order: string[];
   layoutIds: string[];
+  footerLayoutIds?: string[];
   themes: CatalogThemeSource[];
 }
 
@@ -265,9 +268,48 @@ function colorMapOf(raw: unknown): PresentationOfficeColorMap | null {
   return Object.freeze({ bg1: bg1!, tx1: tx1!, bg2: bg2!, tx2: tx2! });
 }
 
+const FOOTER_TYPES = ["dt", "ftr", "sldNum"] as const;
+const FOOTER_DEFAULT_ALGN = { dt: "l", ftr: "ctr", sldNum: "r" } as const;
+
+/** One `fg` record of a theme as a frame of footer `type` (K2; tools/web_compact.py `_FooterTables`). */
+function footerFrame(
+  theme: CatalogThemeSource,
+  index: unknown,
+  type: (typeof FOOTER_TYPES)[number],
+): PresentationOfficePlaceholderFrame | null {
+  if (typeof index !== "number" || index < 0) return null;
+  const record = theme.fg?.[index];
+  if (!Array.isArray(record)) return null;
+  const [x, y, cx, cy, styleIndex] = record;
+  const style = typeof styleIndex === "number" ? (theme.fs?.[styleIndex] ?? []) : [];
+  const [clr, mods, sz, algn, anchor, cap, bold, ins, face] = style;
+  const frame = freezeFrame([type, 0, x, y, cx, cy, sz || 1200, algn || FOOTER_DEFAULT_ALGN[type], anchor || "ctr", cap ?? 0, bold ?? 0, 0, clr ?? 0, mods ?? 0]);
+  if (!frame) return null;
+  const extra: { ins?: readonly [number, number, number, number]; majorFace?: boolean } = {};
+  if (Array.isArray(ins) && ins.length === 4 && ins.every((value) => typeof value === "number" && value >= 0)) {
+    extra.ins = Object.freeze([ins[0], ins[1], ins[2], ins[3]] as [number, number, number, number]);
+  }
+  if (face === 1) extra.majorFace = true;
+  return Object.keys(extra).length ? Object.freeze({ ...frame, ...extra }) : frame;
+}
+
+/** A layout's `[dt, ftr, sldNum]` record as its frames, in that order; null when one is unreadable. */
+function footerFramesOf(theme: CatalogThemeSource, raw: unknown): readonly PresentationOfficePlaceholderFrame[] | null {
+  if (!Array.isArray(raw) || raw.length !== 3) return null;
+  const frames: PresentationOfficePlaceholderFrame[] = [];
+  for (const [slot, index] of raw.entries()) {
+    if (index === -1) continue;
+    const frame = footerFrame(theme, index, FOOTER_TYPES[slot]!);
+    if (!frame) return null;
+    frames.push(frame);
+  }
+  return Object.freeze(frames);
+}
+
 function freezeVariant(
   raw: CatalogVariantSource,
   index: number,
+  theme: CatalogThemeSource,
 ): PresentationOfficeThemeVariant | null {
   if (index < 1 || index > 8) return null;
   if (!PACKED_COLORS_RE.test(raw.c) || !PACKED_CANVAS_RE.test(raw.k)) return null;
@@ -281,12 +323,19 @@ function freezeVariant(
     const frozen = frameIndices(indices);
     if (layoutId && frozen) layoutFrames[layoutId] = frozen;
   }
+  const footerFrames: Record<string, readonly PresentationOfficePlaceholderFrame[]> = {};
+  for (const [position, slots] of Object.entries(raw.o ?? {})) {
+    const layoutId = catalog.footerLayoutIds?.[Number(position)];
+    const frames = footerFramesOf(theme, slots);
+    if (layoutId && frames) footerFrames[layoutId] = frames;
+  }
   const colorMap = colorMapOf(raw.m);
   if (!colorMap) return null;
   return Object.freeze({
     id: `v${index}` as PresentationOfficeVariantId,
     index,
     layoutFrames: Object.freeze(layoutFrames),
+    footerFrames: Object.freeze(footerFrames),
     colorMap,
     colors: Object.freeze(colors),
     background: `#${raw.k.slice(0, 6)}`,
@@ -306,7 +355,7 @@ function freezeCollection(
 
 function freezeTheme(raw: CatalogThemeSource): PresentationOfficeTheme | null {
   const variants = raw.variants
-    .map((variant, position) => freezeVariant(variant, position + 1))
+    .map((variant, position) => freezeVariant(variant, position + 1, raw))
     .filter((variant): variant is PresentationOfficeThemeVariant => !!variant);
   // Variants are positional (v1 first): one unreadable record would shift the rest.
   if (!variants.length || variants.length !== raw.variants.length) return null;
@@ -315,6 +364,12 @@ function freezeTheme(raw: CatalogThemeSource): PresentationOfficeTheme | null {
     const layoutId = catalog.layoutIds[position];
     const frozen = frameIndices(indices);
     if (layoutId && frozen) layoutFrames[layoutId] = frozen;
+  });
+  const footerFrames: Record<string, readonly PresentationOfficePlaceholderFrame[]> = {};
+  (raw.footers ?? []).forEach((slots, position) => {
+    const layoutId = catalog.footerLayoutIds?.[position];
+    const frames = footerFramesOf(raw, slots);
+    if (layoutId && frames) footerFrames[layoutId] = frames;
   });
   return Object.freeze({
     id: raw.id,
@@ -334,6 +389,7 @@ function freezeTheme(raw: CatalogThemeSource): PresentationOfficeTheme | null {
       ),
     ),
     layoutFrames: Object.freeze(layoutFrames),
+    footerFrames: Object.freeze(footerFrames),
   });
 }
 
@@ -463,6 +519,24 @@ export function presentationOfficeLayoutFrames(
   return frames.every((frame) => frame && frame.cx > 0 && frame.cy > 0)
     ? frames
     : undefined;
+}
+
+/**
+ * The date, footer and slide number frames of one MRAI layout (or `blank`)
+ * under an Office theme variant, in that order: where PowerPoint draws a
+ * slide's own Header & Footer fields, which state nothing themselves (K2;
+ * truth new-deck-defaults). Undefined when the theme, variant or layout is
+ * unknown; empty for a layout without such placeholders.
+ */
+export function presentationOfficeFooterFrames(
+  themeId: unknown,
+  variantId: unknown,
+  layoutId: unknown,
+): readonly PresentationOfficePlaceholderFrame[] | undefined {
+  const theme = presentationOfficeTheme(themeId);
+  const variant = presentationOfficeThemeVariant(themeId, variantId);
+  if (!theme || !variant || typeof layoutId !== "string") return undefined;
+  return variant.footerFrames[layoutId] ?? theme.footerFrames[layoutId];
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   type TextRun,
 } from "./presentation-point-runs";
 import { normalizeParagraphsWithRuns, ownsParagraphRichLayout } from "./presentation-text-buttons";
+import { presentationRunsInDisplayFaces } from "./presentation-run-script-faces";
 
 /** The clipboard flavour a deck text selection's runs travel in. */
 export const PRESENTATION_TEXT_RUNS_CLIPBOARD_TYPE = "application/x-mrai-presentation-text-runs";
@@ -49,6 +50,8 @@ const PASTED_CHARACTER_KEYS = [
   "highlight",
   "fontSize",
   "fontFamily",
+  // The faces its East Asian / complex-script words draw from (reading row 1053).
+  "scriptFaces",
   "textOutline",
   "textOutlineWidthPt",
   "textOutlineJoin",
@@ -158,7 +161,10 @@ export function writePresentationTextRunsClipboard(data: DataTransfer, runs: rea
   const escape = (value: string) => value.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
   data.setData(
     "text/html",
-    runs
+    // Each piece in the face it draws in (a run stating script faces, reading
+    // row 1053): a document or another program takes one face a span -- a
+    // Docs page reads the East Asian words' as their `fontCjkFamily`.
+    presentationRunsInDisplayFaces(runs)
       .map((run) => {
         const style = run.style ? cssText(cellTextRunCss(run.style)) : "";
         return `<span${style ? ` style="${escape(style)}"` : ""}>${escape(run.text).replace(/[\n\v]/g, "<br>")}</span>`;
@@ -259,7 +265,8 @@ export function presentationPastedRunPatch(style: RunStyle | undefined): Partial
  * formats a cell has, adjacent equal runs merged. */
 export function presentationTextRunsForCell(runs: readonly TextRun[]): TextRun[] {
   return mergeCellTextRuns(
-    runs.map((run) => {
+    // A cell's run holds one face: each piece in the face it draws in.
+    presentationRunsInDisplayFaces(runs).map((run) => {
       const style = Object.fromEntries(
         Object.entries(run.style ?? {}).filter(([key]) => CELL_CHARACTER_FIELDS.has(key)),
       ) as RunStyle;

@@ -30,6 +30,7 @@
  * - Nothing is sent to the server: opening a page stays a read.
  */
 import { readCookie } from "./cookie";
+import { docsLayoutSwitchesAsDefault } from "./text-engine/flags";
 
 const PRINCIPAL_COOKIE = "mrnote_page_cache_principal";
 const DB_NAME = "mrnote-docs-layout-receipts-v1";
@@ -61,6 +62,9 @@ function principal(): string | null {
 }
 
 function keyFor(pageId: string): string | null {
+  // A tab that asked for a Docs layout switch by name lays its pages out unlike
+  // everyone: it neither reads a receipt kept before nor keeps its own.
+  if (!docsLayoutSwitchesAsDefault()) return null;
   const who = principal();
   return who && pageId ? `${who}:${pageId}` : null;
 }

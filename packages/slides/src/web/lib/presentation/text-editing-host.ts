@@ -22,6 +22,7 @@ import { readZoomTileMarker } from "../presentation-zoom";
 import { nativePlaceholderRole } from "@mrnote/core/web/lib/presentation-layouts.ts";
 import type {
   PresentationBlock,
+  PresentationTextBlock,
 } from "@mrnote/core/web/components/console/editor/native-document/documentCommands.ts";
 
 /**
@@ -262,6 +263,63 @@ export function layoutPlaceholderPrompt(
   return isTextBoxBlock(block)
     ? t("presentation.textBoxPlaceholder")
     : t("presentation.slideBodyPlaceholder");
+}
+
+/**
+ * An empty box read as if its first row held `words`: the prompt, drawn where
+ * the typed words will be, and the empty row the caret is put in take their
+ * row's formatting (its own first paragraph's, else the layout's) from it.
+ */
+export function emptyPlaceholderPromptBlock(block: PresentationTextBlock, words: string): PresentationTextBlock {
+  const own = (block as { paragraphs?: unknown }).paragraphs;
+  const prompt = {
+    ...block,
+    text: words,
+    runs: undefined,
+    ...(Array.isArray(own) && own.length > 0 && own[0] && typeof own[0] === "object"
+      ? { paragraphs: [{ ...(own[0] as Record<string, unknown>), text: words, runs: undefined }] }
+      : {}),
+  } as PresentationTextBlock;
+  return smartArtPromptFitted(prompt, words);
+}
+
+/**
+ * An empty SmartArt shape's `[Text]` prompt on one line inside its shape. The
+ * layout sizes an empty shape's words for no words (the largest size its
+ * rules allow), and drawn at that size the prompt broke inside the word
+ * ("[文" over "本]") and was cut off by the shape. PowerPoint shows the
+ * prompt whole; it is the editor's drawing only, never the slide's words.
+ */
+function smartArtPromptFitted(block: PresentationTextBlock, words: string): PresentationTextBlock {
+  const record = block as unknown as Record<string, unknown>;
+  const style = (record.style ?? {}) as Record<string, unknown>;
+  const size = style.fontSize;
+  const width = record.width;
+  const height = record.height;
+  if (
+    record.smartArtRole !== "label" ||
+    typeof size !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !(width > 0) ||
+    !(height > 0)
+  ) {
+    return block;
+  }
+  // The prompt's width in ems: an ideograph is one, anything else about half.
+  const ems = [...words].reduce((sum, ch) => sum + (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 1 : 0.56), 0);
+  const fit = Math.min((width / 12700) * 0.86 / Math.max(1, ems), (height / 12700) * 0.8 / 1.2);
+  if (!(fit < size)) return block;
+  const fitted = Math.max(1, Math.floor(fit * 2) / 2);
+  const paragraphs = (record.paragraphs as Record<string, unknown>[] | undefined)?.map((paragraph) => {
+    const own = paragraph.style as Record<string, unknown> | undefined;
+    return own && typeof own.fontSize === "number" ? { ...paragraph, style: { ...own, fontSize: fitted } } : paragraph;
+  });
+  return {
+    ...block,
+    style: { ...style, fontSize: fitted },
+    ...(paragraphs ? { paragraphs } : {}),
+  } as unknown as PresentationTextBlock;
 }
 
 /**

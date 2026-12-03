@@ -693,7 +693,29 @@ export interface FloatShadowSpec {
   /** The wrap shape inside the box: the band (`inset`) or the wrap polygon. */
   readonly shapeOutside: string;
   readonly shapeMarginPx: number;
+  /**
+   * On a sheet of projected columns, where every paragraph is a box of its
+   * own (absolutely placed) and holds its floats: the rest of the band, one
+   * piece in each paragraph after the shadow's own that the band reaches
+   * (floatingTextBoxLayout `withProjectedBandPieces`). The shadow and each
+   * piece then end with their paragraph's lines, so the paragraphs stack
+   * one under the other beside the band, as Word sets them.
+   */
+  readonly pieces?: readonly FloatShadowPiece[];
 }
+
+/** A part of a shadow's band in a paragraph after the shadow's own. */
+export interface FloatShadowPiece {
+  /** Document position at the start of the paragraph the piece lives in. */
+  readonly pos: number;
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly marginSidePx: number;
+  readonly shapeOutside: string;
+}
+
+/** Set on a shadow's piece (FloatShadowSpec.pieces), its value the shadow's id. */
+export const FLOAT_SHADOW_PIECE_ATTR = "data-float-wrap-shadow-piece";
 
 const floatShadowWrapKey = new PluginKey<DecorationSet>("floatShadowWrap");
 
@@ -704,18 +726,53 @@ function shadowSignature(spec: FloatShadowSpec): string {
   ].join("|");
 }
 
+function pieceSignature(spec: FloatShadowSpec, piece: FloatShadowPiece): string {
+  return [spec.id, spec.side, piece.pos, piece.widthPx, piece.heightPx, piece.marginSidePx, piece.shapeOutside].join("|");
+}
+
+/** The style of a shadow (or of one of its pieces): a float of the band's
+ * width, `heightPx` tall, wrapping lines by `shapeOutside`. */
+export function floatShadowCssText(
+  side: "left" | "right",
+  widthPx: number,
+  heightPx: number,
+  marginSidePx: number,
+  shapeOutside: string,
+  shapeMarginPx: number,
+): string {
+  const px = (value: number) => `${value.toFixed(2)}px`;
+  return `display:block;float:${side};width:${px(widthPx)};height:${px(heightPx)};` +
+    `margin:0 ${side === "right" ? px(marginSidePx) : "0"} 0 ${side === "left" ? px(marginSidePx) : "0"};` +
+    `shape-outside:${shapeOutside};shape-margin:${px(shapeMarginPx)};` +
+    "pointer-events:none;user-select:none;";
+}
+
 function shadowElement(spec: FloatShadowSpec): HTMLElement {
   const element = document.createElement("span");
   element.setAttribute(FLOAT_SHADOW_ELEMENT_ATTR, spec.id);
   element.setAttribute("aria-hidden", "true");
   element.contentEditable = "false";
-  const px = (value: number) => `${value.toFixed(2)}px`;
-  element.style.cssText =
-    `display:block;float:${spec.side};width:${px(spec.widthPx)};height:${px(spec.heightPx)};` +
-    `margin:0 ${spec.side === "right" ? px(spec.marginSidePx) : "0"} 0 ${spec.side === "left" ? px(spec.marginSidePx) : "0"};` +
-    `shape-outside:${spec.shapeOutside};shape-margin:${px(spec.shapeMarginPx)};` +
-    "pointer-events:none;user-select:none;";
+  element.style.cssText = floatShadowCssText(
+    spec.side, spec.widthPx, spec.heightPx, spec.marginSidePx, spec.shapeOutside, spec.shapeMarginPx,
+  );
   return element;
+}
+
+function pieceElement(spec: FloatShadowSpec, piece: FloatShadowPiece): HTMLElement {
+  const element = document.createElement("span");
+  element.setAttribute(FLOAT_SHADOW_PIECE_ATTR, spec.id);
+  element.setAttribute("aria-hidden", "true");
+  element.contentEditable = "false";
+  element.style.cssText = floatShadowCssText(spec.side, piece.widthPx, piece.heightPx, piece.marginSidePx, piece.shapeOutside, 0);
+  return element;
+}
+
+/** The decoration keys a spec draws: its shadow's, then each piece's. */
+function shadowKeys(spec: FloatShadowSpec): string[] {
+  return [
+    `float-shadow-${shadowSignature(spec)}`,
+    ...(spec.pieces ?? []).map((piece) => `float-shadow-piece-${pieceSignature(spec, piece)}`),
+  ];
 }
 
 /**
@@ -728,7 +785,12 @@ export function readFloatShadowSpecs(view: EditorView, published?: readonly HTML
   (published ?? view.dom.querySelectorAll<HTMLElement>(`[${FLOAT_SHADOW_SPEC_ATTR}]`)).forEach((element) => {
     try {
       const parsed = JSON.parse(element.getAttribute(FLOAT_SHADOW_SPEC_ATTR) ?? "null") as FloatShadowSpec | null;
-      if (parsed && typeof parsed.id === "string" && Number.isFinite(parsed.pos)) specs.push(parsed);
+      if (parsed && typeof parsed.id === "string" && Number.isFinite(parsed.pos)) {
+        const pieces = Array.isArray(parsed.pieces)
+          ? parsed.pieces.filter((piece) => piece && Number.isFinite(piece.pos))
+          : undefined;
+        specs.push(pieces && pieces.length > 0 ? { ...parsed, pieces } : { ...parsed, pieces: undefined });
+      }
     } catch {
       // A wrapper mid-update carries no readable spec; it is read next pass.
     }
@@ -738,18 +800,29 @@ export function readFloatShadowSpecs(view: EditorView, published?: readonly HTML
 
 function shadowDecorations(state: EditorState, specs: readonly FloatShadowSpec[]): DecorationSet {
   if (specs.length === 0) return DecorationSet.empty;
+  const size = state.doc.content.size;
   return DecorationSet.create(
     state.doc,
     specs
-      .filter((spec) => spec.pos > 0 && spec.pos <= state.doc.content.size)
-      .map((spec) =>
+      .filter((spec) => spec.pos > 0 && spec.pos <= size)
+      .flatMap((spec) => [
         Decoration.widget(spec.pos, () => shadowElement(spec), {
           side: -1,
           key: `float-shadow-${shadowSignature(spec)}`,
           floatShadow: true,
           ignoreSelection: true,
         }),
-      ),
+        ...(spec.pieces ?? [])
+          .filter((piece) => piece.pos > 0 && piece.pos <= size)
+          .map((piece) =>
+            Decoration.widget(piece.pos, () => pieceElement(spec, piece), {
+              side: -1,
+              key: `float-shadow-piece-${pieceSignature(spec, piece)}`,
+              floatShadow: true,
+              ignoreSelection: true,
+            }),
+          ),
+      ]),
   );
 }
 
@@ -775,7 +848,7 @@ export function syncFloatShadows(
 ): void {
   if (!floatShadowWrapKey.getState(view.state) || view.isDestroyed || view.composing) return;
   const specs = readFloatShadowSpecs(view, published);
-  const wanted = specs.map((spec) => `float-shadow-${shadowSignature(spec)}`).sort().join(",");
+  const wanted = specs.flatMap((spec) => shadowKeys(spec)).sort().join(",");
   if (wanted === currentShadowSignature(view)) return;
   const now = performance.now();
   if (now - budget.windowStart > PASS_WINDOW_MS) {

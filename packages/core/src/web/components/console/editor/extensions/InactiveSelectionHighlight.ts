@@ -4,7 +4,8 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
@@ -192,13 +193,35 @@ const CHROME_SELECTOR = [
 function keepSelectionThroughFocus(view: EditorView, pressedAt: number): void {
   // A press places the caret itself, after the focus.
   if (performance.now() - pressedAt < FOCUS_PRESS_MS) return;
-  // A node or cell selection is drawn by ProseMirror itself, never a DOM range.
-  if (!(view.state.selection instanceof TextSelection)) return;
+  // A node or cell selection is drawn by ProseMirror itself, never a DOM range:
+  // a focus that came to the document's element directly (a dialog closing
+  // hands it back with element.focus(): OfficeDialogShell) left the browser's
+  // caret at the document's start, and ProseMirror read that caret over the
+  
+  // TextSelection@2). ProseMirror's own focus puts its selection into the page
+  // first, as a command's view.focus() does: the selection stays the object.
+  if (!(view.state.selection instanceof TextSelection)) {
+    view.focus();
+    return;
+  }
   const domSelection = view.dom.ownerDocument.getSelection();
   if (!domSelection) return;
   const anchor = domSelection.anchorNode;
-  if (anchor && view.dom.contains(anchor)) return;
   const { anchor: from, head } = view.state.selection;
+  if (anchor && view.dom.contains(anchor)) {
+    // Already inside the editable -- where the editor's selection is, or somewhere else: the browser's start of the
+    // editable, or a place left from before a command put the caret elsewhere and then focused the editor (a heading
+    
+    // event then read the DOM's caret at the document's start back and the command acted on the first heading).
+    try {
+      const at = view.posAtDOM(anchor, domSelection.anchorOffset);
+      const headNode = domSelection.focusNode;
+      const headAtDom = headNode && view.dom.contains(headNode) ? view.posAtDOM(headNode, domSelection.focusOffset) : at;
+      if (at === from && headAtDom === head) return;
+    } catch {
+      return;
+    }
+  }
   try {
     const anchorAt = view.domAtPos(from);
     const headAt = view.domAtPos(head);
@@ -206,6 +229,26 @@ function keepSelectionThroughFocus(view: EditorView, pressedAt: number): void {
   } catch {
     // A position with no DOM yet: ProseMirror's own focus handling stands.
   }
+}
+
+/** The metas of a change a room delivered: a collaborator's, never this
+ * window's command (y-prosemirror's sync, the paged canonical bridge's
+ * projection, the shared document attributes). Named by value, as
+ * sectionLayoutBoundarySync does, so this extension does not load the
+ * collaboration modules. */
+const ROOM_PROJECTION_METAS = ["mrnotePagedCanonicalRemote", "mrai.documentAttrs.remote"] as const;
+
+/**
+ * Whether a transaction is this window placing a selection: it sets one
+ * (`selectionSet`, never a selection only mapped through a change) and no
+ * room delivered it. A collaborator's change maps the selection without
+ * placing one, so the selection a user left behind still collapses.
+ */
+export function commandPlacedSelection(tr: Transaction): boolean {
+  if (!tr.selectionSet) return false;
+  const sync = tr.getMeta(ySyncPluginKey) as { isChangeOrigin?: unknown } | undefined;
+  if (sync?.isChangeOrigin === true) return false;
+  return ROOM_PROJECTION_METAS.every((meta) => tr.getMeta(meta) === undefined);
 }
 
 /** A focus this long after a press in the editor is the press's own. */
@@ -236,6 +279,9 @@ const InactiveSelectionHighlight = Extension.create({
 
   addProseMirrorPlugins() {
     let pressedAt = -Infinity;
+    // Whether this window placed a selection since the editor's last blur
+    // (commandPlacedSelection): a command run from outside the document.
+    let selectionPlacedSinceBlur = false;
     return [
       formatPreviewPlugin(),
       new Plugin<DecorationSet>({
@@ -243,6 +289,7 @@ const InactiveSelectionHighlight = Extension.create({
         state: {
           init: () => DecorationSet.empty,
           apply(tr, value, _oldState, newState) {
+            if (commandPlacedSelection(tr)) selectionPlacedSinceBlur = true;
             const meta = tr.getMeta(pluginKey) as "blur" | "focus" | undefined;
             if (meta === "blur") {
               const { from, to, empty } = newState.selection;
@@ -283,8 +330,20 @@ const InactiveSelectionHighlight = Extension.create({
               // ground (canvas, window chrome) or an app/window switch.
               // Defer one tick — during the blur event the document still
               // reports focus, afterwards hasFocus() distinguishes the two.
+              selectionPlacedSinceBlur = false;
               window.setTimeout(() => {
                 if (view.isDestroyed) return;
+                if (selectionPlacedSinceBlur) {
+                  // Not the selection the user left: a command placed one
+                  // since the blur, the document's focus to follow (Show
+                  // on the export's picture notice, Next Change, a
+                  // cross-reference, Go To: Tiptap's focus() focuses a frame
+                  // later). Collapsing it put the caret where the picture or
+                  
+                  // drawn as an inactive selection until the focus comes.
+                  view.dispatch(view.state.tr.setMeta(pluginKey, "blur"));
+                  return;
+                }
                 if (!document.hasFocus()) {
                   // App switch: Word keeps the selection highlighted.
                   view.dispatch(view.state.tr.setMeta(pluginKey, "blur"));

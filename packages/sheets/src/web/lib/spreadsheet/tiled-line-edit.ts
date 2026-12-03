@@ -15,6 +15,15 @@
  */
 
 import { apiGet, apiPost, isApiRequestError } from "@mrnote/core/web/lib/api.ts";
+import { SPREADSHEET_CONTENT_TYPE } from "@mrnote/core/web/lib/native-page-content-types.ts";
+import { relocateSortedCell, type SortableCell } from "./sort";
+import {
+  mapCellKeyThroughLineEdit,
+  remapCellEntryThroughLineEdit,
+  remapOtherSheetCellThroughLineEdit,
+  type SheetLineEdit,
+  type StructuralCell,
+} from "@mrnote/core/web/lib/spreadsheet/structural.ts";
 
 export interface TiledLineEditRequest {
   sheet: string;
@@ -164,4 +173,312 @@ export function takeTiledLineEditFailure(pageId: string): TiledLineEditFailureKe
   } catch {
     return null;
   }
+}
+
+/**
+ * Cells typed into a line edit the window showed before the server made it
+ * (keyed as the lines stood with the edit shown), taken back to where those
+ * lines stand without it: the server refused the edit, and the window shows
+ * the lines as they were. A cell typed into a line the edit inserted has no
+ * line to go back to: it goes to `unplaced` (keyed as typed), handed back to
+ * the person, never dropped; a formula keeps naming the cells it named, as
+ * the edit's undo rewrites every other cell (a reference into an inserted
+ * line reads #REF!).
+ */
+export function heldCellsBeforeLineEdit<C extends StructuralCell>(
+  typed: ReadonlyMap<string, C | undefined>,
+  shown: SheetLineEdit,
+  sheetName?: string,
+  unplaced?: Map<string, C | undefined>,
+): Map<string, C | undefined> {
+  return heldCellsAfterLineEdit(typed, { axis: shown.axis, at: shown.at, count: shown.count, op: shown.op === "insert" ? "delete" : "insert" }, sheetName, unplaced);
+}
+
+/**
+ * Cells typed while the server made line edits the window did not show
+ * first (keyed as the lines stood before them; its own, or another
+ * member's), where their lines are after them, in order: the page read after
+ * the edits holds the lines moved. A cell of a deleted line has no line left:
+ * it goes to `unplaced` (keyed as typed); a formula names the cells it named,
+ * as the edits rewrite every stored one.
+ */
+export function heldCellsAfterLineEdit<C extends StructuralCell>(
+  typed: ReadonlyMap<string, C | undefined>,
+  edits: SheetLineEdit | SheetServerMove | readonly (SheetLineEdit | SheetServerMove)[],
+  sheetName?: string,
+  unplaced?: Map<string, C | undefined>,
+  /** The sheet the cells are on, and every sheet's name: a move that names
+   * another sheet (`sheetId`) moves none of these cells, but a formula
+   * referring to that sheet follows its lines (Excel rewrites every
+   * reference whose target is the edited sheet). Without it, every edit is
+   * of the cells' own sheet. */
+  sheets?: { sheetId: string; nameOf: (sheetId: string) => string | undefined },
+): Map<string, C | undefined> {
+  const lines: (SheetLineEdit | SheetServerMove | (SheetLineEdit & { sheetId: string }))[] =
+    (Array.isArray(edits) ? edits : [edits as SheetLineEdit])
+      .map((edit) => ("kind" in edit ? edit : {
+        axis: edit.axis, op: edit.op, at: edit.at, count: edit.count,
+        ...(typeof (edit as { sheetId?: unknown }).sheetId === "string" ? { sheetId: (edit as { sheetId: string }).sheetId } : {}),
+      }));
+  const out = new Map<string, C | undefined>();
+  for (const [key, cell] of typed) {
+    let at: string | null = key;
+    let moved = cell;
+    for (const line of lines) {
+      if (at === null) break;
+      const elsewhere = sheets && "sheetId" in line && line.sheetId !== "" && line.sheetId !== sheets.sheetId;
+      if (elsewhere) {
+        // Another sheet's lines: a formula naming that sheet follows them; a
+        // sort there moves no reference (Excel's sort rewrites none).
+        const name = sheets.nameOf(line.sheetId);
+        if (!("kind" in line) && name && moved !== undefined) moved = remapOtherSheetCellThroughLineEdit(moved, line, name);
+        continue;
+      }
+      if ("kind" in line) {
+        // A version restored: what was typed over the cells it replaced is
+        // handed back. A sort: the cell goes with its record.
+        const sorted: { key: string; rows: number } | null = line.kind === "sort" ? rowOfSortedRecord(line, at) : null;
+        if (sorted === null) {
+          at = null;
+          break;
+        }
+        if (sorted.rows && moved !== undefined) moved = relocateSortedCell(moved as unknown as SortableCell, sorted.rows, 0) as unknown as C;
+        at = sorted.key;
+        continue;
+      }
+      at = mapCellKeyThroughLineEdit(at, line);
+      if (at === null) break;
+      if (moved !== undefined) moved = remapCellEntryThroughLineEdit(moved, line, sheetName);
+    }
+    if (at === null) {
+      if (cell !== undefined) unplaced?.set(key, cell);
+      continue;
+    }
+    out.set(at, moved);
+  }
+  return out;
+}
+
+/** The server line edits a refused save or a changes poll names: this
+ * window's cells typed at positions from before them move as they moved
+ * the lines (`workbook_lines_moved`). */
+export interface ServerLineMove {
+  revision: number;
+  sheet: string;
+  axis: "row" | "col";
+  at: number;
+  delta: number;
+}
+
+/** Another member's sort of rows `r1..` of columns `c1..c2`, as the server
+ * saved it (`row_sort`): row `r1 + i` took row `order[i]`'s cells. A cell
+ * typed in the range from before it goes with its record; `order` null
+ * (past what the server lists) hands such a cell back. */
+export interface ServerRowSort {
+  revision: number;
+  kind: "sort";
+  sheet: string;
+  r1: number;
+  c1: number;
+  c2: number;
+  /** The sorted rows' count. */
+  rows: number;
+  order: number[] | null;
+}
+
+/** A version restored over the workbook (every sheet): what was typed from
+ * before it is handed back, not written over the restored cells. */
+export interface ServerRestore {
+  revision: number;
+  kind: "restore";
+  sheet: "";
+}
+
+export type ServerMove = ServerLineMove | ServerRowSort | ServerRestore;
+
+export const isServerLineMove = (move: ServerMove): move is ServerLineMove => !("kind" in move);
+
+function validOrder(order: unknown, r1: number): order is number[] {
+  if (!Array.isArray(order) || order.length === 0) return false;
+  const seen = new Uint8Array(order.length);
+  for (const source of order) {
+    const offset = (source as number) - r1;
+    if (!Number.isSafeInteger(source) || offset < 0 || offset >= order.length || seen[offset]) return false;
+    seen[offset] = 1;
+  }
+  return true;
+}
+
+export function serverLineMovesOf(value: unknown): ServerMove[] {
+  if (!Array.isArray(value)) return [];
+  const out: ServerMove[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const move = entry as Record<string, unknown>;
+    if (!Number.isSafeInteger(move.revision)) continue;
+    const revision = move.revision as number;
+    if (move.kind === "restore") {
+      out.push({ revision, kind: "restore", sheet: "" });
+    } else if (move.kind === "sort") {
+      if (typeof move.sheet !== "string" || !move.sheet || ![move.r1, move.c1, move.c2].every((n) => Number.isSafeInteger(n) && (n as number) >= 0)) continue;
+      const r1 = move.r1 as number;
+      const order = validOrder(move.order, r1) ? (move.order as number[]) : null;
+      const rows = order?.length ?? (Number.isSafeInteger(move.rows) && (move.rows as number) > 0 ? (move.rows as number) : null);
+      if (rows === null) continue;
+      out.push({ revision, kind: "sort", sheet: move.sheet, r1, c1: move.c1 as number, c2: move.c2 as number, rows, order });
+    } else if (move.kind === undefined && typeof move.sheet === "string" && move.sheet.length > 0 &&
+      (move.axis === "row" || move.axis === "col") && Number.isSafeInteger(move.at) && (move.at as number) >= 0 &&
+      Number.isSafeInteger(move.delta) && move.delta !== 0) {
+      out.push({ revision, sheet: move.sheet, axis: move.axis, at: move.at as number, delta: move.delta as number });
+    }
+  }
+  return out.sort((a, b) => a.revision - b.revision);
+}
+
+/** The line edits, sorts and restores the server took after `revision` (anyone's). */
+export async function serverLineMovesSince(pageId: string, revision: number): Promise<ServerMove[]> {
+  const answer = await apiGet<{ line_edits?: unknown }>(
+    `/api/v1/pages/${encodeURIComponent(pageId)}/workbook-tiles/changes?since=${Math.max(0, Math.floor(revision))}`,
+  );
+  return serverLineMovesOf(answer.line_edits);
+}
+
+/** A server sort or restore as the window follows it (`SheetServerMove`). */
+export type SheetServerMove =
+  | { kind: "sort"; id: string; sheetId: string; r1: number; c1: number; c2: number; rows: number; order: readonly number[] | null }
+  | { kind: "restore"; id: string; sheetId: "" };
+
+/** What the window follows of the server's moves: lines, sorts, restores. */
+export type FollowedServerMove = (SheetLineEdit & { id: string; sheetId: string }) | SheetServerMove;
+
+export const isFollowedLineEdit = (move: FollowedServerMove): move is SheetLineEdit & { id: string; sheetId: string } => !("kind" in move);
+
+/** One server move as the window follows it. */
+export function sheetLineEditOfServerMove(move: ServerLineMove): SheetLineEdit & { id: string; sheetId: string };
+export function sheetLineEditOfServerMove(move: ServerMove): FollowedServerMove;
+export function sheetLineEditOfServerMove(move: ServerMove): FollowedServerMove {
+  const id = `server-${move.revision}`;
+  if ("kind" in move) {
+    return move.kind === "sort"
+      ? { kind: "sort", id, sheetId: move.sheet, r1: move.r1, c1: move.c1, c2: move.c2, rows: move.rows, order: move.order }
+      : { kind: "restore", id, sheetId: "" };
+  }
+  return {
+    id, sheetId: move.sheet, axis: move.axis,
+    op: move.delta > 0 ? "insert" : "delete", at: move.at, count: Math.abs(move.delta),
+  };
+}
+
+/** Where each source row of a sort went (`order`'s inverse), once per order. */
+const sortDestinations = new WeakMap<readonly number[], Int32Array>();
+
+/** Where the cell at `key` is after `sort`, and the rows it moved by; null
+ * when the sort cannot say (its order not listed): the cell is handed back. */
+function rowOfSortedRecord(
+  sort: Extract<SheetServerMove, { kind: "sort" }>,
+  key: string | null,
+): { key: string; rows: number } | null {
+  if (key === null) return null;
+  const [row, col] = key.split(":").map(Number);
+  if (!(col >= sort.c1 && col <= sort.c2 && row >= sort.r1 && row < sort.r1 + sort.rows)) return { key, rows: 0 };
+  if (!sort.order || sort.order.length !== sort.rows) return null;
+  let destinations = sortDestinations.get(sort.order);
+  if (!destinations) {
+    destinations = new Int32Array(sort.rows);
+    sort.order.forEach((source, offset) => { destinations![source - sort.r1] = sort.r1 + offset; });
+    sortDestinations.set(sort.order, destinations);
+  }
+  const to = destinations[row - sort.r1];
+  return { key: `${to}:${col}`, rows: to - row };
+}
+
+/** Where the cell at `row`/`col` stands after another member's `sort`: a
+ * cell of the sorted range goes with its record (the active cell, the
+ * selection's anchor and an open entry follow it, as a typed cell does);
+ * one outside it stays. Unchanged when the sort's order is not listed. */
+export function cellThroughServerSort(
+  sort: Extract<SheetServerMove, { kind: "sort" }>,
+  cell: { row: number; col: number },
+): { row: number; col: number } {
+  const moved = rowOfSortedRecord(sort, `${cell.row}:${cell.col}`);
+  if (!moved || moved.rows === 0) return cell;
+  return { row: cell.row + moved.rows, col: cell.col };
+}
+
+
+
+
+
+
+
+
+export interface TiledLineEditTypingKept {
+  sheetId: string;
+  cells: Array<[string, Record<string, unknown> | null]>;
+  /** The tiles' revision the keys name the lines at: a line edit the server
+   * took after it (another member's, before the reload read the page) moves
+   * them on the way back in. */
+  revision?: number;
+}
+
+const typingKey = (pageId: string) => `mrai.tiled-line-edit-typing.${pageId}`;
+
+/** False when the tab cannot keep it (the caller keeps it another way). */
+export function keepTiledLineEditTyping(pageId: string, kept: readonly TiledLineEditTypingKept[]): boolean {
+  try {
+    const before = takeTiledLineEditTyping(pageId) ?? [];
+    const all = [...before, ...kept].filter((entry) => entry.cells.length > 0);
+    if (all.length === 0) return true;
+    sessionStorage.setItem(typingKey(pageId), JSON.stringify(all));
+    return sessionStorage.getItem(typingKey(pageId)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Taken once: entered by the window, it is the page's as any typing is. */
+export function takeTiledLineEditTyping(pageId: string): TiledLineEditTypingKept[] | null {
+  try {
+    const raw = sessionStorage.getItem(typingKey(pageId));
+    sessionStorage.removeItem(typingKey(pageId));
+    const kept = raw ? (JSON.parse(raw) as unknown) : null;
+    if (!Array.isArray(kept)) return null;
+    const valid = kept.filter((entry): entry is TiledLineEditTypingKept =>
+      Boolean(entry) && typeof entry.sheetId === "string" && Array.isArray(entry.cells) &&
+      (entry.revision === undefined || Number.isSafeInteger(entry.revision)) &&
+      entry.cells.every((pair: unknown) => Array.isArray(pair) && typeof pair[0] === "string" && /^\d+:\d+$/.test(pair[0]) &&
+        (pair[1] === null || (typeof pair[1] === "object" && !Array.isArray(pair[1])))));
+    return valid.length ? valid : null;
+  } catch {
+    return null;
+  }
+}
+
+
+
+
+
+
+
+
+
+export function typingAsideContent(
+  sheetId: string,
+  name: string,
+  cells: ReadonlyMap<string, Record<string, unknown> | undefined>,
+): { content: Record<string, unknown>; kept: number } {
+  const kept: Record<string, Record<string, unknown>> = {};
+  let rowCount = 1;
+  let columnCount = 1;
+  for (const [key, cell] of cells) {
+    const [row, col] = key.split(":").map(Number);
+    if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0 || cell === undefined) continue;
+    kept[key] = cell;
+    rowCount = Math.max(rowCount, row + 1);
+    columnCount = Math.max(columnCount, col + 1);
+  }
+  return {
+    content: { type: SPREADSHEET_CONTENT_TYPE, sheets: [{ id: sheetId, name, rowCount, columnCount, cells: kept }] },
+    kept: Object.keys(kept).length,
+  };
 }

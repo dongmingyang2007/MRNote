@@ -74,6 +74,7 @@ import {
   type PresentationSlideShowType,
 } from "@mrnote/core/web/lib/presentation/rehearse-timings.ts";
 import { morphContentChanged, morphPlan } from "../../../../lib/presentation-morph";
+import { reducedMotionSlide, usePrefersReducedMotion } from "../../../../lib/presentation-reduced-motion";
 import {
   assetBackedPresentationAudioSource,
   normalizeEmbedKind,
@@ -113,8 +114,10 @@ import {
   PresentationBackgroundAudioPlayer,
   PresentationCarryAudioContext,
   PresentationPageIdContext,
+  PresentationShowSoundsContext,
   type PresentationBackgroundAudioSpec,
   type PresentationCarryAudio,
+  type PresentationShowSounds,
 } from "./PresentationMediaContent";
 import {
   PresentationHeaderFooterOverlay,
@@ -124,13 +127,16 @@ import {
 import { PresentationBlockView } from "./PresentationBlockView";
 import { PresentationMorphOutline } from "./PresentationMorphOutline";
 import { PresentationGlTransition } from "./PresentationGlTransition";
-import { isGlTransitionKind } from "../../../../lib/presentation-gl-transitions";
+import { isGlTransitionKind, releaseShowGlTransitions } from "../../../../lib/presentation-gl-transitions";
 import { PresentationMorphText, type MorphTextPair } from "./PresentationMorphText";
 import { PresentationSlideView } from "./PresentationSlideView";
 import { PresentationEngineLinkSurfaceContext, PresentationTextEngineSurfaceContext } from "./PresentationEngineTextBody";
 import { textEngineEnabled } from "@mrnote/core/web/lib/text-engine/flags.ts";
 import { slideNarrationPlaybackSrc } from "@mrnote/core/web/lib/page-picture-objects.ts";
 import { warmShowFontsAhead } from "../../../../lib/presentation/show-fonts-ahead";
+
+/** The outgoing layer of a Page Curl (`presentation-present__slide--exit-page-curl-*`). */
+type PageCurlExit = "page-curl-left" | "page-curl-right" | "page-curl-double-left" | "page-curl-double-right";
 
 /** A pending morph: the slide we came FROM, the slide we morphed INTO, the layer
  * duration (ms), and a monotonic token so a rapid re-advance restarts cleanly. */
@@ -592,7 +598,7 @@ function presentFacesSlidePart(slide: SlideModel, count: number): SlideModel {
 }
 
 export function PresentationPresentOverlay({
-  slides,
+  slides: savedSlides,
   presentIndex,
   capture,
   peekSlideTexture,
@@ -858,6 +864,13 @@ export function PresentationPresentOverlay({
   /** Clear all ink on the current slide. */
   onClearAnnotations?: () => void;
 }) {
+  // Reduced motion (the system's setting): the show plays each slide's reduced-motion projection -- a view built
+  // for this playback, never the saved slide changed (lib/presentation-reduced-motion).
+  const reducedMotion = usePrefersReducedMotion();
+  const slides = useMemo(
+    () => (reducedMotion ? savedSlides.map(reducedMotionSlide) : savedSlides),
+    [reducedMotion, savedSlides],
+  );
   const lastIndex = Math.max(0, slides.length - 1);
   const clampedIndex = Math.min(presentIndex, lastIndex);
   const presentingSlide = slides[clampedIndex];
@@ -876,7 +889,7 @@ export function PresentationPresentOverlay({
           deckIndex={presentingDeckIndex}
           now={headerFooterNow}
           testIdPrefix="presentation-present"
-          placement={presentationHeaderFooterPlacement(presentingSlide, masters)}
+          placement={presentationHeaderFooterPlacement(presentingSlide, masters, theme)}
         />
       )
     : null;
@@ -915,15 +928,59 @@ export function PresentationPresentOverlay({
     [transitionSoundPlay],
   );
   const transitionSoundUrls = useStoredPresentationAudioUrls(storedAudioPageId, transitionSoundStored);
-  const transitionSoundSrc = !transitionSoundPlay
-    ? null
-    : "dataUrl" in transitionSoundPlay.sound
-      ? transitionSoundPlay.sound.dataUrl
-      : "fingerprint" in transitionSoundPlay.sound
+  // Where a show sound plays from: inline, the page's own package, or its
+  // stored file's link (null until that has come).
+  const showSoundSrc = (
+    sound: PresentationTransitionSound,
+    storedUrls: ReadonlyMap<string, string>,
+  ): string | null =>
+    "dataUrl" in sound
+      ? sound.dataUrl
+      : "fingerprint" in sound
         ? storedAudioPageId
-          ? packageTransitionSoundUrl(getApiHttpBaseUrl(), storedAudioPageId, transitionSoundPlay.sound)
+          ? packageTransitionSoundUrl(getApiHttpBaseUrl(), storedAudioPageId, sound)
           : null
-        : transitionSoundUrls.get(transitionSoundPlay.sound.assetId) ?? null;
+        : storedUrls.get(sound.assetId) ?? null;
+  const transitionSoundSrc = transitionSoundPlay ? showSoundSrc(transitionSoundPlay.sound, transitionSoundUrls) : null;
+  // Effect Options > Sound (GAP 1): each effect's WAV starts with it and
+  // plays to its end, on across slides; [Stop Previous Sound] stops every
+  // sound playing, the transition's too. Started by the slide's own player
+  // (`PresentationShowSoundsContext`), each start once: a start is named by
+  // the effect's instance and occurrence (`PresentationSlideView`), so the
+  // presenter view's second drawing of it is the same start, never a second.
+  const [effectSoundPlays, setEffectSoundPlays] = useState<
+    readonly { readonly key: string; readonly sound: PresentationTransitionSound }[]
+  >([]);
+  const showSoundStartsRef = useRef(new Set<string>());
+  useEffect(() => {
+    // A slide shown again starts its sounds again.
+    showSoundStartsRef.current = new Set();
+  }, [clampedIndex, presentVisit]);
+  const showSounds = useMemo<PresentationShowSounds>(
+    () => ({
+      play: (key, sound) => {
+        if (showSoundStartsRef.current.has(key)) return;
+        showSoundStartsRef.current.add(key);
+        setEffectSoundPlays((current) => [...current, { key, sound }]);
+      },
+      stopAll: (key) => {
+        if (showSoundStartsRef.current.has(key)) return;
+        showSoundStartsRef.current.add(key);
+        setEffectSoundPlays([]);
+        setTransitionSoundPlay(null);
+      },
+    }),
+    [],
+  );
+  const effectSoundStored = useMemo(
+    () =>
+      (presentingSlide?.animationSequence ?? []).flatMap((step) => {
+        const sound = normalizePresentationTransitionSound(step.effectSettings?.sound);
+        return sound && "assetId" in sound ? [sound] : [];
+      }),
+    [presentingSlide],
+  );
+  const effectSoundUrls = useStoredPresentationAudioUrls(storedAudioPageId, effectSoundStored);
   const currentBackgroundAudios = useMemo<
     readonly PresentationBackgroundAudioSpec[]
   >(() => {
@@ -1129,15 +1186,27 @@ export function PresentationPresentOverlay({
   }, [glVisitKey]);
   useEffect(() => {
     glShownRef.current = clampedIndex;
-    // The slide shown and the next one, when the next one enters in 3-D.
-    const current = slides[clampedIndex];
-    const next = slides[clampedIndex + 1];
-    if (current && next && isGlTransitionKind(normalizeSlideTransition(next.transition))) {
-      prefetchSlideTextures?.([current, next]);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clampedIndex]);
   const glActive = glPlan !== null && glEnded !== glPlan.key;
+  // The show's one WebGL context for its 3-D transitions is let go when the show ends (`releaseShowGlTransitions`).
+  useEffect(() => () => releaseShowGlTransitions(), []);
+  useEffect(() => {
+    // The pictures of the next two slides that enter in 3-D, and of the slide
+    // each leaves. Asked for on entering the slide; each is drawn only while
+    // no 3-D transition plays (`whenShowQuiet`): a picture drawn under one
+    
+    // pressed right after a transition ends finds its pictures made, though
+    // the ones asked for now waited for that transition to end.
+    const wanted: SlideModel[] = [];
+    for (let ahead = 1; ahead <= 2; ahead += 1) {
+      const leaving = slides[clampedIndex + ahead - 1];
+      const entering = slides[clampedIndex + ahead];
+      if (!leaving || !entering || !isGlTransitionKind(normalizeSlideTransition(entering.transition))) continue;
+      for (const slide of [leaving, entering]) if (!wanted.includes(slide)) wanted.push(slide);
+    }
+    if (wanted.length > 0) prefetchSlideTextures?.(wanted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clampedIndex]);
   useEffect(() => {
     if (capture?.settleToken !== undefined && glPlan) setGlEnded(glPlan.key);
     // A recording settles the transition with the rest of its layers.
@@ -1151,7 +1220,7 @@ export function PresentationPresentOverlay({
     slide: SlideModel;
     /** "hold": the slide stays where it is while the new one is revealed
      * over it (Wipe, Shape, Split). */
-    direction: "left" | "right" | "up" | "down" | "hold";
+    direction: "left" | "right" | "up" | "down" | "hold" | PageCurlExit;
     durationMs: number;
     key: number;
     /** The build groups the slide had played when it was left. */
@@ -1208,12 +1277,18 @@ export function PresentationPresentOverlay({
     // cross the old slide into the new one, never through black (probe
     // slides 9-12 in PowerPoint's video; ours faded up from black, and a
     // 10 ms fade drew one black frame at every slide change).
+    // Page Curl turns the slide left over the new one, which stands under
+    // it (truth page-curl-double): the outgoing layer plays the curl, above.
+    const curl = presentingTransitionClassName?.match(/--enter-page-curl-((?:double-)?(?:left|right))$/)?.[1];
     const direction = (presentingTransitionClassName?.match(/--enter-push-(left|right|up|down)$/)?.[1] ??
+      (curl ? `page-curl-${curl}` : undefined) ??
       (/--enter-(?:(?:wipe|shape|split)-|(?:fade|dissolve)$)/.test(presentingTransitionClassName ?? "")
         ? "hold"
         : undefined)) as
-      | "left" | "right" | "up" | "down" | "hold" | undefined;
+      | "left" | "right" | "up" | "down" | "hold" | PageCurlExit | undefined;
     if (!previous || previous.index === clampedIndex || !direction || !presentingSlide) return;
+    // A curl the WebGL canvas plays (`pageCurlQuads`) needs no CSS layer of the slide left under it.
+    if (curl && glPlan !== null) return;
     const durationMs =
       presentingSlide.transitionDurationMs !== undefined
         ? clampTransitionDuration(presentingSlide.transitionDurationMs)
@@ -1510,6 +1585,31 @@ export function PresentationPresentOverlay({
       ? morph
       : null;
   const counter = presenterCounterLabel(clampedIndex, slides.length);
+  // A slide the import has not read yet (a deck opened from its first
+  // slides, the rest still on its way): the show stands on its place in the
+  // order, as a link to it or a move onto it lands there, and says so -- it
+  // neither throws nor goes to another slide.
+  const notReadNotice = presentingSlide.importPending ? (
+    <div
+      data-testid="presentation-present-not-read"
+      role="status"
+      style={{
+        position: "absolute",
+        left: "50%",
+        bottom: 24,
+        transform: "translateX(-50%)",
+        zIndex: 5,
+        padding: "6px 14px",
+        borderRadius: 6,
+        background: "rgba(0, 0, 0, 0.72)",
+        color: "#fff",
+        fontSize: 14,
+        pointerEvents: "none",
+      }}
+    >
+      {t("presentation.deckParts.notReadYet")}
+    </div>
+  ) : null;
   const nextIndex = presentableIndices[presentablePosition + 1] ?? null;
   const nextSlide = nextIndex === null ? null : slides[nextIndex];
   // The set of every slide id, so an internal `slide://` block link is validated
@@ -1925,7 +2025,24 @@ export function PresentationPresentOverlay({
               onEnded={() => setTransitionSoundPlay((current) => (current?.key === transitionSoundPlay.key ? null : current))}
             />
           ) : null}
-          {content}
+          {effectSoundPlays.map((play) => {
+            const src = showSoundSrc(play.sound, effectSoundUrls);
+            return src ? (
+              <audio
+                key={`presentation-effect-sound-${play.key}`}
+                src={src}
+                autoPlay
+                hidden
+                preload="auto"
+                data-playback-across="true"
+                data-testid="presentation-present-effect-sound"
+                onEnded={() => setEffectSoundPlays((current) => current.filter((entry) => entry.key !== play.key))}
+              />
+            ) : null;
+          })}
+          <PresentationShowSoundsContext.Provider value={showSounds}>
+            {content}
+          </PresentationShowSoundsContext.Provider>
         </PresentationCarryAudioContext.Provider>
       </PresentationManagedBackgroundMediaContext.Provider>
     </PresentationShowMediaControlsContext.Provider>
@@ -1987,6 +2104,7 @@ export function PresentationPresentOverlay({
                 }
                 {...swipeHandlers}
               >
+                {notReadNotice}
                 {/* Key only on the projected slide, as the audience stage
                     does: a new slide remounts (replaying its entrance), while
                     a same-slide build reveals its group in place, so the
@@ -2292,13 +2410,16 @@ export function PresentationPresentOverlay({
             {t("presentation.presenterEnd")}
           </div>
         ) : null}
+        {presentEnded ? null : notReadNotice}
         {pushExit ? (
           <div
             key={`present-push-exit-${pushExit.key}`}
             className={`presentation-present__push-exit ${
               pushExit.direction === "hold"
                 ? "presentation-present__slide--exit-hold"
-                : `presentation-present__slide--exit-push-${pushExit.direction}`
+                : pushExit.direction.startsWith("page-curl-")
+                  ? `presentation-present__slide--exit-${pushExit.direction}`
+                  : `presentation-present__slide--exit-push-${pushExit.direction}`
             }`}
             style={{ animationDuration: `${pushExit.durationMs}ms` }}
             aria-hidden="true"
@@ -2424,7 +2545,7 @@ export function PresentationPresentOverlay({
                     deckIndex={nextDeckIndex}
                     now={headerFooterNow}
                     testIdPrefix="presentation-prefetch"
-                    placement={presentationHeaderFooterPlacement(nextSlide, masters)}
+                    placement={presentationHeaderFooterPlacement(nextSlide, masters, theme)}
                   />
                 ) : null}
               </>,

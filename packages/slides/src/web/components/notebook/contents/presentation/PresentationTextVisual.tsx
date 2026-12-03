@@ -14,6 +14,7 @@
  * (structural split, no behaviour change).
  */
 
+import { PresentationPrintHeadingContext, PresentationPrintSemanticsContext } from "../../../../lib/presentation/print-semantics";
 import { OfficeTextWarpMarker } from "@mrnote/core/web/components/office-text-warp/OfficeTextWarpMarker.tsx";
 import type { TextWarpShadow } from "@mrnote/core/web/lib/office-text-warp-render.ts";
 import { OfficeTextShadowCopyMarker } from "@mrnote/core/web/components/office-text-warp/OfficeTextShadowCopyMarker.tsx";
@@ -52,7 +53,7 @@ import {
   type PresentationFontAliases,
 } from "@mrnote/core/web/lib/presentation-font-faces.ts";
 import { normalizeNativeBulletReceipt, paragraphStatesIndent } from "@mrnote/core/web/lib/presentation-paragraphs.ts";
-import { type TextRun, normalizeRuns, runsFromText } from "@mrnote/core/web/lib/presentation-point-runs.ts";
+import { type TextRun, normalizeDisplayRuns, runsFromText } from "@mrnote/core/web/lib/presentation-point-runs.ts";
 import { readAnchorCenter } from "@mrnote/core/web/lib/presentation-vertical-anchor.ts";
 import { measuredOfficeAnchorCenterShift, officeAnchorCenterLineExtents, officeAnchorCenterShift } from "@mrnote/core/web/lib/office-text-layout.ts";
 import { EMU_PER_PT, PX_PER_PT } from "@mrnote/core/web/lib/office-units.ts";
@@ -70,7 +71,8 @@ import { resolvePresentationTextStyle } from "../../../../lib/presentation-text-
 import { blockIsTitle, type DeckTheme } from "@mrnote/core/web/lib/presentation-theme.ts";
 import { smartArtLabelSizeIsPx, type OfficeSmartArtTextStyle } from "@mrnote/core/web/lib/office-smartart/model.ts";
 import { EAST_ASIAN, smartArtEastAsianLinePitch } from "@mrnote/core/web/lib/office-smartart/ms-engine/text.ts";
-import { placeholderInheritedParagraphs } from "../../../../lib/presentation-office-body-ladder";
+import { UNSIZED_BODY_TEXT_PX, UNSIZED_TITLE_TEXT_PX } from "../../../../lib/presentation-unsized-text";
+import { placeholderInheritedKerningPt, placeholderInheritedParagraphs, withPlaceholderInheritedTextShadow, withPlaceholderInheritedTitleSpacing } from "../../../../lib/presentation-office-body-ladder";
 import type { SlideMaster } from "@mrnote/core/web/lib/presentation-master.ts";
 import type {
   PresentationBlock,
@@ -105,6 +107,7 @@ import {
 import { PresentationParagraphList } from "./PresentationParagraphList";
 import { PresentationFontAliasesContext } from "./usePresentationFontFaces";
 import { planPresentationParagraphRows } from "./presentationParagraphRows";
+import { useMeasuredLeadingVersion } from "@mrnote/core/web/lib/presentation/measured-leading.ts";
 import {
   PRESENTATION_TEXT_ENGINE_ATTRIBUTE,
   PresentationEngineTextBody,
@@ -114,7 +117,8 @@ import {
 import { PresentationEngineEditLayer } from "./PresentationEngineEditLayer";
 import { textEngineOn } from "@mrnote/core/web/lib/text-engine/page-adapter.ts";
 import { PresentationLetterPlayContext } from "./PresentationRunsText";
-import { presentationTextShapingCss } from "../../../../lib/presentation/presentation-text-shaping";
+import { designPxToPoints } from "@mrnote/core/web/lib/presentation/text-units.ts";
+import { POWERPOINT_DEFAULT_KERNING_PT, PresentationRunKerningContext, presentationTextShapingCss, type PresentationRunKerning } from "../../../../lib/presentation/presentation-text-shaping";
 
 function presentationTextBaselineRequest(
   block: PresentationTextBlock,
@@ -144,7 +148,7 @@ function presentationTextBaselineRequest(
     paragraphs?.some(p => p.bullet !== "none" || p.level !== 0 ||
       (!centeredSmartArt && p.lineSpacing !== undefined && p.lineSpacing !== 1) || p.spacingFallbackBlocked?.includes("lineSpacing"))) return undefined;
   const textRuns = paragraphs && needsStructuredParagraphRender(paragraphs)
-    ? paragraphs.flatMap(p => normalizeRuns(p.runs) ?? runsFromText(p.text))
+    ? paragraphs.flatMap(p => normalizeDisplayRuns(p.runs) ?? runsFromText(p.text))
     : runs ?? runsFromText(block.text);
   let first: NativeBaselineRequest | undefined;
   for (const run of textRuns) {
@@ -220,12 +224,18 @@ export function presentationTextVisualLayout(
   // remain unchanged in Save/export/history.
   const nativeFont = nativeSmartArtFontProjection(block as PresentationTextBlock, fontAliases,
     typeof document === "undefined" ? undefined : document);
-  const textBlock = nativeFont.block;
+  // A title placeholder of an Office theme layout at the line spacing its layout gives it (K9).
+  const textBlock = withPlaceholderInheritedTextShadow(
+    withPlaceholderInheritedTitleSpacing(nativeFont.block, slide as { layout?: unknown; blocks?: readonly unknown[] } | undefined, theme),
+    // A picture placeholder holding words: its layout's shadow on them (K9p).
+    slide as { layout?: unknown; blocks?: readonly unknown[] } | undefined,
+    theme,
+  );
   const fontSizeUnit: PresentationFontSizeUnit = presentationTextUsesPoints(block)
     ? "point"
     : "design-px";
   const statedParagraphs = normalizeParagraphsWithRuns(textBlock.paragraphs);
-  const flatRuns = normalizeRuns(textBlock.runs);
+  const flatRuns = normalizeDisplayRuns(textBlock.runs);
   // Rows that state only their own indentation keep their words' formatting
   // on the block's runs (`reconcilePresentationTextBlock`'s indent-only
   // branch). Drawn as rows, each takes its share of those runs.
@@ -261,7 +271,7 @@ export function presentationTextVisualLayout(
       : resolvedStyle
     : {
         ...resolvedStyle,
-        fontSize: resolvedStyle.fontSize ?? (blockIsTitle(block as { placeholder?: unknown }) ? 28 : 17),
+        fontSize: resolvedStyle.fontSize ?? (blockIsTitle(block as { placeholder?: unknown }) ? UNSIZED_TITLE_TEXT_PX : UNSIZED_BODY_TEXT_PX),
         lineHeight: smartArtEastAsianPitch ?? resolvedStyle.lineHeight ?? IMPORTED_PPTX_NORMAL_LINE_HEIGHT,
       };
   const fit = options.forcedFit ?? autofitRenderForBlock(
@@ -300,7 +310,15 @@ export function presentationTextVisualLayout(
         textStyle,
       )
     : false;
+  // The size PowerPoint kerns the box's runs from (GAP K9m): the receipt an
+  // imported box carries, else what an Office theme placeholder inherits
+  // (master, layout), else the default text style's 12 pt.
+  const ownKerning = (textBlock.source as { nativeKerning?: unknown } | undefined)?.nativeKerning;
+  const kerningFrom: unknown = ownKerning !== undefined
+    ? ownKerning
+    : placeholderInheritedKerningPt(textBlock, slide as { layout?: unknown; blocks?: readonly unknown[] } | undefined, theme) ?? POWERPOINT_DEFAULT_KERNING_PT;
   return {
+    kerningFrom,
     fontPolicyReady: nativeFont.ready,
     packagedSmartArtFont: nativeFont.packaged,
     fontSizeUnit,
@@ -388,14 +406,22 @@ export function PresentationTextVisualContents({
   // typed in, so its lines end where the engine's drawing of it at rest ends
   // them (`usePowerPointLineFit` measures it so).
   // Its letters are never joined in a common ligature (PowerPoint draws none).
+  // The body's own face and drawn size (its rows' style, else the box's): what a run that states neither, and a
+  // body of no runs, is drawn in (GAP K9m).
+  const bodyFace = paintedParagraphStyle.fontFamily ?? layout.textStyle.fontFamily;
+  const runKerningFamily = typeof bodyFace === "string" && bodyFace ? bodyFace : undefined;
+  const bodySize = paintedParagraphStyle.fontSize ?? layout.textStyle.fontSize;
+  const runKerningSize = typeof bodySize === "number" && Number.isFinite(bodySize) ? bodySize : undefined;
+  // The runs' sizes in points, as stated (the threshold is read after autofit); a body of no runs at its own size.
+  const statedRunSizesPt = [...(paragraphs ?? []).flatMap((paragraph) => paragraph.runs ?? []), ...(paragraphs ? [] : flatRuns ?? [])]
+    .map((run) => (typeof run.style?.fontSize === "number" ? (fontSizeUnit === "point" ? run.style.fontSize : designPxToPoints(run.style.fontSize)) : undefined));
+  const runSizesPt = statedRunSizesPt.length ? statedRunSizesPt : runKerningSize === undefined ? null : [designPxToPoints(runKerningSize)];
   const kernedParagraphStyle: CSSProperties = {
     ...paintedParagraphStyle,
     ...presentationTextShapingCss(
-      asRecord(block.source)?.nativeKerning,
-      (paragraphs ?? []).flatMap((paragraph) =>
-        (paragraph.runs ?? []).map((run) => (typeof run.style?.fontSize === "number" ? run.style.fontSize : undefined)),
-      ),
-      layout.autofitScale || 1,
+      layout.kerningFrom,
+      runSizesPt,
+      statedRunSizesPt.length ? layout.autofitScale || 1 : 1,
     ),
     // A converted diagram's bulleted item whose words state a first-line
     // indent (readings row 849): each paragraph's first line starts after its
@@ -404,6 +430,25 @@ export function PresentationTextVisualContents({
   };
   const visibleParagraphStyle: CSSProperties = fontPolicyReady ? kernedParagraphStyle
     : { ...kernedParagraphStyle, visibility: "hidden" };
+  // Each run kerned as PowerPoint kerns it (GAP K9m), on the body's face and
+  // size where it states neither. A threshold per row (an array receipt) is
+  // left to the body's own drawing.
+  const runKerning: PresentationRunKerning | null = typeof layout.kerningFrom === "number" && Number.isFinite(layout.kerningFrom)
+    ? { thresholdPt: layout.kerningFrom, bodyFontFamily: runKerningFamily, bodySizePx: runKerningSize }
+    : null;
+  // A native placeholder's face is its text body's (the theme's major or
+  // minor face, `layout.textStyle`), not its rows': the rows' percentage-
+  // spacing lead and last foot are measured on it, as an imported row's are
+  // on the face it states. Read on Calibri's numbers, an Arial 90 % title
+  // stood 3.4 px over PowerPoint's (Madison, K9c). Its half box is the one
+  // the browser lays the drawn face out with (GAP K9f: Georgia installed in
+  // the editor, Gelasio served in the server's print), at the body's size and
+  // weight for a row that states none. An imported body's rows keep the face
+  // they state.
+  const bodyRowFace = isImportedPptxBlock(block) ? undefined : layout.textStyle.fontFamily;
+  const bodyRowSize = layout.textStyle.fontSize;
+  const bodyRowWeight = layout.textStyle.fontWeight;
+  useMeasuredLeadingVersion();
   const [measuredOffset, setMeasuredOffset] = useState<number>();
   useLayoutEffect(() => {
     let active = true;
@@ -490,6 +535,9 @@ export function PresentationTextVisualContents({
   // rows are; anything the engine does not lay out stays the browser's.
   const fontAliases = useContext(PresentationFontAliasesContext);
   const letterPlay = useContext(PresentationLetterPlayContext);
+  // Print (PDF structure tags): the flat body's one row is a heading (a title placeholder's) or a paragraph.
+  const printSemantics = useContext(PresentationPrintSemanticsContext) !== null;
+  const printHeading = useContext(PresentationPrintHeadingContext);
   // Planned on every drawing, as the browser-flowed rows are: the body's
   // layout above is too, and the engine's measurements are cached by text.
   const engineRows = (() => {
@@ -511,6 +559,9 @@ export function PresentationTextVisualContents({
       suppressFirstSpaceBefore,
       fontAliases,
       autofitScale: layout.autofitScale,
+      bodyFontFamily: bodyRowFace,
+      bodyFontSize: bodyRowSize,
+      bodyFontWeight: bodyRowWeight,
     });
   })();
   const engineWidthEmu = importedPptxTextAreaWidthEmu(block);
@@ -612,6 +663,7 @@ export function PresentationTextVisualContents({
   // for both shapes of this body, because both draw runs.
   return (
     <PresentationMeasuredTabsContext.Provider value={measuredTabs}>
+    <PresentationRunKerningContext.Provider value={runKerning}>
     <PresentationAutofitScaleContext.Provider value={layout.autofitScale}>
       {/* A body the engine will draw once its faces land: the print waits for it. */}
       {engine.status === "pending" ? <span hidden {...{ [PRESENTATION_TEXT_ENGINE_ATTRIBUTE]: "pending" }} /> : null}
@@ -666,6 +718,9 @@ export function PresentationTextVisualContents({
       bodyAlignStated={bodyAlignStated}
       colorOverride={colorOverride}
       suppressFirstSpaceBefore={suppressFirstSpaceBefore}
+      bodyFontFamily={bodyRowFace}
+      bodyFontSize={bodyRowSize}
+      bodyFontWeight={bodyRowWeight}
       wrap={textBlockWraps(block)}
       rowDirection={rowDirection}
       slideIds={slideIds}
@@ -682,6 +737,7 @@ export function PresentationTextVisualContents({
       // rows are `presentation-paragraph`; this is the flat body's, and naming
       // it keeps both shapes of the same canonical body addressable.
       data-testid="presentation-text-row"
+      {...(printSemantics ? (printHeading ? { role: "heading", "aria-level": printHeading } : { role: "paragraph" }) : {})}
       dir={rowDirection}
       className={flatRowPlay.className}
       data-paragraph-play={flatRowPlay.state}
@@ -697,7 +753,11 @@ export function PresentationTextVisualContents({
         ...(baselineOffset === undefined
           ? officePercentLeadingFlatRowCss(
               visibleParagraphStyle.lineHeight,
-              flatRunLineBoxStyle.fontFamily ?? visibleParagraphStyle.fontFamily,
+              flatRunLineBoxStyle.fontFamily ?? visibleParagraphStyle.fontFamily ?? bodyRowFace,
+              {
+                fontSize: flatRunLineBoxStyle.fontSize ?? visibleParagraphStyle.fontSize ?? bodyRowSize,
+                fontWeight: flatRunLineBoxStyle.fontWeight ?? visibleParagraphStyle.fontWeight ?? bodyRowWeight,
+              },
             )
           : {}),
         ...(baselineOffset === undefined ? {} : { transform: `translateY(${baselineOffset}px)` }),
@@ -723,6 +783,7 @@ export function PresentationTextVisualContents({
       </PresentationEngineEditScope>
       </PresentationAnchorCenterBounds>
     </PresentationAutofitScaleContext.Provider>
+    </PresentationRunKerningContext.Provider>
     </PresentationMeasuredTabsContext.Provider>
   );
 }

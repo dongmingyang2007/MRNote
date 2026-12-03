@@ -28,14 +28,11 @@
  * removed.
  */
 
-/** Hard upper bound for each metadata field (a generous single line). */
-export const MAX_METADATA_FIELD_LENGTH = 255;
+import { MAX_METADATA_FIELD_LENGTH, sanitizeMetadataField } from "../../../../lib/office/document-properties";
 
-// C0 control characters (U+0000-U+001F incl. tab/newline/CR), DEL (U+007F), and
-// the C1 control range (U+0080-U+009F). Stripped so a payload cannot break out of
-// the exported XML or the on-screen field. Declared via \x escapes (never literal
-// control bytes) so the source stays reviewable.
-const CONTROL_CHARS_RE = /[\x00-\x1f\x7f-\x9f]/g;
+/** Hard upper bound for each metadata field (a generous single line), and the
+ * single-line sanitizer: the Office ones (lib/office/document-properties.ts). */
+export { MAX_METADATA_FIELD_LENGTH, sanitizeMetadataField };
 
 /**
  * The document's editable metadata. Every field is OPTIONAL; an empty/absent
@@ -106,24 +103,6 @@ export const EMPTY_DOCUMENT_METADATA: DocumentMetadata = {
   keywords: "",
   company: "",
 };
-
-/**
- * Sanitize a single metadata field into a safe, single-line plain string: drop
- * control characters (including newlines/tabs), collapse whitespace runs to a
- * single space, trim, and clamp the length. Returns `""` when nothing usable
- * remains. Mirrors {@link sanitizeHeaderFooterText} in headerFooter.ts.
- */
-export function sanitizeMetadataField(
-  value: unknown,
-  maxLength: number = MAX_METADATA_FIELD_LENGTH,
-): string {
-  if (typeof value !== "string") return "";
-  return value
-    .replace(CONTROL_CHARS_RE, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLength);
-}
 
 /** The bound one metadata key is sanitized to. */
 export function metadataFieldMaxLength(key: DocumentMetadataKey): number {

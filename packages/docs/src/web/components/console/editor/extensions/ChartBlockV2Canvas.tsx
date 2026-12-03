@@ -48,6 +48,8 @@ export interface ChartBlockV2CanvasProps {
   linkedValueNumberFormat?: string;
   /** The host document's body face, for text that names none. */
   themeFontFamily?: string;
+  /** The chart's own drawing (`source.chartUserShapes`), drawn over it. */
+  chartUserShapes?: readonly unknown[];
   /** The host's key for this chart: its title and axis titles are typed in
    * place under it (`beginOfficeChartTextEdit`); absent, never typed in. */
   textEditKey?: string | null;
@@ -85,6 +87,7 @@ export default function ChartBlockV2Canvas({
   themeAccents,
   linkedValueNumberFormat,
   themeFontFamily,
+  chartUserShapes,
   textEditKey = null,
   placeable = false,
   chartSelected,
@@ -142,8 +145,9 @@ export default function ChartBlockV2Canvas({
         linkedValueNumberFormat,
         otherSliceLabel: labels.otherSlice,
         themeFontFamily,
+        chartUserShapes,
       }),
-    [attrs, nativeLook, locale, themeAccents, linkedValueNumberFormat, labels.otherSlice, themeFontFamily],
+    [attrs, nativeLook, locale, themeAccents, linkedValueNumberFormat, labels.otherSlice, themeFontFamily, chartUserShapes],
   );
   const width = measured ?? widthPx ?? FALLBACK_WIDTH_PX;
   const request = useMemo<ChartRenderRequest>(() => ({ ...content, width, height }), [content, width, height]);

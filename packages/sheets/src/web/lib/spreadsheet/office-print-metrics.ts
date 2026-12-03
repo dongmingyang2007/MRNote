@@ -85,7 +85,10 @@ function measuredSizes(family: string): Readonly<Record<string, unknown>> | unde
 function measured(family: string, sizePt: number): MeasuredEntry | undefined {
   const sizes = measuredSizes(family);
   if (!sizes) return undefined;
-  const entry = sizes[String(Math.round(sizePt * 2) / 2)];
+  // The quarter point's own entry where the probes measured one (Microsoft Sans Serif 8.25, a .NET grid export's
+  // Normal font, prints an 87-dot row and a 38-dot digit between 8 pt's and 8.5 pt's: lookwin lw199 p199,
+  // R534-X32), else the half point's; the API's _office_print_size_entry.
+  const entry = sizes[String(Math.round(sizePt * 4) / 4)] ?? sizes[String(Math.round(sizePt * 2) / 2)];
   return Array.isArray(entry) && entry.length === 3 && entry.every((value) => typeof value === "number" && value > 0)
     ? (entry as unknown as MeasuredEntry)
     : undefined;
@@ -190,6 +193,9 @@ export function officeEastAsianFamily(family: string): boolean {
 export function officePrintScale(
   font: { readonly family?: string; readonly sizePt?: number; readonly record?: ExcelFontRecordClass | null } | undefined,
   screenDigitWidth?: number,
+  // The face the printer sets the grid in where that is not the screen's
+  // (officeThemeFacePrintsInStandardFont), at the Normal font's size.
+  printerFamily?: string,
 ): OfficePrintScale {
   const size = font?.sizePt;
   if (typeof size !== "number" || !Number.isFinite(size) || size <= 0 || size > 409) return OFFICE_PRINT_IDENTITY;
@@ -197,18 +203,87 @@ export function officePrintScale(
   // Arial); a print measured under the name itself comes first (Osaka 12).
   const family = excelWindowsFaceKey(font?.family, font?.record);
   const entry = measured((font?.family ?? "").trim().toLowerCase(), size) ?? measured(family, size);
+  const printer = printerFamily ? excelWindowsFaceKey(printerFamily) : undefined;
+  const printerEntry = printerFamily && printer
+    ? measured(printerFamily.trim().toLowerCase(), size) ?? measured(printer, size)
+    : entry;
   const screenRow = entry?.[0] ?? officeRowHeight(font);
-  const printedRow = entry?.[1] ?? estimatedPrintedRowDots(family, size);
+  const printedRow = printerEntry?.[1] ?? estimatedPrintedRowDots(printer ?? family, size);
   const screenDigit =
     typeof screenDigitWidth === "number" && Number.isFinite(screenDigitWidth) && screenDigitWidth > 0
       ? screenDigitWidth
       : officeDigitWidth(font);
-  const printedDigit = entry?.[2] ?? estimatedPrintedDigitDots(family, size);
+  const printedDigit = printerEntry?.[2] ?? estimatedPrintedDigitDots(printer ?? family, size);
   if (!(screenRow > 0) || !(screenDigit > 0)) return OFFICE_PRINT_IDENTITY;
   return {
     x: printedDigit / (DOTS_PER_SCREEN_PIXEL * screenDigit),
     y: printedRow / (DOTS_PER_SCREEN_PIXEL * screenRow),
   };
+}
+
+/**
+ * Whether Windows Excel prints a grid whose theme-bound Normal font a Western
+ * UI draws in `face` (the theme slot's Latin face, put in place of the face
+ * the record names: nativeGridFontForLocale) in the application's standard
+ * font's printer metrics, at the Normal font's size: an Aptos face (Office's
+ * cloud fonts) in place of an East Asian face (`recordFamily`, the name the
+ * Normal font's record states; the files of the rule state an East Asian
+ * charset with it). The screen grid keeps Aptos's pixels; the printer sets the rows
+ * and columns in the standard font's dots (R507-X27 and R481-X19 游ゴシック 11
+ * charset 128, R500-X15 等线 11 charset 134, minor over an Aptos Narrow theme:
+ * their 20 px default rows print 113 dots, 宋体 11's, not Aptos Narrow's 127;
+ * R496-X72's 12 pt ones 宋体 12's 122). A record that names Aptos Narrow
+ * itself prints in Aptos Narrow (R501-X35, R502-X33, R504-X74), a Calibri
+ * theme in Calibri (R507-X22); R503-X09's Arial (charset 177) prints
+ * otherwise (its rows Arial's 114 dots) and is left as it was. The API's
+ * office_theme_face_prints_in_standard_font.
+ */
+export function officeThemeFacePrintsInStandardFont(face: string | null | undefined, recordFamily: string | null | undefined): boolean {
+  return typeof face === "string" && /^aptos(?:\s|$)/i.test(face.trim())
+    && typeof recordFamily === "string" && officeEastAsianFamily(recordFamily);
+}
+
+/** The face GDI gives an East Asian charset's record whose face it cannot
+ * use, by the script the record's name is in (excel-windows-faces.json's
+ * substitutes by charset): Japanese MS PGothic, Korean Gulim, Traditional
+ * Chinese PMingLiU, else Simplified Chinese SimSun. */
+const EAST_ASIAN_NAME_CHARSET_FACES: readonly (readonly [RegExp, string])[] = [
+  [/[\u3040-\u30ff]|游|^ms |^yu |^meiryo/i, "ＭＳ Ｐゴシック"],
+  [/[\uac00-\ud7af]|^malgun|^gulim|^dotum|^batang|^gungsuh/i, "굴림"],
+  [/[細體]|^pmingliu|^mingliu|jhenghei/i, "新細明體"],
+];
+
+/**
+ * The face Windows Excel prints a cell's text in where its theme-bound
+ * Normal font prints in the application's standard font's metrics
+ * (officeThemeFacePrintsInStandardFont): the face GDI gives the record's East
+ * Asian charset, not the Aptos face (R500-X15's 等线 charset 134 cells print
+ * in SimSun, R481-X19's 游ゴシック 128 in MS PGothic, Excel's PDFs). Undefined
+ * for a name that is not East Asian. The API's office_theme_face_printed_family.
+ */
+export function officeThemeFacePrintedFamily(recordFamily: string | null | undefined): string | undefined {
+  const name = (recordFamily ?? "").trim();
+  if (!name || !officeEastAsianFamily(name)) return undefined;
+  return EAST_ASIAN_NAME_CHARSET_FACES.find(([pattern]) => pattern.test(name))?.[1] ?? "宋体";
+}
+
+/**
+ * The grid font a print draws where its theme face is one Windows Excel's
+ * printer cannot use (officeThemeFacePrintsInStandardFont): `drawn` (the
+ * face the UI draws, nativeGridFontForLocale) with the record's printed face
+ * (officeThemeFacePrintedFamily) as its family AND as the face of its theme
+ * slot, since a styled cell bound to that slot takes the slot's face
+ * (cellStyleCss: bodyFamily / headingFamily) -- R500-X15's cells all carry
+ * the sheet's default alignment and printed in Aptos Narrow with only the
+ * family replaced. `drawn` itself otherwise.
+ */
+export function officeThemeFacePrintedGridFont<
+  F extends { family: string; themeRole?: "major" | "minor"; bodyFamily?: string; headingFamily?: string },
+>(drawn: F, recordFamily: string): F {
+  if (drawn.family === recordFamily || !officeThemeFacePrintsInStandardFont(drawn.family, recordFamily)) return drawn;
+  const printed = officeThemeFacePrintedFamily(recordFamily);
+  if (!printed) return drawn;
+  return { ...drawn, family: printed, ...(drawn.themeRole === "major" ? { headingFamily: printed } : { bodyFamily: printed }) };
 }
 
 /**
@@ -259,6 +334,29 @@ export function officePrintsInApplicationStandardFont(
     if (PAGE_SETUP_PRINT_FIELDS.some((field) => stated[field] !== undefined && stated[field] !== null)) return false;
   }
   return sheets.some((other) => other.chartSheet === true);
+}
+
+/**
+ * How Save as PDF lays out a worksheet File > Print lays out in the
+ * application's standard font (officePrintsInApplicationStandardFont): "draw"
+ * -- in those metrics, pages and all -- only the worksheet that is both the
+ * first sheet shown and the workbook's active one (lookwin p192-lw c01-c04,
+ * c26-c31; R439-X08: its Data sheet alone); "pageBreaks" for every other: drawn
+ * at its own Normal font's scale, its pages broken where File > Print breaks
+ * them (R452-X04: 53 rows a page 12.36 pt apart where the Normal font fits
+ * 55; R505-X03's Sheet2, A..I printed 49 pt columns, past the right margin);
+ * false for a worksheet File > Print draws as ever. `activeSheetId`: the
+ * sheet the workbook opens on. The API's office_prints_in_application_standard_font
+ * with print_route false and its _pageBreakScale.
+ */
+export function officeSaveAsPdfApplicationStandardFont(
+  sheet: { readonly id?: unknown; readonly chartSheet?: unknown; readonly printSettings?: unknown } | undefined,
+  sheets: readonly { readonly id?: unknown; readonly chartSheet?: unknown; readonly hidden?: unknown; readonly sheetState?: unknown }[] | undefined,
+  activeSheetId: unknown,
+): "draw" | "pageBreaks" | false {
+  if (!officePrintsInApplicationStandardFont(sheet, sheets) || !sheet || !sheets) return false;
+  const firstShown = sheets.find((other) => other.hidden !== true && other.sheetState !== "hidden" && other.sheetState !== "veryHidden");
+  return sheet.id !== undefined && firstShown?.id === sheet.id && activeSheetId === sheet.id ? "draw" : "pageBreaks";
 }
 
 /**

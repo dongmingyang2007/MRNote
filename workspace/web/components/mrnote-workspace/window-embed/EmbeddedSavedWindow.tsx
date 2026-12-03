@@ -1,5 +1,19 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { beyondNotebookAsker } from "@/lib/vibe-window/embed-share-confirm";
@@ -60,10 +74,10 @@ export function EmbeddedSavedWindow({
     attempt();
     return () => controller.abort();
   }, [instance, notebookId, pageId, round]);
-
+  // a block copied into this document: its readers get what an insertion here gives them (the owner only, once);
   
   const [beyond, setBeyond] = useState<string | null>(null);
-
+  // the owner took this document's use back (the window's sharing settings): said on the block, with Allow again
   const [revoked, setRevoked] = useState(false);
   useEffect(() => {
     if (!authority || !hostPageId) return;
@@ -145,6 +159,11 @@ export function EmbeddedSavedWindow({
   );
 }
 
+
+
+
+
+
 function RevokedGrantBar({ onAllow, onDismiss }: { onAllow: () => Promise<void>; onDismiss: () => void }) {
   const t = useTranslations("console-notebooks");
   const [busy, setBusy] = useState(false);
@@ -171,6 +190,11 @@ function RevokedGrantBar({ onAllow, onDismiss }: { onAllow: () => Promise<void>;
   );
 }
 
+
+
+
+
+
 function BeyondNotebookBar({ title, onAllow, onDismiss }: { title: string; onAllow: (confirm: (documentTitle: string) => Promise<boolean>) => Promise<void>; onDismiss: () => void }) {
   const t = useTranslations("console-notebooks");
   const [busy, setBusy] = useState(false);
@@ -196,6 +220,11 @@ function BeyondNotebookBar({ title, onAllow, onDismiss }: { title: string; onAll
     </div>
   );
 }
+
+
+
+
+
 
 function OwnerInviteNote({ descriptorId }: { descriptorId: string }) {
   const t = useTranslations("console-notebooks");

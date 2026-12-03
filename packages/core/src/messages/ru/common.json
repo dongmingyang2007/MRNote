@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Пользовательский",
  "zoom.levels": "Уровни масштаба",
+ "webBuild.staleTitle": "Сайт обновлен",
+ "webBuild.reload": "Перезагрузить страницу",
  "dialog.close": "Закрыть",
  "toast.close": "Закрыть уведомление",
  "button.confirm": "ОК",

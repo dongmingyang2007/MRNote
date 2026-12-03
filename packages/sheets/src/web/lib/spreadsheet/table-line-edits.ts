@@ -18,7 +18,7 @@
 // default name ("Column1", "列1") in its header.
 // ---------------------------------------------------------------------------
 
-import type { DataTable } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
+import { tableWithRowIdsSpliced, type DataTable } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
 import { shiftFormula } from "@mrnote/core/web/lib/spreadsheet/formula-engine.ts";
 import {
   cellShiftedSheet,
@@ -101,7 +101,7 @@ export function tableLinesEditedSheet<S extends TableSheet>(
       if (edit.at < dataTop || edit.at > r2 + 1) return "outside";
       range = { r1: edit.at, r2: edit.at + count - 1, c1, c2 };
       direction = "down";
-      nextTable = { ...table, range: { r1, c1, r2: r2 + count, c2 } };
+      nextTable = tableWithRowIdsSpliced({ ...table, range: { r1, c1, r2: r2 + count, c2 } }, edit.at - dataTop, count);
     } else {
       if (edit.at < dataTop || edit.at > r2) return "outside";
       // A table keeps at least one data row (Excel empties the last one
@@ -110,7 +110,7 @@ export function tableLinesEditedSheet<S extends TableSheet>(
       if (count < 1) return "last-line";
       range = { r1: edit.at, r2: edit.at + count - 1, c1, c2 };
       direction = "up";
-      nextTable = { ...table, range: { r1, c1, r2: r2 - count, c2 } };
+      nextTable = tableWithRowIdsSpliced({ ...table, range: { r1, c1, r2: r2 - count, c2 } }, edit.at - dataTop, -count);
     }
   } else if (edit.op === "insert") {
     if (edit.at < c1 || edit.at > c2 + 1) return "outside";

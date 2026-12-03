@@ -32,7 +32,11 @@ export type FileFormatArtworkKind =
   | "text"
   | "cad"
   // a handwriting document (a Docs page set up for the pen)
-  | "handwriting";
+  | "handwriting"
+  
+  | "database"
+  
+  | "meeting";
 
 function normalizePageType(pageType: string): PageArtworkKind {
   if (
@@ -63,7 +67,7 @@ export const PageTypeArtwork = memo(function PageTypeArtwork({
 }) {
   return (
     <FileFormatArtwork
-      format={variant === "handwriting" ? "handwriting" : normalizePageType(pageType)}
+      format={variant === "handwriting" ? "handwriting" : variant === "database" ? "database" : variant === "meeting" ? "meeting" : normalizePageType(pageType)}
       className={className}
     />
   );
@@ -211,6 +215,8 @@ function PageContent({
       {kind === "text" ? <TextContent palette={palette} /> : null}
       {kind === "cad" ? <CadContent palette={palette} /> : null}
       {kind === "handwriting" ? <HandwritingContent palette={palette} /> : null}
+      {kind === "database" ? <DatabaseContent palette={palette} /> : null}
+      {kind === "meeting" ? <MeetingContent palette={palette} /> : null}
     </g>
   );
 }
@@ -261,6 +267,39 @@ function HtmlContent({ palette }: { palette: FluentLibraryIconPalette }) {
         stroke={palette.primaryBottom}
         strokeWidth="1.8"
       />
+    </g>
+  );
+}
+
+/* A database: a board's three columns of cards. */
+function DatabaseContent({ palette }: { palette: FluentLibraryIconPalette }) {
+  return (
+    <g>
+      <rect x="19.6" y="27.8" width="5.4" height="12.6" rx="1.3" fill={palette.primaryBottom} />
+      <rect x="26.6" y="27.8" width="5.4" height="18.6" rx="1.3" fill={palette.secondaryBottom} />
+      <rect x="33.6" y="27.8" width="5.4" height="8.6" rx="1.3" fill={palette.badgeBottom} fillOpacity=".7" />
+    </g>
+  );
+}
+
+/* A meeting's notes: a speech bubble holding what was said (its sound as bars), the notes' lines under it. */
+function MeetingContent({ palette }: { palette: FluentLibraryIconPalette }) {
+  return (
+    <g strokeLinecap="round" strokeLinejoin="round">
+      <path
+        d="M22.4 27.8h14c1.5 0 2.6 1.2 2.6 2.6v7.2c0 1.5-1.1 2.6-2.6 2.6h-8.9l-3.6 2.9v-2.9h-1.5c-1.5 0-2.6-1.1-2.6-2.6v-7.2c0-1.4 1.1-2.6 2.6-2.6Z"
+        fill={palette.badgeBottom}
+        fillOpacity=".08"
+        stroke={palette.badgeBottom}
+        strokeWidth="1.4"
+      />
+      <path
+        d="M24.4 34v0M26.9 32.3v3.4M29.4 31v6M31.9 32.6v2.8M34.4 33.4v1.2"
+        fill="none"
+        stroke={palette.primaryBottom}
+        strokeWidth="1.7"
+      />
+      <path d="M20.4 45.3h18.2M20.4 48.4h11.4" fill="none" stroke={palette.secondaryBottom} strokeWidth="1.5" />
     </g>
   );
 }
@@ -638,6 +677,27 @@ const PAGE_PALETTES: Record<FileFormatArtworkKind, FluentLibraryIconPalette> = {
     badgeBottom: "#262d78",
     accent: "#d3d9fd",
     shadow: "#262d78",
+  },
+  // a teal between the sheet's green and the document's blue
+  meeting: {
+    primaryTop: "#ffa06f",
+    primaryBottom: "#e0592b",
+    secondaryTop: "#ffc7a8",
+    secondaryBottom: "#f07c46",
+    badgeTop: "#c2471d",
+    badgeBottom: "#8a3011",
+    accent: "#ffe4d5",
+    shadow: "#8a3011",
+  },
+  database: {
+    primaryTop: "#3fb8c4",
+    primaryBottom: "#12808f",
+    secondaryTop: "#7fd3db",
+    secondaryBottom: "#2a9aa8",
+    badgeTop: "#0f6f7c",
+    badgeBottom: "#0a4b55",
+    accent: "#c9eef2",
+    shadow: "#0a4b55",
   },
   cad: {
     primaryTop: "#e0aa4c",

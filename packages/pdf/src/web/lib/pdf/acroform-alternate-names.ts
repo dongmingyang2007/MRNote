@@ -67,7 +67,7 @@ export async function readFieldAlternateNamesFromBytes(
   bytes: ArrayBuffer | Uint8Array,
 ): Promise<Map<string, string>> {
   try {
-    const { loadPdfForInspection } = await import("./encrypted-guard");
+    const { loadPdfForInspection } = await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts");
     const doc = await loadPdfForInspection(bytes, { updateMetadata: false });
     if (!doc) return new Map();
     return readFieldAlternateNames(doc);
@@ -150,7 +150,7 @@ export async function readFormSourceFactsFromBytes(
   captions: Map<string, string>;
 }> {
   try {
-    const { loadPdfForInspection } = await import("./encrypted-guard");
+    const { loadPdfForInspection } = await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts");
     const doc = await loadPdfForInspection(bytes, { updateMetadata: false });
     if (!doc) return { names: new Map(), defaultAlignment: null, captions: new Map() };
     return {

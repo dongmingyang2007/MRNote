@@ -32,11 +32,14 @@ import {
   type TextRun,
   normalizeRunHyperlink,
   runSlideActionTarget,
+  normalizeDisplayRuns,
   normalizeRuns,
 } from "@mrnote/core/web/lib/presentation-point-runs.ts";
 import { parseSlideLinkTarget } from "@mrnote/core/web/lib/presentation-block-fx.ts";
 import { normalizeLinkTooltip } from "@mrnote/core/web/lib/presentation-link-settings.ts";
 import { runStyleCss, runSymbolFontCss, type PresentationFontSizeUnit } from "../../../../lib/presentation/text-layout-css";
+import { PresentationRunKerningContext, presentationRunKerned, presentationRunKerningCss } from "../../../../lib/presentation/presentation-text-shaping";
+import { presentationKernedFontFamily } from "@mrnote/core/web/lib/presentation-font-face-reads.ts";
 import { PRESENTATION_TAB_ATTRIBUTE, PresentationMeasuredTabsContext } from "../../../../lib/presentation-tab-stops";
 
 /**
@@ -199,7 +202,7 @@ function letterPlayNodes(text: string, play: LetterPlay, base: number): ReactNod
  * states custom tab stops; the text as it is otherwise. The span holds the tab
  * character itself, so every text reader sees the same characters.
  */
-function withMeasuredTabs(text: string, measured: boolean): ReactNode {
+export function withMeasuredTabs(text: string, measured: boolean): ReactNode {
   if (!measured || !text.includes("\t")) return text;
   return text.split("\t").flatMap((piece, pieceIndex) => {
     if (pieceIndex === 0) return [piece];
@@ -274,7 +277,8 @@ export function presentationDisplayRuns(
   slideNumber: number | undefined,
   now: Date,
 ): TextRun[] | undefined {
-  const stored = normalizeRuns(runs);
+  // As drawn: a run stating script faces in the pieces it draws (row 1053).
+  const stored = normalizeDisplayRuns(runs);
   return stored?.map((run) => {
     if (run.field?.type === "slidenum" && slideNumber !== undefined && run.text.trim() !== "") {
       return { ...run, text: String(slideNumber) };
@@ -327,6 +331,10 @@ export function PresentationRunsText({
   // Custom tab stops: each tab is its own span, sized after layout to the
   // stop it reaches (right / centre / decimal included).
   const measuredTabs = useContext(PresentationMeasuredTabsContext);
+  // How PowerPoint kerns each run (GAP K9m): a run at or above the body's kern
+  // size in its face's kerned twin, every other run unkerned.
+  const kerning = useContext(PresentationRunKerningContext);
+  const kernedCss = (css: CSSProperties): CSSProperties => (hostRunCss ? css : presentationRunKerningCss(css, kerning));
   const stored = normalizeRuns(runs);
   const normalized = presentationDisplayRuns(stored ?? undefined, slideNumber, new Date());
   if (!normalized) {
@@ -335,7 +343,7 @@ export function PresentationRunsText({
     }
     // The placeholder is marked, so the editing readers do not take it for
     // text (`presentationAtomAwareText`).
-    return text.endsWith("\n") ? (
+    const plain = text.endsWith("\n") ? (
       <>
         {withMeasuredTabs(text, measuredTabs)}
         <span data-trailing-line-box="">{TRAILING_LINE_BOX}</span>
@@ -343,6 +351,20 @@ export function PresentationRunsText({
     ) : (
       <>{withMeasuredTabs(text, measuredTabs)}</>
     );
+    // A body of no runs at a size PowerPoint kerns (a native title: Parcel's
+    // 38 pt "PARCEL V1: TITLE"): its words in the face's kerned twin, the
+    // body's own face and line box readers untouched.
+    if (kerning && !hostRunCss && kerning.bodyFontFamily && presentationRunKerned(kerning.thresholdPt, kerning.bodySizePx)) {
+      const kernedFamily = presentationKernedFontFamily(kerning.bodyFontFamily);
+      if (kernedFamily !== kerning.bodyFontFamily) {
+        return (
+          <span data-presentation-kerned-text="" style={{ fontFamily: kernedFamily, fontKerning: "normal" }}>
+            {plain}
+          </span>
+        );
+      }
+    }
+    return plain;
   }
   // Each run's letters count on from the runs before it.
   const runLetterBases: number[] = [];
@@ -377,7 +399,7 @@ export function PresentationRunsText({
   const trailingLine = last && last.text.endsWith("\n") ? (
     <span
       data-trailing-line-box=""
-      style={hostRunCss ? hostRunCss(last.style) : runStyleCss(last.style, fontSizeUnit, fontAliases, autofitScale)}
+      style={hostRunCss ? hostRunCss(last.style) : kernedCss(runStyleCss(last.style, fontSizeUnit, fontAliases, autofitScale))}
     >
       {TRAILING_LINE_BOX}
     </span>
@@ -390,7 +412,7 @@ export function PresentationRunsText({
           ? parseSlideLinkTarget(href, slideIds)
           : null;
         const runJumpTarget = runSlideActionTarget(href);
-        const ownCss = hostRunCss ? hostRunCss(run.style) : runStyleCss(run.style, fontSizeUnit, fontAliases, autofitScale);
+        const ownCss = hostRunCss ? hostRunCss(run.style) : kernedCss(runStyleCss(run.style, fontSizeUnit, fontAliases, autofitScale));
         // A line break (`a:br`) that ends a line with words on it is not part
         // of that line's height in PowerPoint: the line stands as tall as its
         

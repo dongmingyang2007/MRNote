@@ -43,6 +43,11 @@ interface SlidingSegmentedControlProps<Value extends string> {
   disabled?: boolean;
   /** `compact` is the dense row variant: smaller, and without its own blur. */
   size?: "regular" | "compact";
+  /**
+   * `pill`: a light grey track with a white raised thumb and its icons only (the label is the
+   * segment's name and tooltip) -- the canvas's tabs/canvas switch (CONTRACTS §16). Default: the glass look.
+   */
+  look?: "glass" | "pill";
 }
 
 const DRAG_THRESHOLD_PX = 4;
@@ -57,6 +62,7 @@ export function SlidingSegmentedControl<Value extends string>({
   className,
   disabled = false,
   size = "regular",
+  look = "glass",
 }: SlidingSegmentedControlProps<Value>) {
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -191,6 +197,7 @@ export function SlidingSegmentedControl<Value extends string>({
       aria-disabled={disabled || undefined}
       data-active-index={activeIndex}
       data-size={size === "compact" ? "compact" : undefined}
+      data-look={look === "pill" ? "pill" : undefined}
       data-testid={testId}
       style={controlStyle}
       onPointerDown={handlePointerDown}
@@ -212,6 +219,7 @@ export function SlidingSegmentedControl<Value extends string>({
             aria-selected={semantic === "tabs" ? active : undefined}
             aria-checked={semantic === "radiogroup" ? active : undefined}
             aria-label={option.label}
+            title={look === "pill" ? option.label : undefined}
             tabIndex={active ? 0 : -1}
             disabled={disabled || option.disabled === true}
             className={styles.option}

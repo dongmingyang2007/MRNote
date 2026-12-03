@@ -174,6 +174,11 @@ export interface OfficeChartContextMenuProps {
   /** A host that translates the words (the worksheet's catalogue). */
   label?: (command: OfficeChartContextCommandId) => string | undefined;
   container?: HTMLElement | null;
+  /**
+   * Rows of the host's own after Office's, behind a separator (the deck's
+   * "Copy link to object" and "Link to data…"). Absent: the menu as it was.
+   */
+  extraEntries?: readonly PointerContextMenuEntry[];
 }
 
 export function OfficeChartContextMenu(props: OfficeChartContextMenuProps) {
@@ -217,6 +222,10 @@ export function OfficeChartContextMenu(props: OfficeChartContextMenuProps) {
       }
       entries.push(row(command, command));
     }
+  }
+  if (props.extraEntries?.length) {
+    if (entries.length) entries.push({ id: "separator-extra", separator: true });
+    entries.push(...props.extraEntries);
   }
   return (
     <PointerContextMenu

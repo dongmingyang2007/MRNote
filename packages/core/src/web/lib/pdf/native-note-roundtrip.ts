@@ -613,3 +613,64 @@ export function appendManagedNativeNoteTombstone<
   if (retained.length >= MAX_NATIVE_NOTE_TOMBSTONES) return null;
   return [...retained, tombstone];
 }
+
+/** What one annotation's stored text says once its record line is read (see {@link decodeNativeNoteText}). */
+export interface DecodedNativeNoteText {
+  /** Which record the text opens with; "plain" when it opens with none. */
+  kind: "note" | "text" | "markup" | "markup-create" | "proofing" | "plain";
+  /** True for a record that only says the annotation was deleted: nothing of it is shown. */
+  tombstone: boolean;
+  /** The person's words: what follows the record line (the whole text when there is no record line). */
+  body: string;
+  /** The author the record line names (a created markup, a proofing mark). The words a mark is ON are not in the
+   *  record line: they are the row's own `managedMarkup.quote` / `managedProofing.quote` / `quote`. */
+  author: string | null;
+  /** The mark's colour, `#RRGGBB`, when the record line states it. */
+  color: string | null;
+  /** The mark: a text markup's subtype, or a proofing mark's kind. */
+  subtype: "Highlight" | "Underline" | "StrikeOut" | "Squiggly" | "replace" | "insert" | null;
+}
+
+function decodeRecordToken(token: string | undefined): string | null {
+  if (!token) return null;
+  try {
+    return decodeURIComponent(token) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One annotation's stored text without the editor's record line
+ * (`[[MRNOTE_NATIVE_…|…]]`, the first line of a note, an imported text note,
+ * a text markup or a proofing mark the page keeps for the PDF's own
+ * annotations): the same patterns {@link partitionManagedNativeNotes} reads.
+ * A surface that shows an annotation's words -- a reference, a snapshot, a
+ * search line -- reads them through this, so the record line is never shown.
+ * A line that looks like a record but is none of them is dropped whole.
+ */
+export function decodeNativeNoteText(text: unknown): DecodedNativeNoteText {
+  const raw = typeof text === "string" ? text : "";
+  const plain: DecodedNativeNoteText = { kind: "plain", tombstone: false, body: raw, author: null, color: null, subtype: null };
+  if (!raw.startsWith("[[MRNOTE_NATIVE_")) return plain;
+  const body = (value: string | undefined) => value ?? "";
+  const hex = (value: string) => `#${value.toUpperCase()}`;
+  if (MANAGED_NATIVE_PROOFING_DELETE_PATTERN.test(raw)) return { ...plain, kind: "proofing", tombstone: true, body: "" };
+  let match = MANAGED_NATIVE_PROOFING_UPSERT_PATTERN.exec(raw);
+  if (match) return { kind: "proofing", tombstone: false, body: body(match[7]), author: decodeRecordToken(match[5]), color: hex(match[4]), subtype: match[3] as "replace" | "insert" };
+  match = MANAGED_NATIVE_MARKUP_PATTERN.exec(raw);
+  if (match) return { kind: "markup-create", tombstone: false, body: body(match[7]), author: decodeRecordToken(match[5]), color: hex(match[4]), subtype: match[3] as DecodedNativeNoteText["subtype"] };
+  match = IMPORTED_NATIVE_MARKUP_COLOR_PATTERN.exec(raw);
+  if (match) return { kind: "markup", tombstone: false, body: body(match[5]), author: null, color: hex(match[4]), subtype: match[3] as DecodedNativeNoteText["subtype"] };
+  match = IMPORTED_NATIVE_MARKUP_PATTERN.exec(raw);
+  if (match) return { kind: "markup", tombstone: match[1] === "delete", body: match[1] === "delete" ? "" : body(match[4]), author: null, color: null, subtype: match[3] as DecodedNativeNoteText["subtype"] };
+  match = IMPORTED_NATIVE_TEXT_PATTERN.exec(raw);
+  if (match) return { ...plain, kind: "text", tombstone: match[1] === "delete", body: match[1] === "delete" ? "" : body(match[3]) };
+  match = NATIVE_NOTE_PATTERN.exec(raw);
+  if (match) return { ...plain, kind: "note", tombstone: match[1] === "delete", body: match[1] === "delete" ? "" : body(match[3]) };
+  // A record line this build does not know: its line is not the person's words.
+  const end = raw.indexOf("]]");
+  const firstBreak = raw.indexOf("\n");
+  if (end > 0 && (firstBreak < 0 || end < firstBreak)) return { ...plain, body: firstBreak < 0 ? "" : raw.slice(firstBreak + 1) };
+  return plain;
+}

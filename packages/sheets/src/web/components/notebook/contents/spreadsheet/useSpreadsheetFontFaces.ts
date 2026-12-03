@@ -44,6 +44,29 @@ export function spreadsheetFontStackWithAssets(
   )!;
 }
 
+/**
+ * The stack a rich-text run whose font is named is drawn and measured in:
+ * the one a cell of that face gets (cellStyleCss), so Windows Excel's pick
+ * for a face it lacks stands for it, its stand-ins and script fallbacks
+ * behind. The run's bare name went to the page as written: a name CSS
+ * rejects ("Calibri (Body)_x0000_", R518-X78's Header_definitions notes)
+ * dropped the run's family, so it was drawn in its cell's face while the
+ * canvas, refusing the font, measured it in its last one, and the run's
+ * glyphs were set on each other; a face the page does not declare was drawn
+ * in the browser's default. Undefined when the name holds no face.
+ */
+export function spreadsheetRunFontFamily(
+  family: string,
+  aliases?: Readonly<Record<string, string>>,
+  traits?: Pick<NativeGridFont, "bold" | "italic">,
+): string | undefined {
+  // The name as the file states it: the stack reads Windows Excel's pick by
+  // it ("calibri (body)_x0000_" is Arial) and quotes only a cleaned face.
+  const face = family.trim();
+  if (!face.replace(/["'\\;{}()<>,]/g, "").trim()) return undefined;
+  return spreadsheetFontFamilyWithAssets(spreadsheetFontStackWithAssets(face, aliases, traits), aliases);
+}
+
 export function spreadsheetFontFamilyWithAssets(
   family: string | undefined,
   aliases?: Readonly<Record<string, string>>,

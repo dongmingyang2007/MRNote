@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Özel",
  "zoom.levels": "Yakınlaştırma düzeyleri",
+ "webBuild.staleTitle": "Site güncellendi",
+ "webBuild.reload": "Sayfayı yeniden yükle",
  "dialog.close": "Kapat",
  "toast.close": "Bildirimi kapat",
  "button.confirm": "Tamam",

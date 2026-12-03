@@ -214,6 +214,8 @@ const DOCUMENT_PAGE_ATTRS = new Set([
   "eastAsianFontFamilies",
   "defaultEastAsianFontFamily",
   "wordCompatibilityMode",
+  "documentDates",
+  "reviewAllResolved",
   "wordTableLinesOnGrid",
   "wordSpacingAddsUp",
   "eastAsianLanguage",

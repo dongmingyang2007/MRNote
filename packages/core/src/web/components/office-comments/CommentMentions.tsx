@@ -58,6 +58,7 @@ import {
   candidateMatches,
   commentMentionId,
   findMentionTrigger,
+  isAgentMentionId,
   newlyMentionedUserIds,
   postCommentMentions,
   removeMentionEndingAt,
@@ -172,6 +173,19 @@ export interface CommentMentionsController {
     notice: Extract<CommentMentionNoticeState, { kind: "needsAccess" }>,
   ) => Promise<void>;
   readonly notices: MentionNoticeStore;
+  
+
+
+
+  renderText?: (text: string, key: string) => ReactNode;
+  
+
+
+
+  fieldAssist?: (
+    field: HTMLTextAreaElement | HTMLInputElement,
+    maxLength: number | undefined,
+  ) => ReactNode;
 }
 
 export interface UseCommentMentionsOptions {
@@ -366,12 +380,14 @@ export function useCommentMentions({
   const notifyPosted = useCallback(
     (post: CommentMentionPost) => {
       if (!active || !pageId) return;
+      
+      if (post.previousText == null) {}
       const userIds = newlyMentionedUserIds(
         post.text,
         post.previousText,
         roster,
         pickedPeople,
-      ).filter((id) => id !== self.id);
+      ).filter((id) => id !== self.id && !isAgentMentionId(id));
       if (userIds.length === 0) return;
       const commentId = commentMentionId(post.threadRef, post.messageRef);
       postCommentMentions(
@@ -510,11 +526,14 @@ export function MentionText({ text, mentions }: MentionTextProps): ReactNode {
     if (!lookupName || rosterComplete || !text.includes("@")) return;
     for (const word of unresolvedMentionWords(text, spans)) lookupName(word);
   }, [lookupName, rosterComplete, spans, text]);
-  if (!mentions || spans.length === 0) return text;
+  const renderText = mentions?.renderText;
+  if (!mentions || spans.length === 0) return renderText ? renderText(text, "t") : text;
+  const plain = (words: string, key: string): ReactNode =>
+    renderText ? renderText(words, key) : words;
   const parts: ReactNode[] = [];
   let cursor = 0;
   spans.forEach((span, index) => {
-    if (span.start > cursor) parts.push(text.slice(cursor, span.start));
+    if (span.start > cursor) parts.push(plain(text.slice(cursor, span.start), `t${index}`));
     const self = span.userId !== null && span.userId === mentions.selfId;
     parts.push(
       <span
@@ -529,7 +548,7 @@ export function MentionText({ text, mentions }: MentionTextProps): ReactNode {
     );
     cursor = span.end;
   });
-  if (cursor < text.length) parts.push(text.slice(cursor));
+  if (cursor < text.length) parts.push(plain(text.slice(cursor), "tEnd"));
   return <>{parts}</>;
 }
 
@@ -827,7 +846,9 @@ function MentionPicker({
             />
             <span className={styles.pickerCopy}>
               <strong>{person.displayName}</strong>
-              {!person.canView ? (
+              {person.kind === "agent" ? (
+                null
+              ) : !person.canView ? (
                 <small>{t("commentMentions.noAccessHint")}</small>
               ) : person.email ? (
                 <small>{person.email}</small>
@@ -854,8 +875,10 @@ function assignRef<T>(ref: ForwardedRef<T>, value: T | null) {
   else if (ref) ref.current = value;
 }
 
-/** The picker, the overlay and the key handling, for a textarea or an input. */
-function useMentionField<E extends FieldElement>(
+
+
+
+export function useMentionField<E extends FieldElement>(
   mentions: CommentMentionsController | null | undefined,
   value: string,
   handlers: MentionFieldHandlers<E>,
@@ -1085,6 +1108,7 @@ function useMentionField<E extends FieldElement>(
             onPick={pick}
           />
         ) : null}
+        {mentions.fieldAssist?.(field, maxLength)}
       </>
     ) : null;
 

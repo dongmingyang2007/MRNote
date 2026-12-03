@@ -6,12 +6,13 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import type { CSSProperties, ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { mergeAttributes, Node } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { reactNodeViewWithLivePosition } from "@mrnote/core/web/components/console/editor/extensions/reactNodeViewPosition.tsx";
 import { useTranslations } from "@mrnote/core/host/next-intl.tsx";
+import { apiGet } from "@mrnote/core/web/lib/api.ts";
 
 import {
   DOCUMENT_MEDIA_DEFAULT_HEIGHT,
@@ -26,6 +27,7 @@ import {
   DOCUMENT_MEDIA_SCHEMA_VERSION,
   documentMediaDisplayLabel,
   normalizeDocumentMediaAlignment,
+  normalizeDocumentMediaAttachmentId,
   normalizeDocumentMediaAttrs,
   normalizeDocumentMediaKind,
   normalizeDocumentMediaTitle,
@@ -153,6 +155,99 @@ const mediaOpenFallbackStyle: CSSProperties = {
   fontSize: 12,
 };
 
+/** The page's own video file (Insert > Video > This Device): played from a short-lived address the attachment gives;
+ *  an address that stops working (expired, the file moved) is asked for again once before the box says so. */
+function useAttachmentPlaybackUrl(attachmentId: string | null): {
+  url: string | null;
+  failed: boolean;
+  retry: () => void;
+} {
+  const [state, setState] = useState<{ id: string | null; url: string | null; failed: boolean; round: number }>({
+    id: null,
+    url: null,
+    failed: false,
+    round: 0,
+  });
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!attachmentId) return;
+    const controller = new AbortController();
+    void apiGet<{ url?: string }>(`/api/v1/attachments/${encodeURIComponent(attachmentId)}/url`, {
+      signal: controller.signal,
+    })
+      .then((answer) => {
+        if (controller.signal.aborted) return;
+        const url = typeof answer?.url === "string" && answer.url ? answer.url : null;
+        setState({ id: attachmentId, url, failed: !url, round });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ id: attachmentId, url: null, failed: true, round });
+      });
+    return () => controller.abort();
+  }, [attachmentId, round]);
+  const current = state.id === attachmentId && state.round === round;
+  return {
+    url: current ? state.url : null,
+    failed: current && state.failed,
+    retry: () => setRound((value) => value + 1),
+  };
+}
+
+function LocalVideoPlayer({
+  attachmentId,
+  label,
+  failedLabel,
+  retryLabel,
+}: {
+  attachmentId: string;
+  label: string;
+  failedLabel: string;
+  retryLabel: string;
+}) {
+  const { url, failed, retry } = useAttachmentPlaybackUrl(attachmentId);
+  const [askedAgain, setAskedAgain] = useState(false);
+  if (failed) {
+    return (
+      <div style={mediaFallbackStyle}>
+        <strong>{label}</strong>
+        <p role="alert">{failedLabel}</p>
+        <button
+          type="button"
+          style={mediaButtonStyle}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            setAskedAgain(false);
+            retry();
+          }}
+        >
+          {retryLabel}
+        </button>
+      </div>
+    );
+  }
+  if (!url) {
+    return <div style={{ ...mediaFillStyle, background: "#000" }} aria-busy="true" aria-label={label} />;
+  }
+  return (
+    <video
+      // #t=0.1 draws the first frame before playing (Safari shows nothing at 0 with preload=metadata)
+      src={`${url}${url.includes("#") ? "" : "#t=0.1"}`}
+      controls
+      controlsList="nodownload"
+      playsInline
+      preload="metadata"
+      aria-label={label}
+      data-testid="document-media-local-video"
+      style={mediaFillStyle}
+      onError={() => {
+        if (askedAgain) return;
+        setAskedAgain(true);
+        retry();
+      }}
+    />
+  );
+}
+
 function DocumentMediaView({ node, selected, extension }: NodeViewProps) {
   const t = useTranslations("console-notebooks");
   const onlineVideoLabel = t("toolbar.onlineVideo");
@@ -221,6 +316,20 @@ function DocumentMediaView({ node, selected, extension }: NodeViewProps) {
       {content}
     </NodeViewWrapper>
   );
+
+  if (attrs.attachmentId) {
+    // The page's own file: nothing third-party to approve, it plays in place (and stays readable when the online
+    // video switch is off -- it is not an online video).
+    return wrapper(
+      <LocalVideoPlayer
+        attachmentId={attrs.attachmentId}
+        label={attrs.title || t("toolbar.localVideo")}
+        failedLabel={t("document.media.playbackFailed")}
+        retryLabel={t("document.media.retry")}
+      />,
+      "playing",
+    );
+  }
 
   if (!enabled) {
     return wrapper(
@@ -427,6 +536,17 @@ export const DocumentMedia = Node.create<DocumentMediaOptions>({
           ),
         renderHTML: (attrs) => ({ "data-media-height": String(attrs.height) }),
       },
+      attachmentId: {
+        default: null,
+        parseHTML: (element) =>
+          normalizeDocumentMediaAttachmentId(
+            element.getAttribute("data-media-attachment"),
+          ),
+        renderHTML: (attrs) => {
+          const id = normalizeDocumentMediaAttachmentId(attrs.attachmentId);
+          return id ? { "data-media-attachment": id } : {};
+        },
+      },
       textAlign: {
         default: null,
         parseHTML: (element) =>
@@ -468,7 +588,9 @@ export const DocumentMedia = Node.create<DocumentMediaOptions>({
       [
         "a",
         {
-          href: attrs.url,
+          href: attrs.attachmentId
+            ? `/api/v1/attachments/${attrs.attachmentId}/download`
+            : attrs.url,
           target: "_blank",
           rel: "noopener noreferrer",
         },

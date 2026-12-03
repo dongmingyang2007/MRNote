@@ -16,6 +16,7 @@ import { cellUnderlineIsDouble, DOUBLE_UNDERLINE_THICKNESS } from "@mrnote/core/
 import { estimateTextWidthPx } from "../../../../lib/spreadsheet/text-spill";
 import { SHEET_PATTERN_PRINT_FILL, spreadsheetFillPatternCss, spreadsheetFillPatternPrintColor, spreadsheetGradientFillCss } from "@mrnote/core/web/lib/spreadsheet/fill-pattern.ts";
 import { cssFontFamilyOrUndefined } from "@mrnote/core/web/lib/css-font-family.ts";
+import { spreadsheetFileFaceName } from "@mrnote/core/web/lib/spreadsheet/file-face-name.ts";
 import { excelCutFamilyEmboldens } from "@mrnote/core/web/lib/office-fonts/excel-cut-families.ts";
 import { ensureOfficeFauxBoldProbe, officeFamilyHasNoBold } from "@mrnote/core/web/lib/office-fonts/faux-bold.ts";
 import { officeDigitWidth } from "@mrnote/core/web/lib/spreadsheet/grid-sizing.ts";
@@ -148,10 +149,7 @@ function buildCellStyleCss(
   //    while WPS drew it tight.
   const storedFace =
     typeof style.fontFamily === "string" ? style.fontFamily.trim() : "";
-  const safeFace = storedFace
-    .replace(/["'\\;{}()]/g, "")
-    .slice(0, 200)
-    .trim();
+  const safeFace = spreadsheetFileFaceName(storedFace);
   const fontFamily = spreadsheetFontFamilyWithAssets(safeFace
     ? spreadsheetFontStackWithAssets(safeFace,fontAliases,style)
     : style.themeFontRole === "heading"

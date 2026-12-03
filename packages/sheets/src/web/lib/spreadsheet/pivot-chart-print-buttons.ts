@@ -12,10 +12,12 @@
  *   its field's name in black Calibri 10 pt from the box's left edge, the
  *   baseline 2.67 pt over the box's bottom; no dropdown arrow is printed (the
  *   arrow's room stays in the box);
- * - the filter and value buttons stand in one row from (8, 6) of the chart
- *   area, the axis (category) buttons in one row from 8 pt in and 6 pt over
- *   its bottom, side by side;
- * - a top row takes 19.78 pt off the top of what the chart lays its plot,
+ * - the value buttons stand in one row from (8, 6) of the chart area; filter
+ *   buttons in a row of their own from (4, 6), the value row then 19.78 pt
+ *   lower (lookwin lw187/p187, R518-X29's PivotChart with a filter and a
+ *   value field); the axis (category) buttons in one row from 8 pt in and
+ *   6 pt over its bottom, side by side;
+ * - each top row takes 19.78 pt off the top of what the chart lays its plot,
  *   legend and titles out in; an axis row, or the Expand/Collapse Entire Field
  *   buttons of a chart with two or more axis fields (which do not print), the
  *   same off its bottom. Hide All (`dropZonesVisible` 0, or no c14 part at
@@ -38,6 +40,8 @@
 /** The printed box, in points. */
 export const PIVOT_PRINT_BUTTON_HEIGHT_PT = 13.78;
 export const PIVOT_PRINT_BUTTON_LEFT_PT = 8;
+/** The filter row's left (lw187/p187: 4 pt where the value row's is 8). */
+export const PIVOT_PRINT_FILTER_BUTTON_LEFT_PT = 4;
 export const PIVOT_PRINT_BUTTON_EDGE_PT = 6;
 /** What a row of buttons takes off the chart's layout. */
 export const PIVOT_PRINT_BUTTON_ROW_ROOM_PT = 19.78;
@@ -116,6 +120,51 @@ export function pivotPrintFieldNameAsWritten(name: string, header: unknown): str
   return typeof header === "string" && header !== name && header.trim() === name ? header : name;
 }
 
+/** A PivotTable's cache field names by source column, and where its source lies. */
+export interface PivotPrintCacheFields {
+  names: ReadonlyMap<number, string>;
+  sourceSheetName?: string;
+  sourceRef?: string;
+}
+
+/**
+ * The cache fields a PivotTable kept as the file wrote it names its
+ * PivotChart's printed buttons by: the window's own authority (`native`), or
+ * -- one the window does not model and drops on load -- the file's reading of
+ * it (`asRead`), which the page still holds for the save. R480-X04's cache has
+ * 136 fields, past the 128 the window edits: its buttons printed "Field14",
+ * "Field3" and "Field11" where Windows Excel prints "ADT", "Surface" and
+ * "Applied Thickness " (lookwin lw188/tp-truth), and the legend under the
+ * narrower button stood 37 pt right of Excel's. Names for display only: an
+ * authority read here is nothing to edit by.
+ */
+export function pivotPrintCacheFields(native: unknown, asRead?: unknown): PivotPrintCacheFields | null {
+  for (const candidate of [native, asRead]) {
+    if (!candidate || typeof candidate !== "object") continue;
+    const record = candidate as { fields?: unknown; sourceSheetName?: unknown; sourceRef?: unknown };
+    if (!Array.isArray(record.fields)) continue;
+    const names = new Map<number, string>();
+    for (const field of record.fields as unknown[]) {
+      if (!field || typeof field !== "object") continue;
+      const { name, sourceIndex } = field as { name?: unknown; sourceIndex?: unknown };
+      if (
+        typeof name === "string" && name !== "" && name.length <= 255 &&
+        typeof sourceIndex === "number" && Number.isInteger(sourceIndex) && sourceIndex >= 0 &&
+        !names.has(sourceIndex)
+      ) {
+        names.set(sourceIndex, name);
+      }
+    }
+    if (names.size === 0) continue;
+    return {
+      names,
+      ...(typeof record.sourceSheetName === "string" ? { sourceSheetName: record.sourceSheetName } : {}),
+      ...(typeof record.sourceRef === "string" ? { sourceRef: record.sourceRef } : {}),
+    };
+  }
+  return null;
+}
+
 export interface PivotPrintButton {
   text: string;
   /** Its box's left and top in the chart area, and its width, in points. */
@@ -175,15 +224,17 @@ export function pivotChartPrintButtons(
   const buttons: PivotPrintButton[] = [];
   const dropdown = (name: string): "filtered" | "dropdown" =>
     fields.filtered?.includes(name) ? "filtered" : "dropdown";
-  let left = PIVOT_PRINT_BUTTON_LEFT_PT;
+  let roomTopPt = 0;
   for (const [names, valueRow] of [[fields.filters, false], [fields.values, true]] as const) {
+    let rowLeft = valueRow ? PIVOT_PRINT_BUTTON_LEFT_PT : PIVOT_PRINT_FILTER_BUTTON_LEFT_PT;
     for (const name of names) {
-      const next = button(name, valueRow ? "value" : dropdown(name), left, PIVOT_PRINT_BUTTON_EDGE_PT);
+      const next = button(name, valueRow ? "value" : dropdown(name), rowLeft, PIVOT_PRINT_BUTTON_EDGE_PT + roomTopPt);
       buttons.push(next);
-      left += next.widthPt;
+      rowLeft += next.widthPt;
     }
+    if (names.length) roomTopPt += PIVOT_PRINT_BUTTON_ROW_ROOM_PT;
   }
-  const roomTopPt = buttons.length ? PIVOT_PRINT_BUTTON_ROW_ROOM_PT : 0;
+  let left = PIVOT_PRINT_BUTTON_LEFT_PT;
   const axisTop = heightPt - PIVOT_PRINT_BUTTON_EDGE_PT - PIVOT_PRINT_BUTTON_HEIGHT_PT;
   left = PIVOT_PRINT_BUTTON_LEFT_PT;
   for (const name of fields.axis) {
@@ -220,22 +271,15 @@ export function pivotChartPrintButtons(
   return { buttons, roomTopPt, roomBottomPt, ...(legend ? { legend } : {}) };
 }
 
-/**
- * A PivotChart prints its legend only with its legend (series) field button
- * (Windows Excel, lookwin lw121/fb and lw125/fb9): R480-X04's chart with that
- * button switched off (`dropZoneSeries` 0, the other buttons on or off),
- * Hide All (`dropZonesVisible` 0) or no c14 part printed no legend, its plot
- * still laid out beside the legend's room (right edge 495.6 pt, as with the
- * legend and no button; 453.6 with both); R476-X14's one-series chart, its
- * PivotTable with no column field (so no legend button), printed none though
- * the part states a right legend, its plot short of it alike. The chart
- * engine draws it with its legend's room and no legend (`legendRoomOnly`).
- * A chart whose PivotTable is not found prints its legend.
+/*
+ * A PivotChart prints its legend as its part states it, whichever field
+ * buttons show (Windows Excel, lookwin lw190 rereading lw121/fb, lw125/fb9 and
+ * lw187/p187): R480-X04 with its legend button off, Hide All or no c14 part
+ * printed "90 mils"/"120 mils" on the page beside (its chart spans two), the
+ * plot right edge where that legend leaves it; R476-X14 and R425-X18 printed
+ * their "Total" legend in every variant, R518-X29 its two with the series
+ * button off or Hide All. The button only stands over the legend.
  */
-export function pivotChartPrintsLegend(fields: PivotPrintButtonFields | null): boolean {
-  return Boolean(fields?.legend.length);
-}
-
 /** A PivotChart's automatic title as Windows Excel prints it where the chart
  * states no text of its own: 18 pt bold black (R476-X14, lookwin lw125/fb9:
  * Calibri Bold 18 over axes in 9 pt grey). */

@@ -263,6 +263,42 @@ function savePlace(storageKey: string, place: PalettePlace): void {
   }
 }
 
+/**
+ * Whether the palette's editor can be seen: its anchor is in the page and neither it nor what holds it is hidden.
+ * No anchor (an editor that floats it over the viewport on purpose): shown, as before.
+ */
+export function paletteAnchorShown(anchor: HTMLElement | null): boolean {
+  if (!anchor) return true;
+  if (!anchor.isConnected) return false;
+  const check = (anchor as HTMLElement & { checkVisibility?: (options?: Record<string, boolean>) => boolean }).checkVisibility;
+  if (typeof check === "function") return check.call(anchor, { visibilityProperty: true, contentVisibilityAuto: true });
+  const view = anchor.ownerDocument.defaultView;
+  for (let node: Element | null = anchor; node; node = node.parentElement) {
+    if (node instanceof HTMLElement && node.hidden) return false;
+    const style = view?.getComputedStyle(node);
+    if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+  }
+  return true;
+}
+
+/** Follows paletteAnchorShown as the anchor is shown and hidden (a tab switched: its size goes to 0 and back). */
+function usePaletteAnchorShown(anchor: HTMLElement | null): boolean {
+  const [shown, setShown] = useState(() => paletteAnchorShown(anchor));
+  useEffect(() => {
+    const check = () => setShown(paletteAnchorShown(anchor));
+    check();
+    if (!anchor) return undefined;
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    observer?.observe(anchor);
+    const timer = window.setInterval(check, 1000);
+    return () => {
+      observer?.disconnect();
+      window.clearInterval(timer);
+    };
+  }, [anchor]);
+  return shown;
+}
+
 /** The window the anchor is in (its body is the room), else the viewport. */
 function paletteHostFor(anchor: HTMLElement | null): PaletteHost | null {
   if (typeof document === "undefined") return null;
@@ -395,6 +431,10 @@ export function OfficePenPalette({
 }: OfficePenPaletteProps) {
   const t = useTranslations("console-notebooks");
   const drawWithTouch = useDrawWithTouch();
+  // Only while its editor can be seen: an editor kept alive behind another tab (the tabs design keeps hidden tabs
+  
+  // the arrow / pen / box / T / x bar over the "new agent" tab was a hidden document's palette, fixed to the page).
+  const anchorShown = usePaletteAnchorShown(anchor);
   // The window the palette floats over (read from the page once per anchor).
   const host = useMemo(() => paletteHostFor(anchor), [anchor]);
   const [bounds, setBounds] = useState<PaletteBounds | null>(null);
@@ -1107,6 +1147,7 @@ export function OfficePenPalette({
     </>
   );
 
+  if (!anchorShown) return null;
   const zoomPen = selectedPen;
   return (
     <>

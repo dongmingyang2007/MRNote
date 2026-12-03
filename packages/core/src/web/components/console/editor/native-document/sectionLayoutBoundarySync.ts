@@ -24,6 +24,7 @@ import {
   type CollaborativeDocumentSectionMutation,
 } from "./collaborationDocumentAttrs";
 import { MRNOTE_BLOCK_IDENTITY_META } from "./blockIds";
+import { READ_ONLY_TRUSTED_MUTATION_META } from "./readOnlyTransactionAuthority";
 import { imeReplayingAppendTransaction } from "./imeCompositionGuard";
 import { normalizeSectionLayouts, type SectionLayout } from "./sectionLayouts";
 
@@ -152,11 +153,33 @@ type YSyncMeta = { isChangeOrigin?: boolean; isUndoRedoOperation?: boolean };
  * y-sync change is a peer's, and the canonical room's history and peer
  * changes carry their attributes themselves.
  */
+/** `window.__docsPartArrivalAuthoredOn = true` reads a part's arrival as an
+ * authored break edit, as before (A/B). */
+function partArrivalReadAsAuthoredOn(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    (window as Window & { __docsPartArrivalAuthoredOn?: boolean }).__docsPartArrivalAuthoredOn === true
+  );
+}
+
 export function authoredBatchRoot(root: Transaction): boolean {
   if (
     root.getMeta(PAGINATION_REBALANCE_META) ||
     root.getMeta(CANONICAL_REMOTE_META) ||
     root.getMeta(COLLABORATIVE_DOCUMENT_ATTRS_REMOTE_META)
+  ) {
+    return false;
+  }
+  // A later part of a Word document held as parts, appended or merged in
+  // (lib/document-page-parts): the document's own sections arriving, no
+  // break the author inserted. Read as one, every break of the part was
+  // "new" and the section page numbering starts at moved past them to the
+  // last section (corpus R509-D06 imported as parts: pageNumberStartSection
+  // 3 saved as 16).
+  const trusted = root.getMeta(READ_ONLY_TRUSTED_MUTATION_META);
+  if (
+    (trusted === "document-part-load" || trusted === "document-part-merge") &&
+    !partArrivalReadAsAuthoredOn()
   ) {
     return false;
   }

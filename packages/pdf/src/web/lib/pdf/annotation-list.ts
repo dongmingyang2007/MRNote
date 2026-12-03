@@ -28,6 +28,8 @@
  * their own affordance, not a comment).
  */
 
+import { stripInternalMarkers } from "@mrnote/core/web/components/search/searchText.ts";
+
 /** The annotation kinds the consolidated list can hold, in display order. */
 export const ANNOTATION_LIST_KINDS = [
   "highlight",
@@ -132,18 +134,24 @@ const NATIVE_ORDER_OFFSET = 1_000_000;
 /** Max characters kept for a row's preview label (longer text is ellipsised). */
 export const ANNOTATION_PREVIEW_MAX = 80;
 
-/**
- * Collapse whitespace, strip leading/trailing space, and hard-cap a preview
- * string to {@link ANNOTATION_PREVIEW_MAX} characters (appending an ellipsis when
- * truncated). NOT HTML escaping — the renderer must place the result into a text
- * node. Returns "" for non-string / empty input.
- */
+
+
+
+
+
+
+
+
+
+
+
+
 export function annotationPreview(
   value: unknown,
   max = ANNOTATION_PREVIEW_MAX,
 ): string {
   if (typeof value !== "string") return "";
-  const flat = value.replace(/\s+/g, " ").trim();
+  const flat = stripInternalMarkers(value).replace(/\s+/g, " ").trim();
   const cap = Number.isInteger(max) && max > 0 ? max : ANNOTATION_PREVIEW_MAX;
   if (flat.length <= cap) return flat;
   return `${flat.slice(0, cap).trimEnd()}…`;
@@ -156,7 +164,7 @@ export function annotationPreview(
  */
 export function annotationFullText(value: unknown): string {
   if (typeof value !== "string") return "";
-  return value
+  return stripInternalMarkers(value)
     .replace(/\r\n?/g, "\n")
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
     .trim();

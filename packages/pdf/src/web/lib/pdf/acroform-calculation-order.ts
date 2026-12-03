@@ -90,7 +90,7 @@ export async function readCalculationOrderFromBytes(
   bytes: ArrayBuffer | Uint8Array,
 ): Promise<string[]> {
   try {
-    const { loadPdfForInspection } = await import("./encrypted-guard");
+    const { loadPdfForInspection } = await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts");
     const doc = await loadPdfForInspection(bytes, { updateMetadata: false });
     if (!doc) return [];
     return readCalculationOrder(doc);

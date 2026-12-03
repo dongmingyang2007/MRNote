@@ -878,7 +878,29 @@ export function spreadsheetChartLiveFromStoredCells(
     membersByOwner.set(owner, members);
     return members;
   };
+  // The last row any stored cell or legacy array member of a sheet reaches:
+  // below it a cell is no cell and no array member, so it reads blank without
+  // a lookup. A series down 'Content Analysis'!$D$66:$D$1048576 (R528-X29, a
+  // chart anchored at the sheet's last rows) is a million cells, and keying
+  
+  const lastRowByOwner = new Map<SpreadsheetChartStoredSheet, number>();
+  const lastRowOf = (owner: SpreadsheetChartStoredSheet): number => {
+    let last = lastRowByOwner.get(owner);
+    if (last !== undefined) return last;
+    last = 0;
+    for (const key of Object.keys(owner.cells)) {
+      const row = Number.parseInt(key, 10);
+      if (Number.isFinite(row) && row > last) last = row;
+    }
+    for (const key of arrayMembers(owner)) {
+      const row = Number.parseInt(key, 10);
+      if (Number.isFinite(row) && row > last) last = row;
+    }
+    lastRowByOwner.set(owner, last);
+    return last;
+  };
   const cellOf = (owner: SpreadsheetChartStoredSheet, row: number, col: number) => {
+    if (row > lastRowOf(owner)) return undefined;
     const cell = owner.cells[`${row}:${col}`];
     if (
       (!cell || (!cell.formula && String(cell.value ?? "") === "" && cell.chartValueCache === undefined)) &&

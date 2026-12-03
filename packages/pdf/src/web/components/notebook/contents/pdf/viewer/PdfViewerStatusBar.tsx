@@ -12,6 +12,7 @@ import {
 } from "@mrnote/core/web/components/office-ribbon/OfficeStatusBar.tsx";
 import { MIN_SCALE, MAX_SCALE } from "./zoomScale";
 import type { useTranslations } from "@mrnote/core/host/next-intl.tsx";
+import type { ReactNode } from "react";
 
 export interface PdfViewerStatusBarProps {
   t: ReturnType<typeof useTranslations<"console-notebooks">>;
@@ -29,6 +30,10 @@ export interface PdfViewerStatusBarProps {
   presentationActive: boolean;
   visiblePageCount: number;
   applyContinuousZoomScale: (nextScale: number) => void;
+   
+  right?: ReactNode;
+   
+  views?: ReactNode;
 }
 
 export function PdfViewerStatusBar({
@@ -46,6 +51,8 @@ export function PdfViewerStatusBar({
   presentationActive,
   visiblePageCount,
   applyContinuousZoomScale,
+  right,
+  views,
 }: PdfViewerStatusBarProps) {
   return (
     !loading && !presentationActive ? (
@@ -60,6 +67,8 @@ export function PdfViewerStatusBar({
         // announce themselves (their own role="status").
         ariaLive="off"
         data={{ "data-pdf-chrome": "bottom" }}
+        right={right}
+        views={views}
         left={
           <span data-testid="pdf-status-page">
             {currentPageLabel

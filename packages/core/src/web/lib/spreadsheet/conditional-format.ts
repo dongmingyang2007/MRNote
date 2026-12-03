@@ -998,7 +998,7 @@ export const CONDITIONAL_ICON_PRINTED_TEXT_SHIFT_PX = 16;
  * plain number still shows). 0 without an icon, or with Show Icon Only.
  */
 export function conditionalIconTextAllowancePx(
-  icon: ConditionalIcon | undefined,
+  icon: Pick<ConditionalIcon, "iconOnly"> | undefined,
   cellPaddingPx: number,
 ): number {
   return icon && !icon.iconOnly ? Math.max(0, CONDITIONAL_ICON_TEXT_INSET_PX - cellPaddingPx) : 0;

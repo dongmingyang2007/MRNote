@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Tùy chỉnh",
  "zoom.levels": "Mức thu phóng",
+ "webBuild.staleTitle": "Trang web đã được cập nhật",
+ "webBuild.reload": "Tải lại trang",
  "dialog.close": "Đóng",
  "toast.close": "Đóng thông báo",
  "button.confirm": "OK",

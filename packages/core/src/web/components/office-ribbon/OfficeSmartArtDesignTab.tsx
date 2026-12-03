@@ -330,7 +330,11 @@ export interface OfficeSmartArtDesignTabPreserved {
   onMoveDown?: () => void;
 }
 
+export type OfficeSmartArtDesignGroup = "create" | "layouts" | "styles" | "shapes" | "reset";
+
 export interface OfficeSmartArtDesignTabProps {
+  /** Only these groups (a host that shows the tab in parts, as the canvas's ribbon folds them); all by default. */
+  groups?: readonly OfficeSmartArtDesignGroup[];
   /** `"presentation"` → `presentation-ribbon-smartart-…`, and so on. */
   testIdPrefix: string;
   /**

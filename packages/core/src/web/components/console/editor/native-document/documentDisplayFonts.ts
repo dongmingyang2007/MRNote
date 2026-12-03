@@ -31,6 +31,8 @@ import { captureSavedPageHotCacheScope, isSavedPageHotCacheScopeCurrent } from "
 import {readWordFontSourceContext, resolveDocumentWordLineBox, prepareDocumentWordLineBoxStyles, documentWordLineBoxStyleKey,
   WORD_LINE_METRICS_TARGET, WORD_LINE_FRACTION_PROPERTY, type WordFontSourceContext, type WordLineMetricsTarget} from "./documentWordLineMetrics";
 
+import { DOCUMENT_FIELD_NODE_NAME } from "./documentFieldValues";
+
 export const DOCUMENT_DISPLAY_FONT_BINDINGS_EVENT = "mrnote:document-display-font-bindings-changed";
 export type DocumentDisplayFontFailure = "timeout" | "receipt" | "font" | "request" |
   "font-characters" | "font-characters-timeout" | "font-characters-source" |
@@ -160,7 +162,24 @@ export function documentDisplayFontEastAsianAliasFamilies(
 /** Atom formatting lives in its canonical carrier; never recreate authored marks. */
 function displayFontRanges(state: EditorState, start = 0, end = state.doc.content.size) {
   const ranges = documentFontScriptRanges(state, start, end).map(range => ({...range, marks: range.node.marks, isBreak: false}));
+  // A field's result is drawn in the run formatting its marks give (a Zotero
+  // citation, a PAGE number): a face Word lacks is Word's pick for it there
+  // as in the text around it. Left out, the citations of corpus R535-D44
+  // ("Avenir Next", which Windows Word sets in the theme's Calibri) were drawn
+  // in the family's own stand-in, wider and on a taller line than the
+  // sentence holding them: 13 pages for Word's 12.
+  // `window.__docsFieldDisplayFontOff = true` (A/B): fields keep their marks' face.
+  const fieldsToo = typeof window === "undefined" ||
+    (window as Window & { __docsFieldDisplayFontOff?: boolean }).__docsFieldDisplayFontOff !== true;
   state.doc.nodesBetween(start, end, (node, from) => {
+    if (fieldsToo && node.type.name === DOCUMENT_FIELD_NODE_NAME) {
+      const primary = node.marks.find(mark => mark.type.name === "fontFamily");
+      if (primary) {
+        ranges.push({from, to: from + node.nodeSize, node, slot: "primary", marks: node.marks, isBreak: true,
+          value: documentFontDescriptor(primary.attrs.family, primary.attrs.face)});
+      }
+      return false;
+    }
     if (node.type.name !== "hardBreak") return;
     let formats;
     try { formats = normalizeDocxBreakRunMarks(node.attrs.docxRunMarks); }

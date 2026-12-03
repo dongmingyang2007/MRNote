@@ -4,7 +4,7 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import * as Y from "yjs";
-import { applyJsonDelta, createJsonCollaborationHistory, jsonEquals, yToJson, type JsonValue } from "@mrnote/core/web/lib/collab/json-crdt.ts";
+import { applyWorkbookJsonDelta, createJsonCollaborationHistory, jsonEquals, yToJson, type JsonValue } from "@mrnote/core/web/lib/collab/json-crdt.ts";
 import { cellMapChangesSince } from "@mrnote/core/web/lib/spreadsheet/cell-map-lineage.ts";
 
 /**
@@ -82,11 +82,11 @@ export function invertSheetOwnHistory<T extends { id: string }>(
   const asJson = (value: SheetOwnHistoryState<T>) => value as unknown as Record<string, JsonValue>;
   let history: ReturnType<typeof createJsonCollaborationHistory> | null = null;
   try {
-    doc.transact(() => applyJsonDelta(root, asJson(before), {}));
+    doc.transact(() => applyWorkbookJsonDelta(root, asJson(before), {}));
     history = createJsonCollaborationHistory(root, { localOrigin: origin, canWrite: () => true });
-    doc.transact(() => applyJsonDelta(root, asJson(after), asJson(before)), origin);
+    doc.transact(() => applyWorkbookJsonDelta(root, asJson(after), asJson(before)), origin);
     history.stopCapturing();
-    doc.transact(() => applyJsonDelta(root, asJson(current), asJson(after)), "later-peer-state");
+    doc.transact(() => applyWorkbookJsonDelta(root, asJson(current), asJson(after)), "later-peer-state");
     if (!history.undo()) return null;
     const result = yToJson(root) as unknown as SheetOwnHistoryState<T>;
     return jsonEquals(result as unknown as JsonValue, current as unknown as JsonValue) ? null : result;

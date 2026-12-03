@@ -27,22 +27,19 @@ import {
 import { useTranslations } from "../../../../host/next-intl";
 import type { Editor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import {
-  MessageSquarePlus,
-  Trash2,
-} from "../../office-ribbon/icons/houseIcons";
 
 import { OfficeCommentMessageActions } from "../../office-comments/OfficeCommentMessageActions";
 import {
   OfficeCommentThread,
   OfficeCommentsPane,
+  type OfficeCommentFilterId,
   type OfficeCommentMessageAdapter,
   type OfficeCommentPaneAdapter,
   type OfficeCommentsClassNames,
   type OfficeCommentThreadAdapter,
 } from "../../office-comments/OfficeCommentsPane";
+import { CommentComposer } from "../../office-comments/CommentComposer";
 import {
-  MentionTextarea,
   useCommentMentions,
 } from "../../office-comments/CommentMentions";
 import { useSelfCollabIdentity } from "../../../lib/collab/self-identity";
@@ -71,6 +68,8 @@ import { isImeCompositionActive } from "./native-document/imeCompositionGuard";
 import { useCurrentPageId } from "./PageIdContext";
 import { pageInterfaceLocale } from "../../../lib/i18n/content-locale";
 import { embedAllowsManagingComment, embedShowsComment } from "../../../lib/embed/session-access";
+import { reviewerKey } from "./native-document/trackChangesExtension";
+import { useDocumentReviewerFilter } from "./native-document/useDocumentReviewerFilter";
 
 interface CommentsPanelProps {
   editor: Editor;
@@ -94,7 +93,7 @@ type RuntimeEditor = Editor & {
 
 type CommentDraftKeyAction = "submit" | "discard" | null;
 type CommentViewMode = "contextual" | "list";
-type CommentFilter = "all" | "active" | "resolved";
+type CommentFilter = OfficeCommentFilterId;
 
 interface CommentThreadsSnapshot {
   doc: ProseMirrorNode;
@@ -596,6 +595,7 @@ export default function CommentsPanel({
       effectiveReactionActor?.name,
       reactionActorId,
       publishCurrentSnapshot,
+      documentId,
     ],
   );
 
@@ -839,10 +839,23 @@ export default function CommentsPanel({
     [snapshot.doc, snapshot.threads],
   );
 
+  // Show Markup > Specific People (session only, shared with the Reviewing
+  // pane and the ribbon): a hidden reviewer's threads are not shown, as Word
+  // hides their balloons (cp1-reviewers-ui).
+  const reviewerFilter = useDocumentReviewerFilter(editor, {
+    label: t("toolbar.reviewersFilter"),
+    allLabel: t("toolbar.allReviewers"),
+    withoutName: t("toolbar.reviewerWithoutName"),
+  });
+  const hiddenReviewers = reviewerFilter.hidden;
   const paneItems = useMemo<CommentPaneItem[]>(() => {
+    const hidden = new Set(hiddenReviewers);
     // An embedded ONLYOFFICE config's commentGroups.view: the threads of
     // other groups' people are not listed.
-    return snapshot.threads.filter((thread) => embedShowsComment(thread.comments[0]?.author, author)).map((thread) => {
+    return snapshot.threads.filter((thread) =>
+      embedShowsComment(thread.comments[0]?.author, author) &&
+      (hidden.size === 0 || !hidden.has(reviewerKey(thread.comments[0]?.author))),
+    ).map((thread) => {
       const ranges = commentRangesFor(snapshot.doc, thread.id);
       const firstRange = ranges[0];
       const excerpt = firstRange
@@ -857,20 +870,44 @@ export default function CommentsPanel({
         thread,
       };
     });
-  }, [author, snapshot.doc, snapshot.threads, t]);
+  }, [author, hiddenReviewers, snapshot.doc, snapshot.threads, t]);
 
   const visibleItems = useMemo(() => {
-    if (viewMode === "contextual") {
-      return paneItems.filter((item) => !item.thread.resolved);
+    // Contextual view hides the resolved threads (Word); the filter applies in
+    
+    const shown =
+      viewMode === "contextual"
+        ? paneItems.filter((item) => !item.thread.resolved)
+        : paneItems;
+    if (filter === "open") return shown.filter((item) => !item.thread.resolved);
+    if (filter === "resolved") return shown.filter((item) => item.thread.resolved);
+    if (filter === "mentions") {
+      const selfId = mentions?.selfId;
+      if (!mentions || !selfId) return [];
+      return shown.filter((item) =>
+        item.thread.comments.some((comment) =>
+          mentions.resolve(comment.text ?? "").some((span) => span.userId === selfId),
+        ),
+      );
     }
-    if (filter === "active") {
-      return paneItems.filter((item) => !item.thread.resolved);
-    }
-    if (filter === "resolved") {
-      return paneItems.filter((item) => item.thread.resolved);
-    }
-    return paneItems;
-  }, [filter, paneItems, viewMode]);
+    return shown;
+  }, [filter, mentions, paneItems, viewMode]);
+
+  // A thread the reader selects (its anchor in the text, next / previous, a
+  // notification or link) is shown even when the filter or the contextual view
+  
+  // Only a new selection does this; choosing a filter keeps the selection.
+  const hiddenSelectionRef = useRef({ paneItems, visibleItems });
+  hiddenSelectionRef.current = { paneItems, visibleItems };
+  useEffect(() => {
+    if (!activeThreadId) return;
+    const { paneItems: all, visibleItems: shown } = hiddenSelectionRef.current;
+    if (shown.some((item) => item.thread.id === activeThreadId)) return;
+    const selected = all.find((item) => item.thread.id === activeThreadId);
+    if (!selected) return;
+    setFilter("all");
+    if (selected.thread.resolved) setViewMode("list");
+  }, [activeThreadId]);
 
   const effectiveActiveThreadId = useMemo(() => {
     if (showNewComposer) return null;
@@ -1096,135 +1133,61 @@ export default function CommentsPanel({
   // instead of above a second card nested in this one.
   const paneLead = (
     <>
-      <div className="comments-panel-view-controls">
-        <div
-          className="comments-panel-view-switch"
-          role="group"
-          aria-label={t("comments.view")}
-        >
-          <button
-            type="button"
-            aria-pressed={viewMode === "contextual"}
-            onClick={() => {
-              setViewMode("contextual");
-              setShowNewComposer(false);
-            }}
-          >
-            {t("comments.contextualView")}
-          </button>
-          <button
-            type="button"
-            aria-pressed={viewMode === "list"}
-            onClick={() => {
-              setViewMode("list");
-              setShowNewComposer(false);
-            }}
-          >
-            {t("comments.listView")}
-          </button>
-        </div>
-        {viewMode === "list" ? (
-          <select
-            aria-label={t("comments.filter")}
-            value={filter}
-            onChange={(event) => setFilter(event.target.value as CommentFilter)}
-          >
-            <option value="all">{t("comments.allComments")}</option>
-            <option value="active">{t("comments.activeComments")}</option>
-            <option value="resolved">{t("comments.resolvedComments")}</option>
-          </select>
-        ) : null}
-        <button
-          type="button"
-          className="comments-panel-new"
-          data-testid="comments-panel-new"
-          aria-keyshortcuts="Control+Alt+M Meta+Alt+A Meta+Alt+M Meta+Shift+M"
-          disabled={selectionEmpty || !writable}
-          title={selectionEmpty ? t("comments.selectToComment") : undefined}
-          onClick={openNewComposer}
-        >
-          <MessageSquarePlus size={16} aria-hidden />
-          {t("comments.newComment")}
-        </button>
-        <button
-          type="button"
-          className="comments-panel-icon-button"
-          data-testid="comments-panel-delete-all"
-          disabled={
-            snapshot.threads.length === 0 || !writable || hasPreserveOnlyThread
-          }
-          onClick={removeAllThreads}
-          aria-label={t("comments.deleteAll")}
-          title={t("comments.deleteAll")}
-        >
-          <Trash2 size={16} aria-hidden />
-        </button>
-      </div>
-
       <div
         className="comments-panel-composer"
         hidden={!showNewComposer}
         data-testid="comments-panel-new-composer"
       >
-        <MentionTextarea
+        { }
+        <CommentComposer
+          standalone
           mentions={mentions}
-          ref={composerRef}
-          className="comments-panel-textarea"
-          data-testid="comments-panel-composer"
-          rows={3}
+          inputRef={composerRef}
+          testId="comments-panel-composer"
+          submitTestId="comments-panel-add"
           value={draft}
           placeholder={
             selectionEmpty
               ? t("comments.selectToComment")
               : t("comments.composerPlaceholder")
           }
-          disabled={selectionEmpty || !writable}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
+          locked={selectionEmpty || !writable}
+          lockedReason={t("comments.selectToComment")}
+          sendLabel={t("comments.post")}
+          cancelLabel={t("comments.cancel")}
+          onChange={setDraft}
+          onSubmit={addComment}
+          onCancel={() => {
+            setDraft("");
+            newComposerAnchorRef.current = null;
+            setAnchorChanged(false);
+            if (snapshot.threads.length > 0) setShowNewComposer(false);
+          }}
+          onKeyDownFirst={(event) => {
             const action = commentDraftKeyAction(editor, event);
-            if (action === null) return;
+            if (action === null) return false;
             event.preventDefault();
             event.stopPropagation();
             if (action === "discard") {
               setDraft("");
               if (snapshot.threads.length > 0) setShowNewComposer(false);
-              return;
+              return true;
             }
             addComment();
+            return true;
           }}
-          aria-keyshortcuts="Meta+Enter Control+Enter Escape"
+          banner={
+            anchorChanged ? (
+              <p
+                className="comments-panel-composer-error"
+                role="alert"
+                data-testid="comments-panel-anchor-changed"
+              >
+                {t("comments.anchorChanged")}
+              </p>
+            ) : null
+          }
         />
-        {anchorChanged ? (
-          <p
-            className="comments-panel-composer-error"
-            role="alert"
-            data-testid="comments-panel-anchor-changed"
-          >
-            {t("comments.anchorChanged")}
-          </p>
-        ) : null}
-        <div className="comments-panel-composer-actions">
-          <button
-            type="button"
-            onClick={() => {
-              setDraft("");
-              newComposerAnchorRef.current = null;
-              setAnchorChanged(false);
-              if (snapshot.threads.length > 0) setShowNewComposer(false);
-            }}
-          >
-            {t("comments.cancel")}
-          </button>
-          <button
-            type="button"
-            className="comments-panel-add"
-            data-testid="comments-panel-add"
-            disabled={selectionEmpty || !writable || !draft.trim()}
-            onClick={addComment}
-          >
-            {t("comments.post")}
-          </button>
-        </div>
       </div>
     </>
   );
@@ -1260,11 +1223,54 @@ export default function CommentsPanel({
           activeItemKey={effectiveActiveThreadId}
           beforeList={paneLead}
           classNames={commentsClassNames}
-          emptyHint={
-            filter === "resolved"
-              ? t("comments.noResolvedComments")
-              : t("comments.empty")
+          controls={{
+            moreLabel: t("officeComments.more"),
+            filter: {
+              value: filter,
+              options: mentions ? ["all", "open", "resolved", "mentions"] : ["all", "open", "resolved"],
+              labels: {
+                all: t("officeComments.filter.all"),
+                open: t("officeComments.filter.open"),
+                resolved: t("officeComments.filter.resolved"),
+                mentions: t("officeComments.filter.mentions"),
+              },
+              ariaLabel: t("officeComments.filter.label"),
+              onChange: setFilter,
+            },
+            reviewers: reviewerFilter.control ?? undefined,
+            view: {
+              value: viewMode,
+              heading: t("officeComments.viewHeading"),
+              labels: {
+                contextual: t("officeComments.view.contextual"),
+                list: t("officeComments.view.list"),
+              },
+              onChange: (mode) => {
+                setViewMode(mode);
+                setShowNewComposer(false);
+              },
+            },
+            deleteAll: {
+              label: t("officeComments.deleteAll"),
+              disabled:
+                snapshot.threads.length === 0 || !writable || hasPreserveOnlyThread,
+              onSelect: removeAllThreads,
+              testId: "comments-panel-delete-all",
+            },
+          }}
+          emptyState={
+            filter === "all"
+              ? { title: t("officeComments.empty"), hint: t("officeComments.hint.docs") }
+              : { title: t("officeComments.emptyFiltered") }
           }
+          newAction={{
+            label: t("officeComments.newComment"),
+            disabled: selectionEmpty || !writable,
+            disabledReason: t("comments.selectToComment"),
+            onClick: openNewComposer,
+            testId: "comments-panel-new",
+            keyShortcuts: "Control+Alt+M Meta+Alt+A Meta+Alt+M Meta+Shift+M",
+          }}
           items={visibleItems}
           labels={{
             allComments: t("comments.allComments"),

@@ -427,6 +427,17 @@ export function nativeGridLatinLocale(locale: string): boolean {
   return !/^(?:zh|ja|ko)(?:[-_]|$)/i.test(locale);
 }
 
+/**
+ * The face a Western UI's Windows Excel draws and prints a theme-bound Normal
+ * font in where its record states one of these charsets, in place of the
+ * theme slot's Latin face (lookwin p143x09: Arial, Calibri or Times New Roman
+ * records stating 177 or 178 under an Aptos Narrow, Calibri or Times New Roman
+ * theme, its Hebr/Arab faces Times New Roman or Courier New, all print in
+ * Arial: default columns 72 px, rows 114 dots; R503-X09). The API's
+ * OFFICE_THEME_SCRIPT_FACES.
+ */
+export const OFFICE_THEME_SCRIPT_FACES: Readonly<Record<number, string>> = { 177: "Arial", 178: "Arial" };
+
 
 
 
@@ -446,11 +457,15 @@ export function nativeGridLatinLocale(locale: string): boolean {
 
 
 export function nativeGridFontForLocale<
-  F extends { family: string; themeRole?: "major" | "minor"; bodyFamily?: string; headingFamily?: string },
+  F extends { family: string; themeRole?: "major" | "minor"; bodyFamily?: string; headingFamily?: string; scriptCharset?: number },
 >(font: F, fonts: SpreadsheetThemeFontSet, locale: string): F {
   const tag = locale.toLowerCase();
   if (!tag.startsWith("zh") || /-(?:tw|hk|mo|hant)\b/.test(tag)) {
     if (!nativeGridLatinLocale(tag) || !font.themeRole) return font;
+    // A record stating a Hebrew or Arabic charset is drawn in that script's
+    // face, whatever its name and the slot's face (OFFICE_THEME_SCRIPT_FACES).
+    const script = font.scriptCharset === undefined ? undefined : OFFICE_THEME_SCRIPT_FACES[font.scriptCharset];
+    if (script) return { ...font, family: script, ...(font.themeRole === "major" ? { headingFamily: script } : { bodyFamily: script }) };
     const latin = (font.themeRole === "major" ? fonts.headingLatin : fonts.bodyLatin)?.trim();
     if (!latin || latin === font.family) return font;
     return {

@@ -32,9 +32,70 @@ export const WHOLE_VALUE_PATHS: readonly WholeValuePathEntry[] = [
     why: "a layout's chart's data table, as slides.*.blocks.*.data",
   },
   {
+    pattern: "slides.*.animationSequence.*.effectSettings.sound",
+    lane: "ppt",
+    why: "an animation's sound (Effect Options > Sound, GAP 1) is one source: an inline WAV, a stored file or a part of the deck's package, with its name and size -- two members' picks merged field by field name one sound and play another, or none",
+  },
+  {
     pattern: "slides.*.blocks.*.groupPath",
     lane: "ppt",
     why: "a shape's group path (outermost group to innermost) is one place in the nesting: merged two regroupings name groups that hold nothing",
+  },
+  // ppt (GAP 15): View > Handout Master / Notes Master; `placeholders` is keyed by id, so different placeholders merge
+  {
+    pattern: "handoutMaster.placeholders.*.box",
+    lane: "ppt",
+    why: "a handout / notes master placeholder's place and size [x, y, cx, cy] (GAP 15): merged entry by entry two moves at once left a box of eight numbers",
+  },
+  {
+    pattern: "handoutMaster.placeholders.*.insets",
+    lane: "ppt",
+    why: "a master placeholder's four text insets, one tuple as its box",
+  },
+  {
+    pattern: "handoutMaster.placeholders.*.outline",
+    lane: "ppt",
+    why: "a master placeholder's outline: its width and colour are one line",
+  },
+  {
+    pattern: "handoutMaster.background",
+    lane: "ppt",
+    why: "a master's background is a theme style (ref + slot) or one colour: merged field by field a theme reset and a picked colour named a colour the style does not draw",
+  },
+  {
+    pattern: "notesMaster.placeholders.*.box",
+    lane: "ppt",
+    why: "a handout / notes master placeholder's place and size [x, y, cx, cy] (GAP 15): merged entry by entry two moves at once left a box of eight numbers",
+  },
+  {
+    pattern: "notesMaster.placeholders.*.insets",
+    lane: "ppt",
+    why: "a master placeholder's four text insets, one tuple as its box",
+  },
+  {
+    pattern: "notesMaster.placeholders.*.outline",
+    lane: "ppt",
+    why: "a master placeholder's outline: its width and colour are one line",
+  },
+  {
+    pattern: "notesMaster.background",
+    lane: "ppt",
+    why: "a master's background is a theme style (ref + slot) or one colour: merged field by field a theme reset and a picked colour named a colour the style does not draw",
+  },
+  {
+    pattern: "notesMaster.bodyLevels",
+    lane: "ppt",
+    why: "the notes text's five levels (notesStyle, GAP 15) are one unkeyed list: merged entry by entry two members changing a level at once each inserted theirs and the notes text had six levels",
+  },
+  {
+    pattern: "slides.*.notesLayout.sldImg",
+    lane: "ppt",
+    why: "a notes page's own frame for its slide image [x, y, cx, cy] (Notes Layout, GAP 15 commit 3b), one tuple as a master placeholder's box",
+  },
+  {
+    pattern: "slides.*.notesLayout.body",
+    lane: "ppt",
+    why: "a notes page's own frame for its notes [x, y, cx, cy], one tuple as a master placeholder's box",
   },
   // sheet: a workbook's room is one Y doc per shard (lib/collab/workbook-shards.ts), so a sheet chart's data sits at
   // these three paths of its shard's root, not under `sheets.*`: a native chart and an imported (drawing) chart in

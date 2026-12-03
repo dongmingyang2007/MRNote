@@ -1,3 +1,8 @@
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 /**
  * The SmartArt Design commands on a deck graphic on the canvas (CANVAS-PPT-PORT P2): the canvas's SmartArt ribbon
  * (the shared OfficeSmartArtDesignTab) reads the graphic as its node tree and layout, and each of its patches is done
@@ -75,11 +80,11 @@ function memberOps(store: BoardStore, group: BoardElement, answer: readonly Pres
 /** What a command asks of the outline: the next outline (and the row to select), or null for nothing to do. */
 export type DeckOutlineChange = (outline: readonly SmartArtOutlineItem[], kind: string) => { items: SmartArtOutlineItem[]; selectedItemId?: string } | null;
 
-/**
- * The commands on one graphic run one after another, each planned from the graphic as it is when its turn comes, and
- * its answer written only while the graphic is still the one it was planned from (else planned again): two relayouts
- * in flight wrote over each other's words (the deck's PPT-012).
- */
+
+
+
+
+
 const queues = new Map<string, Promise<unknown>>();
 function queued<T>(groupId: string, run: () => Promise<T>): Promise<T> {
   const before = queues.get(groupId) ?? Promise.resolve();
@@ -154,6 +159,11 @@ function rebuildPlan(change: DeckOutlineChange, extra: { layout?: string | null;
     };
   };
 }
+
+
+
+
+
 
 export function resizeDeckSmartArt(store: BoardStore, groupId: string, box: XYWH, topKey: () => string): Promise<boolean> {
   return runOnGraphic(
@@ -258,6 +268,7 @@ export function deckSmartArtOutline(store: BoardStore, group: BoardElement): Sma
   return readSmartArtOutline(placed, group.id) ?? [];
 }
 
+
 /**
  * SmartArt Design > Convert (PowerPoint's): Convert to Shapes -- the graphic's shapes as ordinary shapes in a plain
  * group (each label's words into its shape; the deck's own presentationSmartArtMembersAsShapes), so a second Ungroup
@@ -298,6 +309,11 @@ export function convertDeckSmartArt(store: BoardStore, groupId: string, target: 
     return true;
   });
 }
+
+
+
+
+
 
 export async function withEngineRetry<T>(call: () => Promise<T>, budgetMs = 12_000, sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms))): Promise<T> {
   const { EngineUnavailableError } = await import("@/lib/engine-host/client");

@@ -7,9 +7,14 @@
  * at the PPT boundary; shared run helpers retain their existing default. */
 import * as shared from "./presentation-runs";
 export * from "./presentation-runs";
-const POINTS = Object.freeze({ fontSizePrecision: "hundredth" as const });
+// A run's explicit "not bold / not italic / no underline / no strike" (b="0" ... as the import reads it) is kept at
+// the PPT boundary too: over a bold or italic level, layout or master it is what PowerPoint draws (consistency recon
+// K6). The shared default, which the spreadsheet's and the document's shapes use, still drops it.
+const POINTS = Object.freeze({ fontSizePrecision: "hundredth" as const, keepExplicitFalse: true });
 export const normalizeRunStyle = (value: unknown) => shared.normalizeRunStyle(value, POINTS);
 export const normalizeRuns = (value: unknown) => shared.normalizeRuns(value, POINTS);
+/** {@link normalizeRuns} as the runs are drawn (`shared.normalizeDisplayRuns`, reading row 1053). */
+export const normalizeDisplayRuns = (value: unknown) => shared.normalizeDisplayRuns(value, POINTS);
 export const mergeRuns = (runs: readonly shared.TextRun[]) => shared.mergeRuns(runs, POINTS);
 export const isFlatEquivalentRuns = (runs: readonly shared.TextRun[] | undefined) => shared.isFlatEquivalentRuns(runs, POINTS);
 export const runCollectionsEqual = (a: readonly shared.TextRun[] | undefined, b: readonly shared.TextRun[] | undefined) => shared.runCollectionsEqual(a, b, POINTS);

@@ -43,7 +43,7 @@ import {
   resolveMargins,
   resolvePaperSizePoints,
   spreadsheetPaperSizeLabels,
-  spreadsheetPaperSizeOptions,
+  spreadsheetPageSetupPaperSizeOptions,
   substituteHeaderFooterTokens,
   headerFooterTextHasPicture,
   type PrintHeaderFooter,
@@ -1305,7 +1305,7 @@ export function SpreadsheetPageSetupDialog(
               data-testid="spreadsheet-ps-paper-size"
               style={{ flex: 1 }}
             >
-              {spreadsheetPaperSizeOptions(paperSize).map(({ id }) => (
+              {spreadsheetPageSetupPaperSizeOptions(paperSize).map(({ id }) => (
                 <option key={id} value={id}>
                   {spreadsheetPaperSizeLabels(id, t).title}
                 </option>

@@ -9,10 +9,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPut, ApiRequestError } from "./api";
 import { reportClientError } from "./errors/report-beacon";
 import { sameDocumentAuthorContent } from "../__cut__/m318e23f593";
-import { grownByTyping, mergeCanonicalBlocks, sameAuthoredBlock, sameAuthoredBody, type MergeBlock } from "./collab/canonical-block-merge";
+import { fillsDerivedIdentitiesOnly, grownByTyping, mergeCanonicalBlocks, sameAuthoredBlock, sameAuthoredBody, samePartReading, type MergeBlock } from "./collab/canonical-block-merge";
+import { sameJsonData } from "./same-json-value";
 import { WordPartRoom, type LostLetters } from "./collab/document-word-part-room";
 import { holdPageForPartRoom } from "./collab/part-room-hold";
-import { holdDocumentPartOwners, layoutSnapshotRows } from "./docs-layout-snapshot-store";
+import { COLLAB_WRITE_REFUSED_EVENT } from "./notebook-events";
+import { holdDocumentPartOwners, layoutSnapshotPartPending, layoutSnapshotRows } from "./docs-layout-snapshot-store";
 import type { KeptPartLayout } from "../components/console/editor/native-document/paged/layoutSnapshot";
 import type { Schema } from "@tiptap/pm/model";
 
@@ -99,9 +101,13 @@ export interface DeckPartsMarker {
   /** Parts the import read otherwise than it first wrote them, after their
    * author edited them: the author is asked, nothing is replaced. */
   readonly reimportNeeded?: readonly number[];
+  /** The deck's page was made from its first slides and its file's upload
+   * never completed (an author had edited it, so it was kept): the unread
+   * parts wait for the same file chosen again (server `sourceMissing`). */
+  readonly sourceMissing?: { readonly jobId: string };
 }
 
-const DECK_MARKER_KEYS: ReadonlySet<string> = new Set(["schema", "kind", "count", "order", "reimportNeeded"]);
+const DECK_MARKER_KEYS: ReadonlySet<string> = new Set(["schema", "kind", "count", "order", "reimportNeeded", "sourceMissing"]);
 const DECK_ENTRY_KEYS: ReadonlySet<string> = new Set(["id", "part", ...DECK_ORDER_FIELDS]);
 
 /** The body's well-formed `deckParts` marker, or null (the server's rules:
@@ -134,6 +140,10 @@ export function deckPartsMarker(content: unknown): DeckPartsMarker | null {
   if (reimport !== undefined && (
     !Array.isArray(reimport) || new Set(reimport).size !== reimport.length ||
     reimport.some((index) => typeof index !== "number" || !Number.isInteger(index) || index < 1 || index >= count)
+  )) return null;
+  const missing = marker.sourceMissing;
+  if (missing !== undefined && (
+    !isRecord(missing) || Object.keys(missing).length !== 1 || typeof missing.jobId !== "string" || !missing.jobId
   )) return null;
   return marker as unknown as DeckPartsMarker;
 }
@@ -222,14 +232,65 @@ function withoutPrivateLayoutAttrs(attrs: Record<string, unknown>): Record<strin
   return kept;
 }
 
-/** Whether the view's document attributes add nothing to the room's: only unset
- * values the room does not state. An editor fills its schema's defaults in, and
- * an opening that merely read the page wrote them as an edit (`encryptWithPassword:
- * false` on two pages nobody typed in, each moving the page's version on). */
-function attrsSayNothingNew(view: Record<string, unknown>, room: Readonly<Record<string, unknown>>): boolean {
+
+
+
+
+
+
+
+
+
+
+function attrsSayNothingNew(
+  view: Record<string, unknown>,
+  room: Readonly<Record<string, unknown>>,
+  opened: Readonly<Record<string, unknown>> | null,
+): boolean {
   return Object.entries(view).every(([key, value]) =>
-    JSON.stringify(value) === JSON.stringify(room[key]) ||
-    (!(key in room) && (value === null || value === undefined || value === false || value === "")));
+    sameJsonData(value, room[key]) ||
+    (!(key in room) && (value === null || value === undefined || value === false || value === "" ||
+      (opened !== null && key in opened && sameJsonData(value, opened[key])))));
+}
+
+/** Each block with the identities a view derives for itself left out (`anchor_id`). */
+function withoutDerivedIdentity(blocks: readonly unknown[]): unknown[] {
+  return blocks.map((block) => isRecord(block) && isRecord(block.attrs) && "anchor_id" in block.attrs
+    ? { ...block, attrs: { ...block.attrs, anchor_id: null } } : block);
+}
+
+
+
+
+
+
+
+
+
+
+
+function sameUnderSchema(left: readonly unknown[], right: readonly unknown[], schema: Schema | null | undefined): boolean {
+  if (!schema || left.length !== right.length) return false;
+  try {
+    const read = (blocks: readonly unknown[]) => schema.nodeFromJSON({ type: schema.topNodeType.name, content: withoutDerivedIdentity(blocks) });
+    return read(left).eq(read(right));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether two blocks are the same node under the room's schema (each read
+ * with its defaults filled in): the room's form of a block drawn into the
+ * view (no attribute at its default) and the editor's (each one named) are
+ * one block, not this member's change. Derived identities count here: a
+ * heading's anchor the reader changed is published. */
+function sameBlockUnderSchema(left: unknown, right: unknown, schema: Schema | null | undefined): boolean {
+  if (!schema) return false;
+  try {
+    return schema.nodeFromJSON(left).eq(schema.nodeFromJSON(right));
+  } catch {
+    return false;
+  }
 }
 
 function blockId(block: unknown): string | null {
@@ -1002,10 +1063,20 @@ export interface DocumentPartsState {
   readonly eager?: boolean;
 }
 
+/** A task of its own after a part's last pages went in (scheduler.yield where
+ * there is one: the reader's input first). */
+function nextTaskAfterPart(): Promise<void> {
+  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  if (typeof scheduler?.yield === "function") return scheduler.yield();
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 export interface UseDocumentPagePartsOptions {
   readonly pageId: string | null | undefined;
   /** The page body as saved (`autosave.page.content_json`). */
   readonly body: unknown;
+  /** The page's content version the body was read at (`autosave.page.content_version`). */
+  readonly bodyVersion?: number | null;
   /** Changes with each hydration of the editor (a reload starts over). */
   readonly hydration: number;
   /** The editor holds the hydrated body. */
@@ -1013,8 +1084,10 @@ export interface UseDocumentPagePartsOptions {
   /** The parts are saved from this view (the page is writable). */
   readonly writable: boolean;
   /** Append a part's blocks (as stored) at the end of the document; false
-   * when the editor cannot take them now. */
-  readonly appendBlocks: (blocks: readonly unknown[], partIndex?: number, keptLayout?: KeptPartLayout | null) => boolean;
+   * when the editor cannot take them now. A promise when the editor puts
+   * them in a few pages a frame (appendPartInFrames): settled once all are
+   * in; "partial" when it stopped with some of them in. */
+  readonly appendBlocks: (blocks: readonly unknown[], partIndex?: number, keptLayout?: KeptPartLayout | null) => boolean | "partial" | Promise<boolean | "partial">;
   /** The pages kept for a part (paged/layoutSnapshot), asked before it is
    * appended, handed to `appendBlocks`. */
   readonly keptLayoutOf?: (blocks: readonly unknown[], partIndex: number) => Promise<KeptPartLayout | null>;
@@ -1543,7 +1616,11 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
   const prefetched = useRef(new Map<number, Promise<DocumentPartResponse | null>>());
   /** Parts read ahead whose read came back ready (loadNext goes on to them). */
   const readyAhead = useRef(new Set<number>());
+  /** The parts read ahead that the import had yet to read (answered pending). */
+  const pendingAhead = useRef(new Set<number>());
   /** The hydration (generation) whose parts were all asked for at once. */
+  // Counts the next part's kept rows arriving after the look was set up (below).
+  const [keptRowsRead, setKeptRowsRead] = useState(0);
   const eagerStarted = useRef(-1);
   /** The hydration (generation) whose parts' reads went out. */
   const eagerReadsStarted = useRef(-1);
@@ -1553,6 +1630,15 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
   /** A look at the sentinel is held for the first screen (lookAtSentinel). */
   const lookHeld = useRef(false);
   const loadingRef = useRef(false);
+  /** This reading asked a later part while its import was still reading it
+   * (opened from the first part): the body's document attributes are the first
+   * part's reading until something brings the whole read's. */
+  const openedMidImport = useRef(false);
+  /** The page was read once for the whole read's document attributes. */
+  const importAttrsRead = useRef(false);
+  /** `bodyVersion` as of the body's baseline: a later part answered at a later
+   * version says the body was written since (an import's whole read). */
+  const openedVersion = useRef<number | null>(null);
   const blockedRef = useRef<DocumentPartsState["blocked"]>(null);
   const pending = useRef(new Map<number, string>());
   /** The pending parts' blocks one by one (what a kept edit is made from). */
@@ -1567,6 +1653,9 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
   const sendingBlocks = useRef(new Map<number, readonly string[]>());
   /** The body's blocks as the editor serialized them when it was opened. */
   const openedBody = useRef<unknown[] | null>(null);
+  /** The document's attributes as the view read them when the body was
+   * opened (its schema's defaults filled in): none of them is an edit. */
+  const openedAttrs = useRef<Record<string, unknown> | null>(null);
   // Counts baselines taken (the body room joins once there is one).
   const [baselineTaken, setBaselineTaken] = useState(0);
   // The body's block count as this view last prepared it for a save.
@@ -1577,6 +1666,9 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
    * prepared for saving), and the body draft prepared then. */
   const bodyBaseline = useRef<{ blocks: string; attrs: string; prepared: Record<string, unknown> | null } | null>(null);
   const rooms = useRef(new Map<number, LivePartRoom>());
+  /** Asks now for the part a long Word import was still reading, when a retry
+   * waits for it (set beside `loadNext`); nothing otherwise. */
+  const askImportingPartNow = useRef<() => void>(() => {});
   /** `hydrationToken` as of the last reset: a view holding another is not this reading's. */
   const resetToken = useRef<unknown>(undefined);
   const viewIsThisReading = useCallback((): boolean => {
@@ -1627,6 +1719,10 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
   // A part and the body as last known to read right. Moves with every look, so
   // an edit a block at a time never adds up to a jump.
   const partCounts = useRef(new Map<number, number>());
+  // The part going in a few pages a frame (appendBlocks' promise): its blocks
+  // owned and partly in the view meanwhile. A save then reads it short:
+  // neither checked nor counted until it is all in (partsReadRight).
+  const arrivingPart = useRef<number | null>(null);
   // How often each Word element (a top-level block's `source.sourceAnchor`)
   // stands in the body and the parts loaded, as the server stored them. No
   // gesture puts an element in a second time (a paste or a copy brings no
@@ -1766,6 +1862,7 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
         return false;
       }
       for (let index = 0; index < parts.length; index += 1) {
+        if (index === arrivingPart.current) continue;
         const before = partCounts.current.get(index);
         if (before !== undefined && partCountJumped(before, parts[index].length)) {
           refuseJump(index, before, parts[index].length, "count");
@@ -1773,7 +1870,7 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
         }
       }
     }
-    parts.forEach((blocks, index) => { partCounts.current.set(index, blocks.length); });
+    parts.forEach((blocks, index) => { if (index !== arrivingPart.current) partCounts.current.set(index, blocks.length); });
     return true;
   }, [bulkGestureLately, refuseJump]);
 
@@ -1785,6 +1882,7 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
     closeRooms();
     bodyBaseline.current = null;
     openedBody.current = null;
+    openedAttrs.current = null;
     preparedBodyCount.current = null;
     sendingBlocks.current.clear();
     owner.current = new Map();
@@ -1795,8 +1893,12 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
     loadedRef.current = 0;
     loadingRef.current = false;
     blockedRef.current = null;
+    openedMidImport.current = false;
+    importAttrsRead.current = false;
+    openedVersion.current = null;
     prefetched.current.clear();
     readyAhead.current.clear();
+    pendingAhead.current.clear();
     const stored = optionsRef.current.body;
     storedAnchors.current = new Map();
     if (isRecord(stored) && Array.isArray(stored.content)) {
@@ -1865,6 +1967,8 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
     openedBody.current = asStored || !isRecord(stored) || !Array.isArray(stored.content)
       ? serialized.content as unknown[]
       : optionsRef.current.editorFormOf?.(stored.content) ?? serialized.content as unknown[];
+    openedAttrs.current = isRecord(serialized.attrs) ? withoutPrivateLayoutAttrs(serialized.attrs) : null;
+    openedVersion.current = typeof optionsRef.current.bodyVersion === "number" ? optionsRef.current.bodyVersion : null;
     setBaselineTaken((count) => count + 1);
     return true;
   }, []);
@@ -2104,7 +2208,8 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
   /** The rooms' part of what is still unsaved, said as the page's status says. */
   const noteRoomsState = useCallback(() => {
     let unsaved = false;
-    for (const live of rooms.current.values()) if (live.room.unsaved) unsaved = true;
+    // A room refused for the session's restriction sends nothing again: not "saving" for good.
+    for (const live of rooms.current.values()) if (live.room.unsaved && live.room.refusedFor === null) unsaved = true;
     publish({ saving: unsaved || pending.current.size > 0 });
     if (!unsaved && pending.current.size === 0 && roomHolds(0)) optionsRef.current.partRooms?.settled?.();
   }, [publish, roomHolds]);
@@ -2138,17 +2243,29 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
       if (index > 0 && handAt.current === null && records.current.get(index)?.saved) return true;
       const each = blocks.map(jsonOfBlock);
       const json = `[${each.join(",")}]`;
+      // Whether the part says anything new since it was last published or
+      // drawn from the room, as a save reads it: a block changed, added,
+      // taken out or moved. Unknown block by block: it does.
+      let saysNew = !live.viewBlocks || !live.viewPlaces || blocks.length !== live.viewBlocks.length;
       if (live.viewBlocks && live.viewPlaces && json !== live.viewJson) {
         // Which blocks this member changed: a change of theirs outweighs another's deletion (onRemote).
         const now = Date.now();
         for (let at = 0; at < blocks.length; at += 1) {
           const id = blockId(blocks[at]);
-          if (!id) continue;
-          const place = live.viewPlaces.get(id);
+          // A block without an identity is read against the one in its place.
+          const place = id ? live.viewPlaces.get(id) : at;
           // As authored: the part last drawn from the room is in the room's
           // form, and a block only written otherwise is no change of this member's.
-          if (place === undefined || (jsonOfBlock(live.viewBlocks[place]) !== each[at] &&
-            !sameAuthoredBlock(live.viewBlocks[place], blocks[at]))) live.mine.set(id, now);
+          const same = place !== undefined && place < live.viewBlocks.length &&
+            (jsonOfBlock(live.viewBlocks[place]) === each[at] || sameAuthoredBlock(live.viewBlocks[place], blocks[at]) ||
+              sameBlockUnderSchema(live.viewBlocks[place], blocks[at], view.schema()) ||
+              // The view's own anchors, back-filled once the part is laid out
+              
+              // R286, a window reopened: its body room published and was
+              // unsaved a moment later, and its close asked to stay).
+              fillsDerivedIdentitiesOnly(live.viewBlocks[place], blocks[at]));
+          if (!same || place !== at) saysNew = true;
+          if (id && !same) live.mine.set(id, now);
         }
       }
       const attrsJson = attrs ? JSON.stringify(attrs) : null;
@@ -2158,12 +2275,19 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
         live.viewPlaces = blockPlaces(blocks);
       };
       if (json === live.viewJson && !attrsMoved) { keep(); return true; }
-      const newAttrs = attrs && attrsMoved && !attrsSayNothingNew(attrs, live.room.attrs()) ? attrs : undefined;
+      const newAttrs = attrs && attrsMoved && !attrsSayNothingNew(attrs, live.room.attrs(), openedAttrs.current) ? attrs : undefined;
       if (newAttrs && docsTraceOn()) {
         const notes = (value: unknown) => (Array.isArray(value) ? value.length : null);
         traceDocsHandoverPart({ step: "pr-publish-attrs", index, notes: notes(newAttrs.footnotes), roomNotes: notes(live.room.attrs()?.footnotes) });
       }
-      if (json === live.viewJson && !newAttrs) {
+      // Nothing new (the view's paginator wrote its flags at their unset value,
+      // or took them off): nothing published. Published, the whole part went
+      // to the room in the editor's form -- every block's `source` in its key
+      // order, each attribute at its default -- one 269 KB update to every
+      // member of a long document a moment after it opened, then its save
+      
+      if (!newAttrs && (json === live.viewJson || !saysNew)) {
+        live.viewJson = json;
         live.viewAttrs = attrsJson;
         keep();
         return true;
@@ -2362,9 +2486,13 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
       const id = blockId(item);
       if (id) owner.current.set(id, live.index);
     }
-    const remoteJson = JSON.stringify(remote);
-    const mergedJson = JSON.stringify(merged.blocks);
-    if (mergedJson !== remoteJson && current.writable) {
+    // Published only when the merge says something the room does not: as
+    // JSON text, a part only opened differed from its room in the anchors the
+    // view derives for its headings, was published as this member's change,
+    
+    // and a later part; the window asked "Changes may not be saved").
+    const schema = view.schema();
+    if (!samePartReading(merged.blocks, remote) && !sameUnderSchema(merged.blocks, remote, schema) && current.writable) {
       try {
         live.room.publish(merged.blocks);
       } catch (error) {
@@ -2388,7 +2516,15 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
     }
     // What the room holds beyond the stored part, left by a member who went
     // before their save: it is saved now, as anything of this member's is.
-    if (remoteJson !== JSON.stringify(live.base) && current.writable) live.room.requestSave();
+    // Read as a save reads (samePartReading): as JSON text, the room's form of
+    // the stored part (each block's `source` keys in another order) asked for
+    // a save of every part read.
+    // Not after the room was seeded again from the stored part: it holds what
+    // the store holds, however that differs from the part this view opened
+    
+    // room was seeded again and read, and its save wrote the store back).
+    const seededAgain = live.room.takeSeededAgain();
+    if (!seededAgain && !samePartReading(remote, live.base) && !sameUnderSchema(remote, live.base, schema) && current.writable) live.room.requestSave();
     // What waited for this reading is in the room now (its merge has `local`).
     pending.current.delete(live.index);
     pendingBlocks.current.delete(live.index);
@@ -2411,6 +2547,7 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
     const started = generation.current;
     // The body's room delivers what others save: the window keeps its content.
     const releaseHold = index === 0 ? holdPageForPartRoom(pageId) : null;
+    let reads = 0;
     const live: LivePartRoom = {
       index,
       askedAt: Date.now(),
@@ -2430,6 +2567,12 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
         beforeRemote: () => live.inView && publishViewToRooms(),
         onRead: () => {
           if (generation.current !== started) return;
+          // The body's room read afresh: the server seeded it again, as a long
+          // Word import does when its whole read is written in -- the parts it
+          // was reading are there now. The one this view waits for is asked
+          // for at once, not at the next look (up to IMPORTING_PART_RETRY_MS);
+          // a reset with no part awaited asks for nothing.
+          if (index === 0 && reads++ > 0) askImportingPartNow.current();
           if (!live.inView) {
             live.readWaiting = true;
             return;
@@ -2543,6 +2686,12 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
           // Kept in the room, unsaved, and said by the page's status; the
           // room's next change or the next opening saves it again.
           console.warn("[part-room] the server refused this part's change", { index, code });
+          if (live.room.refusedFor !== null && typeof window !== "undefined") {
+            // Refused for the session's restriction (an ONLYOFFICE config's permissions): said as the page's
+            // room says it (the embed frame's notice); the part is read only, its words kept in the window.
+            window.dispatchEvent(new CustomEvent(COLLAB_WRITE_REFUSED_EVENT, { detail: { room: pageId, reason: code } }));
+            noteRoomsState();
+          }
         },
       }),
     };
@@ -2850,6 +2999,43 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
     if (importRetry.current) clearTimeout(importRetry.current);
     importRetry.current = null;
   }, []);
+  // The import finished while this view held its first part (it answered a
+  // later part pending, or at a version past the one the body was read at): the body's
+  // document attributes are still that part's reading (R504: 8 notes of 56,
+  // the whole read's fonts and named styles missing) and the layout reads
+  // them. The body's room brings the whole read's when it is read
+  // (roomRead / onRemoteAttrs); with no room (its ticket refused, rooms off)
+  // nothing did until the page was opened again. The page is read once and
+  // each attribute the author has not changed since the view opened is made
+  // the stored one; the blocks are not touched (the author's, and the server
+  // keeps them on the whole read's attributes: carry_word_import_fields).
+  // `window.__docsImportAttrsNotRead = true`: not read (old).
+  const readImportedAttrs = useCallback(async () => {
+    const started = generation.current;
+    const view = optionsRef.current.partRooms;
+    if (!pageId || !view?.applyAttrs || rooms.current.get(0)?.room.accepting) return;
+    if (typeof window !== "undefined" && (window as Window & { __docsImportAttrsNotRead?: boolean }).__docsImportAttrsNotRead === true) return;
+    let page: { content_json?: unknown } | null = null;
+    try {
+      page = await apiGet<{ content_json?: unknown }>(`/api/v1/pages/${encodeURIComponent(pageId)}`, { cache: "no-store" });
+    } catch {
+      return;
+    }
+    // Read since by the body's room (it applied the room's), or another reading now.
+    if (generation.current !== started || !viewIsThisReading() || rooms.current.get(0)?.room.accepting) return;
+    const stored = isRecord(page?.content_json) && isRecord(page.content_json.attrs) ? page.content_json.attrs : null;
+    const opened = openedAttrs.current;
+    const serialized = optionsRef.current.serialize() as { attrs?: unknown } | null;
+    const now = isRecord(serialized?.attrs) ? serialized.attrs : null;
+    if (!stored || !opened || !now) return;
+    const take: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(stored)) {
+      if (!(key in opened) || !sameJsonData(now[key], opened[key]) || sameJsonData(now[key], value)) continue;
+      take[key] = value;
+    }
+    traceDocsHandoverPart({ step: "import-attrs-read", keys: Object.keys(take).slice(0, 20) });
+    if (Object.keys(take).length > 0) view.applyAttrs(take);
+  }, [pageId, viewIsThisReading]);
   const loadNext = useCallback(async () => {
     const current = optionsRef.current;
     // A view read again that this hook has yet to hear of (a render later) holds
@@ -2880,6 +3066,7 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
         // A long document opened from its first part: the import has yet to
         // read this one, and answers it soon; nothing to add meanwhile.
         publish({ importing: part.status });
+        if (part.status === "pending") openedMidImport.current = true;
         if (part.status === "pending") {
           if (importRetry.current) clearTimeout(importRetry.current);
           importRetry.current = setTimeout(() => {
@@ -2890,6 +3077,11 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
         return;
       }
       publish({ importing: null });
+      const writtenSince = typeof part.contentVersion === "number" && openedVersion.current !== null && part.contentVersion > openedVersion.current;
+      if ((openedMidImport.current || writtenSince) && !importAttrsRead.current) {
+        importAttrsRead.current = true;
+        void readImportedAttrs();
+      }
       const stored = Array.isArray(part.content?.content) ? (part.content?.content as unknown[]) : null;
       if (!stored || part.partIndex !== index || part.partCount !== total) return;
       const revision = typeof part.revision === "number" ? part.revision : 0;
@@ -2977,7 +3169,34 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
       countSourceAnchors(stored, storedAnchors.current);
       traceDocsHandoverPart({ step: "part-load", index, blocks: blocks.length, recovered, owned: blocks.length - added.length,
         ...(docsTraceOn() ? { anchorsTwice: repeatedSourceAnchors([...((optionsRef.current.serialize() as { content?: unknown[] } | null)?.content ?? []), ...blocks]) } : {}) });
-      if (!optionsRef.current.appendBlocks(blocks, index, keptLayout)) {
+      const appending = optionsRef.current.appendBlocks(blocks, index, keptLayout);
+      let appended: boolean | "partial";
+      if (typeof appending === "object") {
+        arrivingPart.current = index;
+        try {
+          appended = await appending;
+          // The last of its pages painted before the part is read back
+          // (serializeParts, its record, its room): not the same task.
+          if (appended === true) await nextTaskAfterPart();
+        } catch {
+          appended = "partial";
+        } finally {
+          arrivingPart.current = null;
+        }
+        // Read again meanwhile (a reload, another reading): that view holds
+        // none of these blocks.
+        if (generation.current !== started) return;
+      } else {
+        appended = appending;
+      }
+      if (appended === "partial") {
+        // Some of its blocks are in the view and not all: nothing of it can be
+        // saved from here (the part as stored stays as it is).
+        block("unreadable");
+        dropEarly();
+        return;
+      }
+      if (!appended) {
         for (const id of added) owner.current.delete(id);
         countSourceAnchors(stored, storedAnchors.current, -1);
         loadedRef.current = index - 1;
@@ -3078,8 +3297,42 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
         }
       }
     }
-  }, [block, pageId, partsReadRight, publish, refuseJump, roomRead, scheduleSaves, startRoom, viewIsThisReading]);
+  }, [block, pageId, partsReadRight, publish, readImportedAttrs, refuseJump, roomRead, scheduleSaves, startRoom, viewIsThisReading]);
   loadNextRef.current = loadNext;
+  useEffect(() => {
+    askImportingPartNow.current = () => {
+      // A part read ahead that the import had yet to read: read again, once
+      // for this reset, and in at once when it is the next and the reader is
+      // quiet (as loadNext's end chains a part read ahead), not at the next
+      // look of the sentinel (1.5 s) and its retry (IMPORTING_PART_RETRY_MS).
+      const started = generation.current;
+      const waiting = [...pendingAhead.current];
+      pendingAhead.current.clear();
+      for (const index of waiting) {
+        if (!pageId || index <= loadedRef.current || !prefetched.current.has(index)) continue;
+        const read = readDocumentPart(pageId, index, { cache: "no-store", priority: "low" } as RequestInit).catch(() => null);
+        prefetched.current.set(index, read);
+        void read.then((response) => {
+          if (generation.current !== started) return;
+          if (response?.status === "pending") {
+            pendingAhead.current.add(index);
+            return;
+          }
+          if (response?.status !== "ready") return;
+          readyAhead.current.add(index);
+          if (
+            index === loadedRef.current + 1 && !loadingRef.current && !blockedRef.current
+            && Date.now() - lastInputAt.current >= PART_BACKGROUND_QUIET_MS
+          ) void loadNextRef.current?.();
+        });
+      }
+      // The part the reader's own look waits for (loadNext's retry).
+      if (!importRetry.current) return;
+      clearTimeout(importRetry.current);
+      importRetry.current = null;
+      void loadNextRef.current?.();
+    };
+  }, [pageId]);
 
   // The next part loads when the end of what is loaded nears the viewport.
   const observer = useRef<IntersectionObserver | null>(null);
@@ -3193,7 +3446,12 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
       prefetched.current.set(index, read);
       // Ready to go in back to back (loadNext's end): a part the import has
       // yet to read waits for the look that finds it read.
-      void read.then((response) => { if (response?.status === "ready") readyAhead.current.add(index); });
+      void read.then((response) => {
+        // A reading of another hydration's: its sets were cleared since.
+        if (generation.current !== started) return;
+        if (response?.status === "ready") readyAhead.current.add(index);
+        else if (response?.status === "pending") pendingAhead.current.add(index);
+      });
     }
   }, [pageId]);
   // Every part read ahead at once (loadsPartsAtOnce) once the first is in the
@@ -3219,8 +3477,16 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
     // A part with a kept layout is looked for sooner (shouldLoadPartInBackground).
     const kept = Boolean(pageId) && layoutSnapshotRows(pageId!, state.loaded + 1).length > 0;
     const timer = window.setInterval(lookAtSentinel, kept ? KEPT_PART_LOOK_MS : 1500);
-    return () => window.clearInterval(timer);
-  }, [count, hydrated, lookAtSentinel, pageId, state.blocked, state.loaded]);
+    // Its rows still on their way (read as the reader nears the part,
+    // docs-layout-snapshot-store): asked again once they are in.
+    let live = true;
+    const pending = !kept && pageId ? layoutSnapshotPartPending(pageId, state.loaded + 1) : null;
+    void pending?.then(() => { if (live) setKeptRowsRead((read) => read + 1); });
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [count, hydrated, keptRowsRead, lookAtSentinel, pageId, state.blocked, state.loaded]);
 
   useEffect(() => () => observer.current?.disconnect(), []);
 
@@ -3234,7 +3500,7 @@ export function useDocumentPageParts(options: UseDocumentPagePartsOptions): Docu
     // A load already under way (the sentinel's) is waited for, at most a
     // minute; each of ours must add a part or the walk stops.
     let waits = 0;
-    while (!owner.current.has(id)) {
+    while (!owner.current.has(id) || arrivingPart.current === owner.current.get(id)) {
       if (generation.current !== started || blockedRef.current) { traceDocsHandoverPart({ step: "through-stopped", id, generation: generation.current !== started, blocked: blockedRef.current }); return false; }
       if (loadingRef.current) {
         if ((waits += 1) > 600) return false;

@@ -102,6 +102,58 @@ export function beginCanvasGesture(): () => void {
   };
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function beginPointerCanvasGesture(options: { pointerId?: number; target?: EventTarget | null } = {}): () => void {
+  const finish = beginCanvasGesture();
+  if (holdOff() || typeof window === "undefined" || typeof document === "undefined") return finish;
+  let ended = false;
+  const stops: (() => void)[] = [];
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    for (const stop of stops.splice(0)) stop();
+    finish();
+  };
+  const hear = (from: EventTarget, type: string, heard: (event: Event) => void) => {
+    from.addEventListener(type, heard, true);
+    stops.push(() => from.removeEventListener(type, heard, true));
+  };
+  const released = (event: Event) => {
+    const id = (event as PointerEvent).pointerId;
+    if (options.pointerId !== undefined && typeof id === "number" && id !== options.pointerId) return;
+    end();
+  };
+  hear(window, "pointerup", released);
+  hear(window, "pointercancel", released);
+  if (options.target) hear(options.target, "lostpointercapture", released);
+  hear(window, "blur", (event) => {
+    // The window's own blur, not a field's inside it (capture hears both).
+    if (event.target === event.currentTarget) end();
+  });
+  hear(document, "visibilitychange", () => {
+    if (document.visibilityState === "hidden") end();
+  });
+  return end;
+}
+
 /** One step of a wheel or scroll burst (zoom, pan). */
 export function noteCanvasGestureBurst(restMs = BURST_REST_MS): void {
   if (holdOff()) return;

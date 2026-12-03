@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { reducedMotionNow } from "@/lib/reduce-motion";
 
 import type { BoardOp } from "./model";
@@ -75,6 +78,7 @@ export function incomingVersion(): number {
   return version;
 }
 
+// ---- moves that glide (CONTRACTS 18.5d; AI-2's arrange) ------------------------------------------------------------
 // `animateMoves(ids, { ms })`: when a remote patch moves or resizes one of these elements within the next while, the
 // board glides it there (its transform, frame by frame; nothing laid out again) and its lines and pins with it; a new
 // move mid-way goes on from where it is; with reduced motion it simply jumps.

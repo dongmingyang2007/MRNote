@@ -41,8 +41,10 @@ export const MAX_EXTERNAL_DATA_KEY = 2_400;
 
 const WEB_SERVICE = "webservice";
 const IMPORT_RANGE = "importrange";
+ 
+const PAGE_RANGE = "pagerange";
 
-export type ExternalDataKind = typeof WEB_SERVICE | typeof IMPORT_RANGE;
+export type ExternalDataKind = typeof WEB_SERVICE | typeof IMPORT_RANGE | typeof PAGE_RANGE;
 
 /** One grid cell as it travels: a value, or an error code. */
 export type ExternalCellWire = number | string | boolean | null | { readonly error: string };
@@ -100,6 +102,84 @@ export function storedWebServiceAnswers(
   return found;
 }
 
+ 
+export const PAGE_LINKS_ENABLED = false;
+/** The longest page title a reference names. */
+export const MAX_PAGE_LINK_NAME = 200;
+/** How IMPORTRANGE's first argument names a page by its title (what a `[Page]Sheet!A1` reference is read as). */
+export const PAGE_LINK_SOURCE_PREFIX = "\u0001mrpage:";
+
+export function pageRangeDataKey(name: string, range: string): string {
+  return `${PAGE_RANGE}\u0000${name.trim().replace(/\s+/g, " ").toLowerCase()}\u0000${range}`;
+}
+
+const PAGE_REF_STRING = /"(?:[^"]|"")*"/g;
+const PAGE_REF_CELL = String.raw`\$?[A-Za-z]{1,3}\$?\d{1,7}`;
+const PAGE_REF_AREA = String.raw`(?:${PAGE_REF_CELL}(?::${PAGE_REF_CELL})?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![A-Za-z0-9_.(])`;
+// '[Page name]Sheet one'!A1:B2  and  [Page]Sheet1!A1  (never a table's [Column]: no "!" follows it).
+const PAGE_REF = new RegExp(
+  String.raw`'\[([^\[\]']{1,200})\]((?:[^'\[\]]|''){1,64})'!(${PAGE_REF_AREA})|(^|[^A-Za-z0-9_.\]'])\[([^\[\]'"!]{1,200})\]([^\s'!"(),=+\-*/^&<>:;{}\[\]]{1,64})!(${PAGE_REF_AREA})`,
+  "g",
+);
+// A link number ([1]), a file ([Book.xlsx]) or a path is Excel's external workbook, not a page.
+const NOT_A_PAGE_NAME = /^\d+$|\.xl[a-z]{1,2}$|[\\/:*?<>|]/i;
+
+/** One page reference of a formula: the page's title, the sheet, the area as written. */
+export interface PageReference { readonly name: string; readonly sheet: string; readonly area: string }
+
+/** The page references a formula holds (`[Page]Sheet!A1`, `'[Page name]Sheet one'!A1:B2`), outside its text literals. */
+
+
+
+
+
+
+const pageReferenceIds = new Map<string, string>();
+const referenceKey = (readerPageId: string, name: string) => `${readerPageId}\u0000${name.trim().replace(/\s+/g, " ").toLowerCase()}`;
+export function notePageReference(readerPageId: string, name: string, sourcePageId: string): void {
+  pageReferenceIds.set(referenceKey(readerPageId, name), sourcePageId);
+}
+export function pageReferenceId(readerPageId: string, name: string): string | null {
+  return pageReferenceIds.get(referenceKey(readerPageId, name)) ?? null;
+}
+
+export function formulaPageReferences(formula: string): PageReference[] {
+  if (typeof formula !== "string" || !formula.includes("[") || !formula.includes("!")) return [];
+  const masked = formula.replace(PAGE_REF_STRING, (literal) => " ".repeat(literal.length));
+  const out: PageReference[] = [];
+  for (const match of masked.matchAll(PAGE_REF)) {
+    const name = (match[1] ?? match[5] ?? "").trim();
+    const sheet = match[1] !== undefined ? match[2]!.replace(/''/g, "'") : match[6]!;
+    if (name && !NOT_A_PAGE_NAME.test(name)) out.push({ name, sheet, area: match[3] ?? match[7]! });
+  }
+  return out;
+}
+
+/**
+ * A formula's source with each page reference written as the call that reads
+ * it: `[Budget]Sheet1!A1:B2` becomes IMPORTRANGE of that page by title, so
+ * every function, range and spill works on it as on any IMPORTRANGE.
+ */
+export function rewritePageReferences(source: string): string {
+  if (!source.includes("[") || !source.includes("!")) return source;
+  const masked = source.replace(PAGE_REF_STRING, (literal) => " ".repeat(literal.length));
+  let out = "";
+  let at = 0;
+  for (const match of masked.matchAll(PAGE_REF)) {
+    const quoted = match[1] !== undefined;
+    const name = (quoted ? match[1]! : match[5]!).trim();
+    if (!name || NOT_A_PAGE_NAME.test(name)) continue;
+    const lead = quoted ? "" : match[4]!;
+    const sheet = quoted ? match[2]!.replace(/''/g, "'") : match[6]!;
+    const area = (quoted ? match[3]! : match[7]!).replace(/\$/g, "");
+    const start = match.index! + lead.length;
+    const text = (value: string) => value.replace(/"/g, '""');
+    out += source.slice(at, start) + `IMPORTRANGE("${PAGE_LINK_SOURCE_PREFIX}${text(name)}","'${text(sheet.replace(/'/g, "''"))}'!${area}")`;
+    at = match.index! + match[0].length;
+  }
+  return at === 0 ? source : out + source.slice(at);
+}
+
 export function importRangeDataKey(pageId: string, range: string): string {
   return `${IMPORT_RANGE}\u0000${pageId}\u0000${range}`;
 }
@@ -107,7 +187,7 @@ export function importRangeDataKey(pageId: string, range: string): string {
 /** A key read back: its kind and arguments; null for anything else. */
 export function parseExternalDataKey(
   key: unknown,
-): { kind: typeof WEB_SERVICE; url: string } | { kind: typeof IMPORT_RANGE; pageId: string; range: string } | null {
+): { kind: typeof WEB_SERVICE; url: string } | { kind: typeof IMPORT_RANGE; pageId: string; range: string } | { kind: typeof PAGE_RANGE; name: string; range: string } | null {
   if (typeof key !== "string" || key.length === 0 || key.length > MAX_EXTERNAL_DATA_KEY) return null;
   const parts = key.split("\u0000");
   if (parts[0] === WEB_SERVICE && parts.length === 2 && parts[1] && parts[1].length <= MAX_WEB_SERVICE_URL) {
@@ -115,6 +195,9 @@ export function parseExternalDataKey(
   }
   if (parts[0] === IMPORT_RANGE && parts.length === 3 && PAGE_ID.test(parts[1]) && parts[2] && parts[2].length <= MAX_IMPORT_RANGE_TEXT) {
     return { kind: IMPORT_RANGE, pageId: parts[1], range: parts[2] };
+  }
+  if (parts[0] === PAGE_RANGE && parts.length === 3 && parts[1] && parts[1].length <= MAX_PAGE_LINK_NAME && parts[2] && parts[2].length <= MAX_IMPORT_RANGE_TEXT) {
+    return { kind: PAGE_RANGE, name: parts[1], range: parts[2] };
   }
   return null;
 }
@@ -181,7 +264,9 @@ function cellsImportRanges(cells: Readonly<Record<string, { readonly value?: unk
   if (kept !== undefined) return kept;
   const reads = (key: string): boolean => {
     const value = cells[key]?.value;
-    return typeof value === "string" && value.charCodeAt(0) === 61 /* = */ && IMPORT_RANGE_CALL.test(value);
+    if (typeof value !== "string" || value.charCodeAt(0) !== 61 /* = */) return false;
+    
+    return IMPORT_RANGE_CALL.test(value) || (PAGE_LINKS_ENABLED && formulaPageReferences(value).length > 0);
   };
   const near = nearestKnownCellMap(cells as never, (map) => (cellsImportOfMap.get(map as object) === false ? true : undefined));
   let found = false;

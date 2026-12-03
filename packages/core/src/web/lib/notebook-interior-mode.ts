@@ -399,3 +399,20 @@ export function stepClassicTab(
   if (index < 0) return orderedIds[direction === 1 ? 0 : orderedIds.length - 1] ?? null;
   return orderedIds[(index + direction + orderedIds.length) % orderedIds.length] ?? null;
 }
+
+
+
+
+
+
+
+export function classicTabToBringForward<T extends { readonly id: string; readonly minimized: boolean }>(state: {
+  readonly classic: boolean;
+  readonly resolved: boolean;
+  readonly activeId: string | null;
+  readonly tabs: readonly T[];
+}): string | null {
+  if (!state.classic || !state.resolved || state.activeId !== null) return null;
+  return state.tabs.find((tab) => tab.minimized)?.id ?? null;
+}
+

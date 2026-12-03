@@ -6,7 +6,7 @@
 import { pxToPt } from "@mrnote/core/web/lib/office-units.ts";
 import { aspectLockedResizeSize } from "./drawing-aspect";
 import { OFFICE_PRINT_IDENTITY, type OfficePrintScale } from "./office-print-metrics";
-import { occupiedExtentWithValues, styledColumnEdge, valuedCellsExtent } from "@mrnote/core/web/lib/spreadsheet/line-styles.ts";
+import { lineKeySpan, occupiedExtentWithValues, styledColumnEdge, valuedCellsExtent } from "@mrnote/core/web/lib/spreadsheet/line-styles.ts";
 import {
   DEFAULT_SPREADSHEET_ROW_HEIGHT_PX,
   DEFAULT_SPREADSHEET_COLUMN_WIDTH_PX,
@@ -439,6 +439,126 @@ export function printedBlankPastStatedSpans(spans: unknown, row: number, col: nu
   return covered;
 }
 
+/**
+ * Whether a row is one the file holds a record of, on a sheet whose import
+ * painted its row and column formats onto the grid's blanks: a row stating a
+ * height (`statedRows`, the native row metrics') or a format, or one of the
+ * file's row spans (`rowSpans`). An empty cell on any other row is a line
+ * format's paint -- a column format down the dimension, stored with the
+ * formatted blanks (`blankCellFormats`) -- and no cell of the file: under a
+ * default row the file marks custom, Windows Excel holds such a row at the
+ * default where it fits the rows it has a record of (sheetFormatPr
+ * customHeight: "all rows having this height do not need to express the
+ * height"; R534-X32: rows 30-81, no record under a 15 pt custom default
+ * beside rows stating customHeight, print 15 pt -- 55 rows a page -- and
+ * 24 pt under a 24 pt one, lookwin lw198 x32-v1; fitted to their painted
+ * blanks they printed the Normal font's 10.5 pt, 67 rows a page). undefined
+ * where every cell the page holds is the file's: no spans read, no line
+ * format, or a tiled body, whose spans stand only for the rows its stub
+ * kept. The API's _sheet_recorded_rows is the same rule.
+ */
+export function lineFormatRecordedRows(sheet: unknown, statedRows?: Readonly<Record<string, unknown>>, tiled = false): ((row: number) => boolean) | undefined {
+  if (tiled || sheet === null || typeof sheet !== "object") return undefined;
+  const { rowSpans, rowStyles, columnStyles, columnStyleRuns } = sheet as { rowSpans?: unknown; rowStyles?: unknown; columnStyles?: unknown; columnStyleRuns?: unknown };
+  if (!Array.isArray(rowSpans) || rowSpans.length === 0) return undefined;
+  const held = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0;
+  if (!held(rowStyles) && !held(columnStyles) && !held(columnStyleRuns)) return undefined;
+  const runs: [number, number][] = [];
+  for (const source of [statedRows, rowStyles]) {
+    if (!held(source)) continue;
+    for (const key of Object.keys(source)) {
+      const span = lineKeySpan(key, 1_048_576);
+      if (span) runs.push([span[0], span[1]]);
+    }
+  }
+  for (const run of rowSpans) {
+    if (!Array.isArray(run) || run.length !== 4) continue;
+    const [first, last] = run as unknown[];
+    if (typeof first === "number" && typeof last === "number" && Number.isInteger(first) && Number.isInteger(last) && first >= 0 && first <= last) runs.push([first, last]);
+  }
+  runs.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const run of runs) {
+    const last = merged[merged.length - 1];
+    if (last && run[0] <= last[1] + 1) last[1] = Math.max(last[1], run[1]);
+    else merged.push([run[0], run[1]]);
+  }
+  return (row) => {
+    let low = 0, high = merged.length - 1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      const run = merged[middle];
+      if (!run) return false;
+      if (row < run[0]) high = middle - 1;
+      else if (row > run[1]) low = middle + 1;
+      else return true;
+    }
+    return false;
+  };
+}
+
+/**
+ * A sheet's row spans (`rowSpans`, runs [firstRow, lastRow, firstCol, lastCol]
+ * 0-based) widened to the cells holding a value or a formula in each row, as
+ * Excel's rows span every cell they hold. A tiled workbook's stub reads a row
+ * stating no span from the cells it keeps, its valued cells the tiles':
+ * R531-X24's title row, values in A:F and blank records out to AMJ, read
+ * 941:1023 where the whole read has 0:1023, and the pages its row format
+ * fills in G:AJE dropped out (3 pages for Excel's 404). The API's print
+ * widens them the same (_row_spans_with_valued_cells). No spans stay none.
+ */
+export function rowSpansWithValuedCells(spans: unknown, cells: Readonly<Record<string, unknown>>): unknown {
+  if (!Array.isArray(spans)) return spans;
+  const runs: [number, number, number, number][] = [];
+  for (const run of spans) {
+    if (!Array.isArray(run) || run.length !== 4 || !run.every((value) => typeof value === "number" && Number.isInteger(value))) return spans;
+    runs.push([run[0] as number, run[1] as number, run[2] as number, run[3] as number]);
+  }
+  const valued = new Map<number, [number, number]>();
+  for (const key in cells) {
+    const cell = cells[key];
+    if (cell && typeof cell === "object") {
+      const { value, formula } = cell as { value?: unknown; formula?: unknown };
+      if ((value === undefined || value === null || value === "") && typeof formula !== "string") continue;
+    } else if (cell === undefined || cell === null || cell === "") continue;
+    const separator = key.indexOf(":");
+    const row = Number(key.slice(0, separator)), col = Number(key.slice(separator + 1));
+    if (separator <= 0 || !Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0) continue;
+    const held = valued.get(row);
+    valued.set(row, held ? [Math.min(held[0], col), Math.max(held[1], col)] : [col, col]);
+  }
+  if (!valued.size) return spans;
+  const rows = [...valued.keys()].sort((a, b) => a - b);
+  const firstAtOrAfter = (row: number) => {
+    let low = 0, high = rows.length;
+    while (low < high) { const middle = (low + high) >> 1; if ((rows[middle] ?? 0) < row) low = middle + 1; else high = middle; }
+    return low;
+  };
+  const pieces: [number, number, number, number][] = [];
+  const covered = new Set<number>();
+  for (const [first, last, low, high] of runs) {
+    let start = first;
+    for (let index = firstAtOrAfter(first); index < rows.length && (rows[index] ?? Infinity) <= last; index += 1) {
+      const row = rows[index] as number;
+      const [valuedLow, valuedHigh] = valued.get(row) as [number, number];
+      if (row > start) pieces.push([start, row - 1, low, high]);
+      pieces.push([row, row, Math.min(low, valuedLow), Math.max(high, valuedHigh)]);
+      covered.add(row);
+      start = row + 1;
+    }
+    if (start <= last) pieces.push([start, last, low, high]);
+  }
+  for (const row of rows) if (!covered.has(row)) pieces.push([row, row, ...(valued.get(row) as [number, number])]);
+  pieces.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]);
+  const out: [number, number, number, number][] = [];
+  for (const piece of pieces) {
+    const tail = out[out.length - 1];
+    if (tail && tail[1] === piece[0] - 1 && tail[2] === piece[2] && tail[3] === piece[3]) tail[1] = piece[1];
+    else out.push([...piece]);
+  }
+  return out;
+}
+
 export function pageLayoutSpansKeepPage(
   spans: unknown,
   rows: readonly [number, number],
@@ -476,6 +596,12 @@ export function pageLayoutCarriedRunPrints(input: {
   textEnd: number;
   padding: number;
   usedColumns?: number;
+  /** Where the sheet's drawings end, from the source cell's left (points):
+   * Excel's range runs out to them. */
+  drawingsEnd?: number;
+  /** Where the furthest text carried into the page's rows ends, from the
+   * source cell's left (points). */
+  farTailEnd?: number;
   columnHolds: (col: number) => boolean;
   /** "print": Windows Excel's File > Print, which prints every tail that
    * reaches the page (lookwin p64-lw-winprint, CRITERIA XC-155); else its
@@ -531,7 +657,30 @@ export function pageLayoutCarriedRunPrints(input: {
   // blank; S4: stopped by N1, page 2 prints N1 alone). The server's writer:
   // cut_by_value.
   const cut = lefts.has(runEndCol + 1) && textEnd - slack > leftOf(runEndCol + 1);
-  return reachesLast && pastUsed && !cut;
+  // Out past the used range, it prints on a page holding a column of the
+  // range wherever it ends; on a page of spilt columns alone, only reaching
+  // its last column (lookwin p152t: F1's note ending in H prints on the page
+  // G..I where G58's value spills to I, R511-X84's page 5; where F58's longer
+  // note set G..I, the page prints blank). Out past the cells but not past
+  // the sheet's drawings it is in the range Excel lays out to them, and
+  // prints there no more than inside it (bench R327-X12: C50's note runs
+  // 3.5 pt past K into L, Oval 4 reaches M, the page J..M prints blank).
+  // The server's writer alike.
+  const holdsUsed = input.usedColumns !== undefined && first < input.usedColumns
+    && !(input.drawingsEnd !== undefined && textEnd + padding <= input.drawingsEnd + slack);
+  // On such a page the tail reaching furthest in its rows is the one that
+  // prints, one ending columns short of another's is left undrawn (lookwin
+  // p197 v0-v7, R534-X57's Instructions: E's notes carried onto the page G..,
+  // G:H blank in a column style, a number in G58 or none -- of thirty rows the
+  // four reaching its last column print, the ones ending inside it do not;
+  // p152t t7's F1 is alone in its rows and prints). The server's writer:
+  // page_far_tail_edge.
+  let farCol = first;
+  if (input.farTailEnd !== undefined) {
+    for (const col of pageCols) if (leftOf(col) + slack < input.farTailEnd + padding) farCol = col;
+  }
+  const reachesFar = input.farTailEnd === undefined || textEnd + padding > leftOf(farCol) + slack;
+  return (reachesLast || (holdsUsed && reachesFar)) && pastUsed && !cut;
 }
 
 /** Inverse of drawing clipping. Paper margins/gaps never become sheet offsets. */
@@ -735,12 +884,20 @@ function boundedDimension(value: unknown): number {
 
 /** Drawings enlarge only the disposable print domain. Bound that expansion
  * independently of authored dimensions so a bad coordinate cannot allocate
- * millions of phantom cells before the render-plan limits apply. */
-function drawingAxisCount(total: number, extent: number, maximum: number, sizeAt: (index: number) => number): number {
+ * millions of phantom cells before the render-plan limits apply.
+ * ``startReach`` (columns only) also counts the line a drawing's far edge
+ * lands exactly on the start of: Windows Excel prints it (lookwin probe
+ * offpast: a frame ending at I's end -- to-colOff at or past I's 64 px, or J
+ * offset 0 -- prints J's page, 63 px does not; R519-X40's T-Test picture, 12
+ * pages where Excel prints 13). Rows are not known to; the server's
+ * drawing_axis_prefix does the same. */
+function drawingAxisCount(total: number, extent: number, maximum: number, sizeAt: (index: number) => number,
+  startReach = false): number {
   if (!(extent > 0)) return total;
   const limit = Math.max(total, Math.min(maximum, MAX_RENDERED_PAGE_LAYOUT_CELLS_TOTAL));
+  const reach = startReach ? 0.01 * 96 / 72 : -1e-7;
   let count = 0, position = 0;
-  while (count < limit && position + 1e-7 < extent) {
+  while (count < limit && position <= extent + reach) {
     position += sizeAt(count);
     count += 1;
   }
@@ -1001,6 +1158,7 @@ function resolveContentScale(
   pageInput: PaginateInput,
   override?: number,
   titlesTwice: { rows: readonly number[]; cols: readonly number[] } = { rows: [], cols: [] },
+  outcome?: { floored: boolean },
 ): number {
   if (typeof override === "number" && Number.isFinite(override) && override > 0) {
     return Math.max(0.1, Math.min(4, override));
@@ -1047,7 +1205,10 @@ function resolveContentScale(
   // Manual breaks are preserved in settings but ignored by paginateSheet here.
   let low = 0.1;
   let high = 1;
-  if (!fits(low)) return low;
+  if (!fits(low)) {
+    if (outcome) outcome.floored = true;
+    return low;
+  }
   if (fits(high)) return high;
   // Page counts are monotonic in scale. A fixed iteration bound keeps fit
   // resolution deterministic and cannot hang on malformed workbook geometry.
@@ -1064,6 +1225,37 @@ function resolveContentScale(
 }
 
 /**
+ * Whether a table runs on from the printed range's last shown column
+ * (`lastShown`, a source column) into hidden columns past it, every one of
+ * them up to the table's last hidden, while nothing past `lastShown` prints a
+ * width out to the sheet's last column XFD (`tailBlank`: every one hidden or
+ * none wide). Windows Excel prints one band of blank pages more for it, as
+ * for a drawing reaching past the last column (lookwin p180/p182/p183,
+ * R527-X02's Review: Table_1 A1:W999 over shown A:H, hidden I:W and X:XFD,
+ * 44 pages where 34 printed; cut to A1:H999, 34; to A1:I999, 44; X:XFD
+ * shown, 34; X:XFD of the default width 0 and not hidden, 44). A shown
+ * column after the hidden ones prints none (R458-X02's Table1 A3:S709 over
+ * hidden H:S, T: shown, 45 pages; with T:XFD hidden, 60), nor does a value
+ * alone in a hidden column (p182f), nor hidden rows. The API's
+ * _table_runs_into_hidden_columns.
+ */
+export function tableRunsIntoHiddenColumns(
+  tables: readonly { c1: number; c2: number }[] | undefined,
+  lastShown: number | null,
+  hiddenCols: ReadonlySet<number> | undefined,
+  tailBlank: () => boolean,
+): boolean {
+  if (!tables?.length || lastShown === null || !hiddenCols?.size) return false;
+  const runs = tables.some((table) => {
+    if (!Number.isInteger(table.c1) || !Number.isInteger(table.c2)
+      || !(table.c1 >= 0 && table.c1 <= lastShown && lastShown < table.c2 && table.c2 < MAX_GRID_COLUMNS)) return false;
+    for (let col = lastShown + 1; col <= table.c2; col += 1) if (!hiddenCols.has(col)) return false;
+    return true;
+  });
+  return runs && tailBlank();
+}
+
+/**
  * Resolve the one pagination authority shared by Page Layout and Page Break
  * Preview. It deliberately feeds the existing paginateSheet helper with the
  * same 0.75 pt/px grid dimensions, so the two views cannot drift by inventing
@@ -1076,8 +1268,16 @@ export function resolveSpreadsheetPageLayoutGeometry(input: {
   /** False when only blanks run the range on into hidden columns past the
    * last shown one: no blank band prints for them (R488-X42). */
   hiddenTailReached?: boolean;
+  /** True when text spilling out past the cells' last column runs the
+   * printed range on (the API's sheet_extent with and without the spill):
+   * a Fit To pages sheet held at 10% then prints its first page down only. */
+  spillWidened?: boolean;
   hiddenRows?: ReadonlySet<number>;
   hiddenCols?: ReadonlySet<number>;
+  /** The sheet's tables' boxes (source rows / columns, inclusive): one
+   * running on from the last shown column into hidden ones prints a band of
+   * blank pages more (tableRunsIntoHiddenColumns). */
+  tableBoxes?: readonly { r1: number; c1: number; r2: number; c2: number }[];
   printSettings?: PrintSettings;
   rowHeight?: number;
   colWidth?: number;
@@ -1098,6 +1298,15 @@ export function resolveSpreadsheetPageLayoutGeometry(input: {
    * of its Normal font): Excel pages and prints rows and columns at their
    * printed sizes, so the pages break where its own do. */
   printScale?: OfficePrintScale;
+  /** Where the pages break, when another printer scale's sizes break them
+   * than the ones the grid prints at (ResolvedNativeGrid.pageBreakScale: Save
+   * as PDF of a worksheet File > Print lays out in the application's standard
+   * font, R452-X04, R505-X03). The API's _pageBreakScale. */
+  pageBreakScale?: OfficePrintScale;
+  /** The printed column-letter band in screen px when it is not the default
+   * row (ResolvedNativeGrid.headingRowHeight: one line of the Normal font
+   * under a custom default row, R534-X32). */
+  headingRowHeight?: number;
 }): SpreadsheetPageLayoutGeometry {
   const settings = normalizePrintSettings(input.printSettings) ?? {};
   const printAreaBlocks = printAreaRanges(settings.printArea);
@@ -1186,7 +1395,21 @@ export function resolveSpreadsheetPageLayoutGeometry(input: {
   const totalRows = drawingAxisCount(Math.max(sourceTotalRows, areaRows), drawingBottom, MAX_GRID_ROWS, index =>
     input.hiddenRows?.has(index) ? 0 : finitePositive(input.rowHeights?.[String(index)], baseRowHeight / rowPx));
   const totalCols = drawingAxisCount(Math.max(sourceTotalCols, areaCols), drawingRight, MAX_GRID_COLUMNS, index =>
-    Math.min(columnPx(index), wideLimitPx));
+    Math.min(columnPx(index), wideLimitPx), true);
+  // A drawing whose right edge the sheet's columns never reach -- every one
+  // after the last with a width, out to XFD, zero-wide or hidden -- prints
+  // one band of blank pages more (lookwin 166 probes zw; R519-X05's Risks
+  // prioritisation, its fourth band of four blank pages). The API's
+  // drawing_past_columns / paginate_axis ``blank_tail``.
+  let drawingPastCols = false;
+  if (!printArea && drawingRight > 0) {
+    let position = 0, index = 0;
+    while (index < MAX_GRID_COLUMNS && position <= drawingRight + 0.01 * 96 / 72) {
+      position += Math.min(columnPx(index), wideLimitPx);
+      index += 1;
+    }
+    drawingPastCols = index >= MAX_GRID_COLUMNS && columnPx(MAX_GRID_COLUMNS - 1) === 0 && position + 1e-6 < drawingRight;
+  }
   // A sorted view's existing source permutation remains intact. The blank
   // rows needed only to reach a drawing follow it in ordinary source order.
   // The order may cover more rows than are printed (the window passes the
@@ -1269,7 +1492,8 @@ export function resolveSpreadsheetPageLayoutGeometry(input: {
   const headingDigit = finitePositive(input.nativeDigitWidth, headingDpi === 72 ? 6 : 7);
   const lastPrintedRow = Math.max(printArea?.r2 ?? totalRows - 1, repeatRows?.r2 ?? 0);
   const headingDigits = Math.max(3, String(lastPrintedRow + 1).length);
-  const unscaledHeadingHeight = settings.showHeadings === true ? baseRowHeight : 0;
+  const unscaledHeadingHeight = settings.showHeadings !== true ? 0
+    : finitePositive(finitePositive(input.headingRowHeight, 0) * rowPx, baseRowHeight);
   // Windows Excel's printer (lookwin probe p18: Calibri 11, Arial 10, ＭＳ Ｐゴシック
   // 11): the digits at the printed digit width plus 32 printer dots, 20.76 pt
   // for three Calibri 11 digits, 26.4 pt for four.
@@ -1278,42 +1502,67 @@ export function resolveSpreadsheetPageLayoutGeometry(input: {
     : printScale !== OFFICE_PRINT_IDENTITY
       ? ((headingDigits * headingDigit * 72) / headingDpi) * printScale.x + (32 * 72) / 600
       : ((headingDigits * headingDigit + Math.round(headingDigit * 0.8)) * 72) / headingDpi;
+  // The sizes the pages break by: the drawn ones, or another printer scale's
+  // of the same grid (pageBreakScale; the API's break_row_sizes/break_col_sizes).
+  const breakScale = input.pageBreakScale ? validPrintScale(input.pageBreakScale) : printScale;
+  const breakRows = breakScale.y / printScale.y, breakCols = breakScale.x / printScale.x;
+  const lastShownCol = mapLocalAxisIndex(colProjection, colProjection.paginateCount - 1);
   const unscaledPaginateInput: PaginateInput = {
     headingHeight: unscaledHeadingHeight,
     headingWidth: unscaledHeadingWidth,
+    marginLeft: margins.left,
     totalRows: rowProjection.paginateCount,
     totalCols: colProjection.paginateCount,
     dataAreaHeight,
     dataAreaWidth,
-    rowHeight: baseRowHeight,
-    colWidth: baseColWidth,
-    rowSizes: projectSizes(rowProjection, sourceRowSizes, baseRowHeight),
-    colSizes: projectSizes(colProjection, sourceColSizes, baseColWidth),
+    rowHeight: baseRowHeight * breakRows,
+    colWidth: baseColWidth * breakCols,
+    rowSizes: projectSizes(rowProjection, sourceRowSizes, baseRowHeight).map((size) => size * breakRows),
+    colSizes: projectSizes(colProjection, sourceColSizes, baseColWidth).map((size) => size * breakCols),
     hiddenLedCols: hiddenLedPositions(colProjection, input.hiddenCols, printArea?.c1 ?? 0),
     // The range runs on past its last shown column into hidden ones (a wide
     // column's text spilling over them): a blank band (the API's hidden_tail_cols).
     hiddenTailCols: !printArea && input.hiddenTailReached !== false && totalCols > 0 && input.hiddenCols?.has(totalCols - 1) === true
       && colProjection.paginateCount > colProjection.repeatCount
       && (mapLocalAxisIndex(colProjection, colProjection.paginateCount - 1) ?? totalCols) < totalCols - 1,
+    blankTailCols: (drawingPastCols || (!printArea && tableRunsIntoHiddenColumns(input.tableBoxes, lastShownCol,
+      input.hiddenCols, () => {
+        for (let col = (lastShownCol ?? MAX_GRID_COLUMNS) + 1; col < MAX_GRID_COLUMNS; col += 1) if (columnPx(col) > 0) return false;
+        return true;
+      })))
+      && colProjection.paginateCount > colProjection.repeatCount,
     settings: paginationSettings,
   };
+  const fitOutcome = { floored: false };
   const contentScale = resolveContentScale(unscaledPaginateInput, input.contentScaleOverride, {
     rows: titlesInRangeSizes(rowProjection, unscaledPaginateInput.rowSizes, printArea?.r1 ?? 0, printArea?.r2 ?? totalRows - 1,
       (actual) => rowOrder?.[actual] ?? actual),
     cols: titlesInRangeSizes(colProjection, unscaledPaginateInput.colSizes, printArea?.c1 ?? 0, printArea?.c2 ?? totalCols - 1),
-  });
+  }, fitOutcome);
   const rowHeight = baseRowHeight * contentScale;
   const colWidth = baseColWidth * contentScale;
   const paginateInput: PaginateInput = {
     ...unscaledPaginateInput,
-    rowHeight,
-    colWidth,
+    rowHeight: rowHeight * breakRows,
+    colWidth: colWidth * breakCols,
     rowSizes: unscaledPaginateInput.rowSizes?.map((size) => printedRowPoints(size, contentScale)),
     colSizes: unscaledPaginateInput.colSizes?.map((size) => printedColumnPoints(size, contentScale)),
     headingHeight: unscaledHeadingHeight * contentScale,
     headingWidth: unscaledHeadingWidth * contentScale,
   };
-  const pagination = paginateSheet(paginateInput);
+  const fullPagination = paginateSheet(paginateInput);
+  // Windows Excel prints only the first page down of a Fit To pages sheet
+  // that does not fit even at 10% when text spills out past its cells' last
+  // column; the pages across stay (lookwin 163 probes x11, R518-X11: 1100
+  // rows fitted 1 x 1, one cell's text running on into the next column --
+  // one page; R470-X35's single row prints its spill's second band). The
+  // API's first_page_only.
+  const fitScaling = settings.scaling;
+  const firstRowBandOnly = fitOutcome.floored && !printArea && input.spillWidened === true
+    && fitScaling?.kind === "fitToPages" && ("pages" in fitScaling || fitScaling.heightPages > 0);
+  const pagination = firstRowBandOnly
+    ? { ...fullPagination, rowRanges: fullPagination.rowRanges.slice(0, 1) }
+    : fullPagination;
   const totalPages = Math.max(
     1,
     pagination.rowRanges.length * pagination.colRanges.length,
@@ -1758,11 +2007,20 @@ export const PRINT_PAGE_CELLS = 50_000;
 
 
 export const PRINT_BATCH_TEXT = 40_000;
+/**
+ * Pages one batch prints at most. Pages of a few hundred short cells each
+ * stay inside the cells' and the characters' budgets fifty at a time, and
+ * every page is the browser's layout and the printer's drawing of its own:
+ * R480-X04's third batch, 55 such pages, was 144,000 elements against at
+ * most 36,000 in its other batches, its renderer past 3 GB.
+ */
+export const PRINT_BATCH_PAGES = 20;
 
 /**
  * The pages a print mounts from `start` on (Page Layout's printMode): every
- * page, a batch of them at a time within PRINT_BATCH_CELLS (and, given
- * `pageText`, the characters a page prints, PRINT_BATCH_TEXT), so a sheet of
+ * page, a batch of them at a time within PRINT_BATCH_PAGES and
+ * PRINT_BATCH_CELLS (and, given `pageText`, the characters a page prints,
+ * PRINT_BATCH_TEXT), so a sheet of
  * any length prints whole; `nextStart` is where the next batch begins (null
  * after the last). A page past PRINT_PAGE_CELLS is truncated
  * (`cellLimitReached`: the print is refused rather than short).
@@ -1781,6 +2039,7 @@ export function resolveSpreadsheetPrintBatchPlan(
   for (; index < geometry.totalPages; index += 1) {
     const page = resolveSpreadsheetPageLayoutPage(geometry, index, PRINT_PAGE_CELLS);
     if (!page) break;
+    if (pages.length >= PRINT_BATCH_PAGES) break;
     if (pages.length && renderedCellCount + page.renderedCellCount > PRINT_BATCH_CELLS) break;
     // Within PRINT_BATCH_TEXT printed characters too (a page past it alone
     // is a batch of its own).

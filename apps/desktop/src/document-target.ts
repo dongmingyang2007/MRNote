@@ -41,6 +41,11 @@ export class FocusOrder<T extends TargetCandidate> {
     if (index >= 0) this.windows.splice(index, 1);
   }
 
+  /** Every window of these not destroyed, used last last. */
+  live(): T[] {
+    return this.windows.filter((window) => !window.isDestroyed());
+  }
+
   /** The window a document goes to: the focused one, else the one used last;
    * null when the app has no page window (a new one opens for it). */
   target(): T | null {

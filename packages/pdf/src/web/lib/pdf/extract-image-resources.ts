@@ -16,7 +16,7 @@ import {
   type PDFObject,
 } from "pdf-lib";
 
-import { loadPdfForInspection } from "./encrypted-guard";
+import { loadPdfForInspection } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 import { encodePng } from "./png-encode";
 import { PDF_EDITABLE_MAX_BYTES } from "@mrnote/core/web/lib/document-size-limits.ts";
 

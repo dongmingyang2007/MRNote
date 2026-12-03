@@ -14,6 +14,7 @@
  */
 
 import { spreadsheetDefaultNames } from "@mrnote/core/web/lib/spreadsheet/default-names.ts";
+import { fontInkAutomaticOverTable } from "@mrnote/core/web/lib/spreadsheet/theme-colors.ts";
 import {
   hasCellMetadata,
   updateCellStyle,
@@ -686,6 +687,8 @@ export function tableCellEffectiveStyle(
     delete style.fillPattern;
     delete style.gradientFill;
   }
+  // A record of the cell's own with automatic ink keeps it (reading row 1188).
+  if (fontInkAutomaticOverTable(direct)) delete style.color;
   if (tableBorderEdges) {
     style.borderEdges = {
       ...tableBorderEdges,

@@ -303,6 +303,30 @@ export function coveredCells(spans: readonly MergeSpan[]): Set<string> {
 }
 
 /**
+ * The covered cells' own formats the spans list (`coveredStyles`), by sheet
+ * position "row:col": the record the file gives a covered cell the page holds
+ * no cell for. A copy takes it there, not the row's or column's format the
+ * position would show without a record -- Excel copies each covered cell's
+ * record (xlsx-rounds R511-X72 E13: B3 of the merged B2:B3, thin all round and
+ * centred, pasted as Y2 in column B's plain Arial and lost its top edge).
+ */
+export function coveredCellRecords(
+  spans: readonly MergeSpan[],
+): Map<string, Readonly<Record<string, unknown>>> {
+  const records = new Map<string, Readonly<Record<string, unknown>>>();
+  for (const span of spans) {
+    if (!span.coveredStyles) continue;
+    for (const [key, own] of Object.entries(span.coveredStyles)) {
+      const [r, c] = key.split(":").map(Number);
+      if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || c < 0 || r >= span.rowSpan || c >= span.colSpan) continue;
+      if (r === 0 && c === 0) continue;
+      records.set(`${span.row + r}:${span.col + c}`, own);
+    }
+  }
+  return records;
+}
+
+/**
  * The anchor cell keys ("row:col") of every span: with `coveredCells` these
  * are all the cells a merge owns. A dynamic array may not spill into any of
  * them, the blank anchor included (Excel: #SPILL! when the spill range

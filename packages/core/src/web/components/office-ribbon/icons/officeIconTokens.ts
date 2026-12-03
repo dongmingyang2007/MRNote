@@ -28,6 +28,26 @@ export const OFFICE_ICON_VISUAL_STATES = [
 
 export type OfficeIconVisualState = (typeof OFFICE_ICON_VISUAL_STATES)[number];
 
+
+
+
+
+
+
+
+
+export const OFFICE_ICON_STROKE = 1.25;
+export const OFFICE_ICON_STROKE_PROPERTY = "--office-icon-stroke";
+/** The class the rule hangs from, and the attribute that says so to a reader of the page (both set with the property, by the chassis). */
+export const OFFICE_ICON_STROKE_CLASS = "office-icon-stroke-unified";
+export const OFFICE_ICON_STROKE_ATTRIBUTE = "data-icon-stroke";
+
+
+
+
+
+export const OFFICE_STATUS_VIEW_GROUP_ATTRIBUTE = "data-office-status-view-group";
+
 /**
  * Public custom-property names. Hosts may override these roles without
  * coupling semantic glyph geometry to an editor theme implementation.

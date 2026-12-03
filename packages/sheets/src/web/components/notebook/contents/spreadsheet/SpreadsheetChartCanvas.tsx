@@ -85,7 +85,7 @@ export interface SpreadsheetChartCanvasProps extends MiniChartProps {
    * the legend's field button's left and its entries' middle stand in the
    * chart area (px).
    */
-  pictureRoom?: { top: number; bottom: number; legend?: { leftPx: number; middlePx: number }; legendRoomOnly?: boolean };
+  pictureRoom?: { top: number; bottom: number; legend?: { leftPx: number; middlePx: number } };
   /**
    * The chart record drawn (a `sheet.charts[]` chart or an imported
    * `sheet.objects[]` one; a gallery preview hands the record with the
@@ -142,6 +142,14 @@ export interface SpreadsheetChartCanvasProps extends MiniChartProps {
   nativeLook?: ChartNativeLook;
   /** The countries an imported filled map's cells name, as its cache resolved them. */
   mapRegionCodes?: readonly SpreadsheetChartMapRegionCode[];
+  /** Every picture shown (a host that lays something over the plot, as a database donut's total, reads its parts). */
+  onPicture?: (picture: ChartRenderPicture) => void;
+  /** The engine could not draw the chart (unavailable, refused): a host with a picture of its own (a database chart
+   * view, DESIGN-13 3.1) shows that instead and asks the engine again later. */
+  onEngineError?: (error: unknown) => void;
+  /** Hovering names the chart's elements too (Office's chart tips; absent: on). A host whose chart is no
+   * worksheet object (a database chart view) shows a point's words alone. */
+  elementNameTips?: boolean;
 }
 
 type RenderStatus = "loading" | "ready" | "fallback";
@@ -323,6 +331,9 @@ function SpreadsheetChartCanvasDrawn({
   onTitlesInPicture,
   editable = false,
   pictureRoom,
+  onPicture: onPictureShown,
+  onEngineError,
+  elementNameTips = true,
 }: SpreadsheetChartCanvasProps) {
   const t = useTranslations("console-notebooks");
   const selectedArea = useOfficeChartSelectedArea(selectionKey);
@@ -551,8 +562,6 @@ function SpreadsheetChartCanvasDrawn({
     const content = { host: "spreadsheet" as const, sheet, tips: true };
     return { content, contentKey: canonicalJson(content) };
   }, [input]);
-  // A PivotChart printed without its legend button: the legend's room, no legend.
-  const legendRoomOnly = pictureRoom?.legendRoomOnly === true;
   const legendButtonLeft = pictureRoom?.legend?.leftPx;
   const legendButtonMiddle = pictureRoom?.legend ? pictureRoom.legend.middlePx - roomTop : undefined;
   const request = useMemo<ChartRenderRequest>(
@@ -564,9 +573,8 @@ function SpreadsheetChartCanvasDrawn({
       ...(legendButtonLeft !== undefined && legendButtonMiddle !== undefined
         ? { legendUnderButton: { leftPx: legendButtonLeft, middlePx: legendButtonMiddle } }
         : {}),
-      ...(legendRoomOnly ? { legendRoomOnly: true } : {}),
     }),
-    [content, width, pictureHeight, dataTable, legendButtonLeft, legendButtonMiddle, legendRoomOnly],
+    [content, width, pictureHeight, dataTable, legendButtonLeft, legendButtonMiddle],
   );
   // A size that keeps changing (a frame being dragged) is followed by the
   // picture (OfficeChartPicture `following`); the settled size is drawn once.
@@ -696,7 +704,7 @@ function SpreadsheetChartCanvasDrawn({
                 // selection key only once it is selected); its chart tips name
                 // the element under the pointer.
                 chartSelected={selected}
-                elementTips
+                elementTips={elementNameTips ? true : undefined}
                 // A right click names the series it lands on, so the chart's
                 // menu offers that series' own rows (Excel's).
                 contextMenuHits
@@ -711,8 +719,10 @@ function SpreadsheetChartCanvasDrawn({
                 onPicture={(picture) => {
                   shownPictureRef.current = picture;
                   setPictured(true);
+                  onPictureShown?.(picture);
                   if (dataTable) setTablePicture(picture);
                 }}
+                onError={onEngineError}
               >
                 {
 

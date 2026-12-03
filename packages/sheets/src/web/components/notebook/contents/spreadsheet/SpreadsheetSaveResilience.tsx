@@ -25,11 +25,13 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
+import { API_REACHABLE_AGAIN_EVENT } from "@mrnote/core/web/lib/api-reachability.ts";
 import { reloadPage } from "@mrnote/core/web/lib/reload-reason.ts";
-import { applyWorkbookEdits, closingEditsSentRecently, isWorkbookClosingEdits, typedCellsMissingFromPage, workbookClosingEdits } from "../../../../lib/spreadsheet/workbook-closing-edits";
+import { applyWorkbookEdits, closingEditsSentRecently, isWorkbookClosingEdits, typedCellKeys, typedCellsMissingFromPage, workbookClosingEdits } from "../../../../lib/spreadsheet/workbook-closing-edits";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import ConfirmDialog from "@mrnote/core/web/components/ui/ConfirmDialog.tsx";
+import ImportRepairDialog from "@mrnote/core/web/components/notebook/contents/ImportRepairDialog.tsx";
 import WindowNotice from "@mrnote/core/web/components/notebook/WindowNotice.tsx";
 import noticeStyles from "@mrnote/core/web/components/notebook/DocumentIssueNotice.module.css";
 import styles from "@mrnote/core/web/components/notebook/WindowNotice.module.css";
@@ -55,12 +57,12 @@ import {
   type AutoRecoverReason,
 } from "@mrnote/core/web/lib/autorecover-store.ts";
 import { dispatchNotebookPagesChanged } from "@mrnote/core/web/lib/notebook-events.ts";
-import type { PageItem } from "@mrnote/core/web/lib/notebook-sdk.ts";
+import { getPage, type PageItem } from "@mrnote/core/web/lib/notebook-sdk.ts";
 import { openReauthWindow, reauthLoginUrl, watchSessionRestore } from "@mrnote/core/web/lib/session-reauth.ts";
 import { saveWorkbookCopyToNotebook } from "../../../../lib/spreadsheet/save-copy-to-notebook";
 import { downloadUnsavedWorkbookCopy, safeWorkbookFileName } from "../../../../lib/spreadsheet/unsaved-copy";
 import type { TiledSheets } from "../../../../lib/spreadsheet/tiled-sheets";
-import { importRepairLine, importRepairsFingerprint, readImportRepairs } from "@mrnote/core/web/lib/import-repairs.ts";
+import { readImportRepairs } from "@mrnote/core/web/lib/import-repairs.ts";
 import type { PageExportLastGoodCopy } from "@mrnote/core/web/lib/page-export.ts";
 import { pageInterfaceLocale } from "@mrnote/core/web/lib/i18n/content-locale.ts";
 
@@ -143,6 +145,8 @@ export function describeSpreadsheetSaveFailure(input: {
     snapshot_storage_corrupt: { key: "storageCorrupt", transient: false },
     empty_content_overwrite: { key: "emptyRefused", transient: false },
     materializer_source_conflict: { key: "remoteChanged", transient: false },
+    // Another member typing on in the rows a sort writes (tiled-sheets SORT_RANGE_REFUSALS): retried.
+    workbook_sort_range_written: { key: "sortRangeBusy", transient: true },
   };
   if (code && byCode[code]) return byCode[code];
   if (code && code.endsWith("_too_large")) return { key: "tooLarge", transient: false };
@@ -196,6 +200,14 @@ interface RecoveryState {
   autoOpen: boolean;
   /** Bumped to reopen the notice. */
   nonce: number;
+  
+
+
+
+
+
+
+  passive?: boolean;
 }
 
 export interface SpreadsheetSaveResilienceOptions {
@@ -264,9 +276,28 @@ export function useSpreadsheetSaveResilience(options: SpreadsheetSaveResilienceO
   }, []);
   // The page as it stood when the edits not yet saved began.
   const unsavedBaseRef = useRef<{ content: unknown; version: number } | null>(null);
-  const noteContent = useCallback((content: Record<string, unknown> | undefined | null) => {
+  // The cells this window typed itself since then, by sheet index: what each
+  // draft changed over the document the window had just before it (`roomBefore`:
+  // its earlier drafts and the collaborators' changes it received). A cell a
+  // collaborator changed and changed back is in the window's drafts but is not
+  // its typing: counted as typed, it read as lost and the recovery prompt
+  
+  // not known (a draft without that document, or a sheet added / moved), and
+  // every cell that differs from the base counts, as before.
+  const typedCellsRef = useRef<Map<number, Set<string>> | null>(new Map());
+  const noteContent = useCallback((content: Record<string, unknown> | undefined | null, roomBefore?: Record<string, unknown> | null) => {
     if (!enabled || !pageId) return;
     if (content) {
+      if (!unsavedBaseRef.current) typedCellsRef.current = new Map();
+      const typedNow = roomBefore ? typedCellKeys(roomBefore, content) : null;
+      if (!typedNow) typedCellsRef.current = null;
+      else if (typedCellsRef.current) {
+        for (const [index, keys] of typedNow) {
+          const held = typedCellsRef.current.get(index);
+          if (held) keys.forEach((key) => held.add(key));
+          else typedCellsRef.current.set(index, keys);
+        }
+      }
       lastContentRef.current = content;
       const page = optionsRef.current.autosave.page;
       unsavedBaseRef.current ??= page?.content_json
@@ -279,9 +310,9 @@ export function useSpreadsheetSaveResilience(options: SpreadsheetSaveResilienceO
     if (!reading) return;
     void reading.then(() => noteAutoRecoverChange(pageId, buildEntry, tiledSaving));
   }, [buildEntry, enabled, pageId, tiledSaving]);
-  const noteDraft = useCallback((draft: PageDocumentDraft | undefined) => {
+  const noteDraft = useCallback((draft: PageDocumentDraft | undefined, roomBefore?: Record<string, unknown> | null) => {
     if (draft?.content_json && typeof draft.content_json === "object") {
-      noteContent(draft.content_json as Record<string, unknown>);
+      noteContent(draft.content_json as Record<string, unknown>, roomBefore);
     }
   }, [noteContent]);
 
@@ -361,7 +392,9 @@ export function useSpreadsheetSaveResilience(options: SpreadsheetSaveResilienceO
             continue;
           }
           offered.push(copy);
-          if (wasCurrent) differs = true;
+          // Typing the window could not place (its line was gone) is said at
+          // once, as when it was set aside.
+          if (wasCurrent || copy.reason === "not-applied") differs = true;
         }
         if (offered.length === 0 || !closingEditsSentRecently(pageId)) break;
         await new Promise((resolve) => window.setTimeout(resolve, 3_000));
@@ -411,28 +444,63 @@ export function useSpreadsheetSaveResilience(options: SpreadsheetSaveResilienceO
 
   // Everything confirmed by the server: the current copy is forgotten.
   const settled = autosave.saveStatus === "saved" && !autosave.isDirty && !autosave.hasConflict;
+  const livePageRef = useRef(pageId);
+  livePageRef.current = pageId;
   useEffect(() => {
     if (!enabled || !recoveryChecked || !settled) return;
     if (tiledPending()) return;
-    if (optionsRef.current.autosave.readSettledSave && !optionsRef.current.autosave.readSettledSave()) return;
+    const readSettled = optionsRef.current.autosave.readSettledSave;
+    const settledSave = readSettled ? readSettled() : undefined;
+    if (readSettled && !settledSave) return;
     // "Saved" can also mean the view was replaced by the server's page while its
     // edits were still waiting (a generation another window's save replaced). Then
     // this copy is the only place they are: it is kept and offered, not forgotten.
     const typedSince = unsavedBaseRef.current;
     unsavedBaseRef.current = null;
+    const typedCells = typedCellsRef.current;
+    typedCellsRef.current = new Map();
     const typed = lastContentRef.current;
-    if (typedSince && typed && typedCellsMissingFromPage(typedSince.content, typed, optionsRef.current.autosave.page?.content_json)) {
+    const missingFrom = (page: unknown) => Boolean(typedSince && typed &&
+      typedCellsMissingFromPage(typedSince.content, typed, page, typedCells));
+    if (!missingFrom(optionsRef.current.autosave.page?.content_json)) {
       clearCurrentAutoRecover(pageId);
-      void setAsideAutoRecoverCopy(pageId, {
-        payload: { content: typed, title: optionsRef.current.title },
-        baseContentVersion: typedSince.version,
-        reason: "unsaved",
-      }).then(() => listAutoRecoverCopies(pageId)).then((copies) => {
-        if (copies.length) setRecovery({ copies, autoOpen: true, nonce: Date.now() });
-      }).catch(() => undefined);
       return;
     }
-    clearCurrentAutoRecover(pageId);
+    // The view is not the server's page: it can still stand at a page from before
+    // this window's own save landed (replaced by a delivery that went ahead of
+    // it) while "saved" already answers that save. Read as lost, a card moved on
+    // a board in one window opened Document Recovery over a page that held the
+    
+    // decides: the body it returned for the settled version, else the page read
+    // again; the copy is offered only when the typing is not there either (or the
+    // server cannot be read: kept, never dropped on a guess).
+    const pageAtCheck = pageId;
+    void (async () => {
+      const settledBody = (settledSave as { content?: unknown } | undefined)?.content;
+      let held = settledBody && !missingFrom(settledBody) ? settledBody : null;
+      if (!held) {
+        try {
+          const read = await getPage(pageAtCheck);
+          if (read?.id === pageAtCheck && read.content_json && !missingFrom(read.content_json)) held = read.content_json;
+        } catch {
+          held = null;
+        }
+      }
+      if (livePageRef.current !== pageAtCheck) return;
+      if (held) {
+        // Nothing new typed while the server was read: the current copy goes.
+        if (!unsavedBaseRef.current && statusRef.current.saveStatus === "saved") clearCurrentAutoRecover(pageAtCheck);
+        return;
+      }
+      clearCurrentAutoRecover(pageAtCheck);
+      await setAsideAutoRecoverCopy(pageAtCheck, {
+        payload: { content: typed as Record<string, unknown>, title: optionsRef.current.title },
+        baseContentVersion: typedSince?.version ?? 0,
+        reason: "unsaved",
+      }).then(() => listAutoRecoverCopies(pageAtCheck)).then((copies) => {
+        if (copies.length && livePageRef.current === pageAtCheck) setRecovery({ copies, autoOpen: true, nonce: Date.now() });
+      }).catch(() => undefined);
+    })();
   }, [enabled, pageId, recoveryChecked, settled]);
 
   // ── tiled workbooks: unsent cell edits and refused flushes ─────────────
@@ -511,6 +579,8 @@ export function useSpreadsheetSaveResilience(options: SpreadsheetSaveResilienceO
   }, []);
 
   // ── online / offline ───────────────────────────────────────────────────
+  // Tiled flushes that failed for a passing reason are tried again.
+  const tiledRetryRef = useRef({ count: 0, timer: null as number | null });
   useEffect(() => {
     const update = () => setOnline(navigator.onLine !== false);
     window.addEventListener("online", update);
@@ -522,12 +592,47 @@ export function useSpreadsheetSaveResilience(options: SpreadsheetSaveResilienceO
   }, []);
   // Back online with a failed save waiting: send it now (Office resumes the
   // upload when the connection returns).
+  // `passing`: only a failure that may pass by itself (the network, a busy
+  // server) is sent again, not one a person has to act on (a refused
+  // permission, a conflict), each time the window gets the focus.
+  const resumeFailedSave = useCallback((passing = false) => {
+    const view = optionsRef.current.autosave;
+    const tiled = optionsRef.current.tiled();
+    const transient = (status: number | null, code: string | null) =>
+      describeSpreadsheetSaveFailure({ status, code }).transient;
+    if (tiled?.saveFailure) {
+      const detail = tiled.saveFailureDetail;
+      if (passing && !transient(detail?.status ?? null, detail?.code ?? null)) return;
+      // Sent now: the retry ladder starts again from its first step.
+      tiledRetryRef.current.count = 0;
+      void view.saveNow().catch(() => null);
+    } else if (view.saveStatus === "unsaved" && view.error && !view.hasConflict) {
+      if (passing && !transient(view.getLastSaveFailureStatus?.() ?? null, view.getLastSaveFailureCode?.() ?? null)) return;
+      void view.retrySave().catch(() => null);
+    }
+  }, []);
   useEffect(() => {
     if (!online || !enabled) return;
-    const view = optionsRef.current.autosave;
-    if (optionsRef.current.tiled()?.saveFailure) void view.saveNow().catch(() => null);
-    else if (view.saveStatus === "unsaved" && view.error && !view.hasConflict) void view.retrySave().catch(() => null);
-  }, [enabled, online]);
+    resumeFailedSave();
+  }, [enabled, online, resumeFailedSave]);
+  // The connection back with navigator.onLine never having changed (another
+  // Wi-Fi, a VPN reconnecting, a proxy back): the first answer of any request
+  // (a poll, a socket's ticket) sends the failed save now, as does the window
+  // shown or focused again, instead of the retry timer (restoregreen5,
+  
+  useEffect(() => {
+    if (!enabled) return;
+    const resume = () => resumeFailedSave(true);
+    const shown = () => { if (document.visibilityState === "visible") resume(); };
+    window.addEventListener(API_REACHABLE_AGAIN_EVENT, resume);
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      window.removeEventListener(API_REACHABLE_AGAIN_EVENT, resume);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [enabled, resumeFailedSave]);
 
   // ── the failure being shown ─────────────────────────────────────────────
   const failureStatus = autosave.getLastSaveFailureStatus?.() ?? null;
@@ -558,8 +663,6 @@ export function useSpreadsheetSaveResilience(options: SpreadsheetSaveResilienceO
     ? t("spreadsheet.saveResilience.failure.remoteChanged")
     : null;
 
-  // Tiled flushes that failed for a passing reason are tried again.
-  const tiledRetryRef = useRef({ count: 0, timer: null as number | null });
   useEffect(() => {
     const state = tiledRetryRef.current;
     if (state.timer !== null) {
@@ -571,7 +674,11 @@ export function useSpreadsheetSaveResilience(options: SpreadsheetSaveResilienceO
       return;
     }
     if (!describeSpreadsheetSaveFailure({ status: tiledFailure.status, code: tiledFailure.code }).transient) return;
-    const delays = [2_000, 5_000, 15_000, 30_000, 60_000];
+    // At most 10 s apart: each typed cell's save refused while the network was
+    // gone moved the ladder on, and the last steps (30 s, 60 s) were what a
+    // save waited after it came back. An answer from the API, the window
+    // shown again or the network back sends it at once (above).
+    const delays = [1_000, 2_000, 5_000, 10_000];
     const delay = delays[Math.min(state.count, delays.length - 1)];
     state.count += 1;
     state.timer = window.setTimeout(() => {
@@ -699,9 +806,27 @@ export function useSpreadsheetSaveResilience(options: SpreadsheetSaveResilienceO
     await optionsRef.current.autosave.discardLocalAndReload();
   }, [currentContentForCopy, pageId]);
 
+  // Typing the window could not enter where it was typed (the line it named
+  // was deleted, or inserted by an edit the server refused), or could not keep
+  // across a reload: set aside as a copy of its own and offered at once in
+  // Document Recovery, to download, save as a copy, or (when it can still go
+  // where it was typed) keep. Never dropped without a word.
+  const keepAside = useCallback(async (entry: { content: Record<string, unknown>; extra?: Record<string, unknown>; reason: "not-applied" | "unsaved" }) => {
+    if (!enabled || !pageId) return;
+    const pageAtKeep = pageId;
+    await setAsideAutoRecoverCopy(pageAtKeep, {
+      payload: { content: entry.content, title: optionsRef.current.title, ...(entry.extra ? { extra: entry.extra } : {}) },
+      baseContentVersion: optionsRef.current.autosave.page?.content_version ?? 0,
+      reason: entry.reason,
+    }).catch(() => null);
+    const copies = await listAutoRecoverCopies(pageAtKeep).catch(() => [] as AutoRecoverCopy[]);
+    if (copies.length && livePageRef.current === pageAtKeep) setRecovery({ copies, autoOpen: true, nonce: Date.now(), passive: true });
+  }, [enabled, pageId]);
+
   return {
     /** Call with every draft the window queues or saves. */
     noteDraft,
+    keepAside,
     /** Pass to useAutosavedPageDocument's `onReadOnlyEditKept`. */
     onReadOnlyEditKept,
     /** The refused save's reason, for the save status. */
@@ -925,6 +1050,7 @@ export function SpreadsheetSaveResilienceNotices({
         label={k("recovery.label", { count: recovery.copies.length })}
         description={readOnly ? k("recovery.readOnlyHint") : k("recovery.body")}
         autoOpen={recovery.autoOpen}
+        passive={recovery.passive === true}
         testId="spreadsheet-recovery-notice"
       >
         <div data-testid="spreadsheet-recovery">
@@ -938,7 +1064,7 @@ export function SpreadsheetSaveResilienceNotices({
                   <h3>{k(`recovery.${reasonKey(copy.reason)}`)} - {when}</h3>
                   {moved ? <p>{k("recovery.versionNote", { base: copy.baseContentVersion, server: serverVersion })}</p> : null}
                   <div className={styles.actions}>
-                    {!readOnly ? (
+                    {!readOnly && copy.reason !== "not-applied" ? (
                       <Action disabled={state.busy} testId="spreadsheet-recovery-keep" onClick={() => {
                         if (!moved || keepMerges(copy)) {
                           void keepCopy(copy);
@@ -998,13 +1124,12 @@ export function SpreadsheetSaveResilienceNotices({
   );
 }
 
-const REPAIRS_SHOWN_PREFIX = "mrai:import-repairs-shown:";
-
 /**
  * The first time a workbook the import had to repair is opened, its repair
  * report is shown (the open-and-repair dialog: what was repaired or removed so
  * the file could open). Closed once per report on this browser; the same
- * lines stay in the import status afterwards.
+ * lines stay in the import status afterwards. The dialog is every editor's
+ * (ImportRepairDialog); these are the workbook's words.
  */
 export function SpreadsheetImportRepairDialog({
   pageId,
@@ -1020,46 +1145,15 @@ export function SpreadsheetImportRepairDialog({
   const repairs = useMemo(() => readImportRepairs(
     content && typeof content === "object" ? (content as Record<string, unknown>)["importRepairs"] : null,
   ), [content]);
-  const fingerprint = repairs.length ? importRepairsFingerprint(repairs) : null;
-  const [closed, setClosed] = useState<string | null>(null);
-  const seen = useMemo(() => {
-    if (!fingerprint || !pageId) return true;
-    try {
-      return window.localStorage.getItem(`${REPAIRS_SHOWN_PREFIX}${pageId}`) === fingerprint;
-    } catch {
-      return false;
-    }
-  }, [fingerprint, pageId]);
-  const open = Boolean(fingerprint) && !seen && closed !== fingerprint;
-  const close = () => {
-    setClosed(fingerprint);
-    try {
-      if (fingerprint) window.localStorage.setItem(`${REPAIRS_SHOWN_PREFIX}${pageId}`, fingerprint);
-    } catch {
-      // shown again next time
-    }
-  };
   return (
-    <ConfirmDialog
-      open={open}
-      acknowledgeOnly
+    <ImportRepairDialog
+      pageId={pageId}
+      repairs={repairs}
       title={t("spreadsheet.importRepair.title", { name })}
-      confirmLabel={t("spreadsheet.importRepair.close")}
+      body={t("spreadsheet.importRepair.body")}
+      closeLabel={t("spreadsheet.importRepair.close")}
+      actionLabel={(action) => t(`importStatus.repairAction.${action}`)}
       controlId="spreadsheet-import-repairs"
-      body={
-        <>
-          <p style={{ marginBottom: 8 }}>{t("spreadsheet.importRepair.body")}</p>
-          <ul data-testid="spreadsheet-import-repairs" style={{ margin: 0, paddingInlineStart: 20, maxHeight: 240, overflow: "auto" }}>
-            {repairs.map((repair, index) => (
-              <li key={index} data-repair-action={repair.action}>
-                {importRepairLine(repair, t(`importStatus.repairAction.${repair.action}`))}
-              </li>
-            ))}
-          </ul>
-        </>
-      }
-      onConfirm={close}
-      onCancel={close}
     />
   );
 }

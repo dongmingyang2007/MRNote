@@ -14,7 +14,9 @@
  * (structural split, no behaviour change).
  */
 
+import { PresentationPrintHeadingContext, PresentationPrintSemanticsContext } from "../../../../lib/presentation/print-semantics";
 import type { NativeListIndent, NativeParagraphMetrics } from "@mrnote/core/web/lib/native-drawing-geometry.ts";
+import { useMeasuredLeadingVersion } from "@mrnote/core/web/lib/presentation/measured-leading.ts";
 import { useContext, type CSSProperties, type ReactElement, type RefObject } from "react";
 import { usePowerPointLineFit } from "./usePowerPointLineFit";
 import { PresentationFontAliasesContext } from "./usePresentationFontFaces";
@@ -59,6 +61,9 @@ export function PresentationParagraphList({
   autofitLineSpacingMultiplier = 1,
   colorOverride,
   suppressFirstSpaceBefore = false,
+  bodyFontFamily,
+  bodyFontSize,
+  bodyFontWeight,
   slideIds,
   onNavigateToSlide,
   wrap = true,
@@ -123,6 +128,11 @@ export function PresentationParagraphList({
   colorOverride?: string;
   /** Render-only no-autofit overflow reconciliation for imported text frames. */
   suppressFirstSpaceBefore?: boolean;
+  /** The body's face for rows that state none (`PresentationParagraphRowsInput.bodyFontFamily`). */
+  bodyFontFamily?: CSSProperties["fontFamily"];
+  /** The body's size and weight for rows that state none (`PresentationParagraphRowsInput.bodyFontSize`). */
+  bodyFontSize?: CSSProperties["fontSize"];
+  bodyFontWeight?: CSSProperties["fontWeight"];
   slideIds?: ReadonlySet<string>;
   onNavigateToSlide?: (slideId: string) => void;
 }): ReactElement | null {
@@ -130,8 +140,14 @@ export function PresentationParagraphList({
   const autofitScale = useContext(PresentationAutofitScaleContext);
   const paragraphPlay = useContext(PresentationParagraphPlayContext);
   const letterPlay = useContext(PresentationLetterPlayContext);
+  // Print (PDF structure tags): a title placeholder's rows are headings, the others paragraphs. The engine's drawing
+  // (PresentationEngineTextBody) is what prints; these rows print where it does not.
+  const printSemantics = useContext(PresentationPrintSemanticsContext) !== null;
+  const printHeading = useContext(PresentationPrintHeadingContext);
   // Each row's lines end where PowerPoint ends them (`usePowerPointLineFit`).
   const registerLineFitColumn = usePowerPointLineFit();
+  // Rows drawn again once the browser's half boxes of their faces are measured (GAP K9f).
+  useMeasuredLeadingVersion();
   if (!paragraphs.length) return null;
   // For a letter-by-letter play, each row's letters count on from the rows above.
   const letterBases: number[] = [];
@@ -157,6 +173,9 @@ export function PresentationParagraphList({
     suppressFirstSpaceBefore,
     fontAliases,
     autofitScale,
+    bodyFontFamily,
+    bodyFontSize,
+    bodyFontWeight,
   });
   return (
     <>
@@ -175,6 +194,11 @@ export function PresentationParagraphList({
             }
             data-paragraph-play={rowPlay.state}
             data-testid="presentation-paragraph"
+            {...(printSemantics
+              ? printHeading
+                ? { role: "heading", "aria-level": printHeading }
+                : { role: "paragraph" }
+              : {})}
             // PowerPoint's Right-to-Left paragraph: the bidi base direction,
             // so the marker (the row's first flex item) sits on the right and
             // the logical indentation below mirrors with it.

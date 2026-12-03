@@ -14,6 +14,7 @@
  */
 
 import { readNativeListIndents } from "@mrnote/core/web/lib/native-drawing-geometry.ts";
+import { useMeasuredLeadingVersion } from "@mrnote/core/web/lib/presentation/measured-leading.ts";
 import {
   normalizeOfficeShapeEffectPreset,
   officeShapeEffectInsetLayerReflectionCss,
@@ -21,6 +22,7 @@ import {
 import { memo, useCallback, useContext, useMemo, type CSSProperties, type HTMLAttributes, type ReactElement, type Ref } from "react";
 import { usePowerPointLineFit } from "./usePowerPointLineFit";
 import { PresentationFontAliasesContext } from "./usePresentationFontFaces";
+import { PresentationChartThemeFontContext } from "./PresentationChartCanvas";
 import { normalizeNativeBulletReceipt, paragraphStatesIndent } from "@mrnote/core/web/lib/presentation-paragraphs.ts";
 import { normalizeRuns } from "@mrnote/core/web/lib/presentation-point-runs.ts";
 import { normalizeVerticalAnchor } from "@mrnote/core/web/lib/presentation-vertical-anchor.ts";
@@ -55,6 +57,7 @@ import {
   type PresentationFontSizeUnit,
   presentationTextPaintOwnsShadow,
   textBlockTabSizeCss,
+  shapeLabelNamesAFace,
 } from "../../../../lib/presentation/text-layout-css";
 import { PresentationAutofitScaleContext, PresentationRunsText } from "./PresentationRunsText";
 import {
@@ -72,7 +75,8 @@ import { OfficeTextWarpMarker } from "@mrnote/core/web/components/office-text-wa
 import { OfficeTextShadowCopyMarker } from "@mrnote/core/web/components/office-text-warp/OfficeTextShadowCopyMarker.tsx";
 import { officeShapeTextTurn } from "@mrnote/core/web/lib/office-shape-effects-paint.ts";
 import type { TextWarpShadow } from "@mrnote/core/web/lib/office-text-warp-render.ts";
-import { presentationTextShapingCss } from "../../../../lib/presentation/presentation-text-shaping";
+import { POWERPOINT_DEFAULT_KERNING_PT, PresentationRunKerningContext, presentationTextShapingCss } from "../../../../lib/presentation/presentation-text-shaping";
+import { designPxToPoints } from "@mrnote/core/web/lib/presentation/text-units.ts";
 
 /**
  * The label's words made the editor (`PresentationCanvasShapeBlock`): the
@@ -116,6 +120,10 @@ function ShapeTextOverlayDrawing({
   onNavigateToSlide?: (slideId: string) => void;
 }): ReactElement | null {
   const fontAliases = useContext(PresentationFontAliasesContext);
+  // The deck's body face (its theme's minor Latin font as a stack): a label
+  // that names no face is drawn in it, as PowerPoint draws a shape's words
+  // through its p:style fontRef minor (consistency recon K4).
+  const deckBodyFace = useContext(PresentationChartThemeFontContext);
   // A word's link where the engine draws the label (the show, the print).
   const engineLinks = useMemo(() => ({ slideIds, onNavigateToSlide }), [slideIds, onNavigateToSlide]);
   // A By Paragraph build plays row by row (PPT-B370).
@@ -123,6 +131,8 @@ function ShapeTextOverlayDrawing({
   // A flat label ends its lines where PowerPoint does, as a structured
   // label's rows do (`usePowerPointLineFit`), while it is typed in too.
   const registerLineFitRow = usePowerPointLineFit();
+  // A label drawn again once the browser's half box of its face is measured (GAP K9f).
+  useMeasuredLeadingVersion();
   const editorRef = editor?.ref;
   const flatRowRef = useCallback(
     (element: HTMLParagraphElement | null) => {
@@ -201,6 +211,9 @@ function ShapeTextOverlayDrawing({
   // (`authoredShapeAutofitBox`, PPT-B315); the bounds are never read, as a
   // shape always has its own frame.
   const labelStyleCss = textBlockStyleCss(style, undefined, fontSizeUnit, fontAliases);
+  if (labelStyleCss.fontFamily === undefined && deckBodyFace && !shapeLabelNamesAFace(block)) {
+    labelStyleCss.fontFamily = deckBodyFace;
+  }
   // The label's WordArt states its shadow: Home > Text Shadow adds none
   // (`presentationTextPaintOwnsShadow`).
   if (presentationTextPaintOwnsShadow((block as { textPaint?: unknown }).textPaint)) delete labelStyleCss.textShadow;
@@ -296,7 +309,10 @@ function ShapeTextOverlayDrawing({
   // words of a Text Direction label are not laid out by that rule.
   const { marginBottom: flatLeadingFoot, ...flatLeadingShift } = verticalWords
     ? ({} as CSSProperties)
-    : officePercentLeadingFlatRowCss(textCss.lineHeight, flatRunLineBox.fontFamily ?? textCss.fontFamily);
+    : officePercentLeadingFlatRowCss(textCss.lineHeight, flatRunLineBox.fontFamily ?? textCss.fontFamily, {
+        fontSize: flatRunLineBox.fontSize ?? textCss.fontSize,
+        fontWeight: flatRunLineBox.fontWeight ?? textCss.fontWeight,
+      });
   const { vAlign, alignItems, nativeInsets, shapeHeight, textRect, frame } =
     shapeTextFrameLayout(block);
   // Shape Effects > Reflection reflects the shape WITH its text, and the text
@@ -530,14 +546,23 @@ function ShapeTextOverlayDrawing({
   // no common ligatures, and no kerning below the label's `kern` size
   
   // drawn kerned and took a word onto a line PowerPoint ends before it).
+  // In points: a box that states its sizes in design px is read in points too (K9m).
   const shapingSizes = (buildParagraphs ? buildParagraphs.flatMap((paragraph) => paragraph.runs ?? []) : runs ?? []).map((run) =>
-    typeof run.style?.fontSize === "number" ? run.style.fontSize : undefined,
+    typeof run.style?.fontSize === "number" ? (fontSizeUnit === "point" ? run.style.fontSize : designPxToPoints(run.style.fontSize)) : undefined,
   );
+  // A shape's words kern from the default text style's 12 pt where the shape
+  // carries no receipt of its own (GAP K9m).
+  const kerningFrom: unknown = asRecord(block.source)?.nativeKerning ?? POWERPOINT_DEFAULT_KERNING_PT;
   const shapingCss = presentationTextShapingCss(
-    asRecord(block.source)?.nativeKerning,
+    kerningFrom,
     shapingSizes.length ? shapingSizes : null,
     labelFit.fontScale,
   );
+  const runKerningFamily = typeof textCss.fontFamily === "string" ? textCss.fontFamily : undefined;
+  const runKerningSize = typeof textCss.fontSize === "number" ? textCss.fontSize : undefined;
+  const runKerning = typeof kerningFrom === "number" && Number.isFinite(kerningFrom)
+    ? { thresholdPt: kerningFrom, bodyFontFamily: runKerningFamily, bodySizePx: runKerningSize }
+    : null;
   const label = (
     <div
       className="presentation-shape-text"
@@ -606,6 +631,7 @@ function ShapeTextOverlayDrawing({
     </div>
   );
   return (
+    <PresentationRunKerningContext.Provider value={runKerning}>
     <PresentationAutofitScaleContext.Provider value={labelFit.fontScale}>
       {textTurn ? (
         // The shape's box, turned about its centre as the shape's own
@@ -620,6 +646,7 @@ function ShapeTextOverlayDrawing({
         label
       )}
     </PresentationAutofitScaleContext.Provider>
+    </PresentationRunKerningContext.Provider>
   );
 }
 

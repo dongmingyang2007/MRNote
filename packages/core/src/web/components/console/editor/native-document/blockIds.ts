@@ -75,6 +75,12 @@ export const MRNOTE_BLOCK_ID_NODE_TYPES = [
   "caption",
   "listOfFigures",
   "blockContentControl",
+  // The workspace object graph's blocks (workspaceObjectNodes.ts): each
+  // declares its own block_id; listed so the boundary's stamp is declared.
+  "mrMirror",
+  "mrCoedit",
+  "mrButton",
+  "mrMeetingNotes",
 ];
 
 /**
@@ -89,6 +95,14 @@ const OWN_SOURCE_ATTR_NODE_TYPES = new Set([
   "documentSignatureLine",
   "documentAltChunkReadOnly",
   "bibliography",
+  // The workspace object graph's blocks: an embed's own `source` is its
+  // source line (shown / written to a file); none of them is imported from a
+  // package, so none carries import provenance (their schema stays the one
+  // the object graph declares).
+  "mrMirror",
+  "mrCoedit",
+  "mrButton",
+  "mrMeetingNotes",
 ]);
 
 /**
@@ -541,10 +555,11 @@ export const MrnoteBlockIdExtension = Extension.create({
               // Inline Word tables are separated by their real paragraphs.
               // The generic Markdown table margin is not authored spacing.
               // Keep provenance model-only; project only this layout property.
-              if (!source || typeof source !== "object" || Array.isArray(source)
-                || source.adapter !== "docx" || source.nodeType !== "table") {
-                return {};
-              }
+              if (!source || typeof source !== "object" || Array.isArray(source) || source.nodeType !== "table") return {};
+              
+              // the Word file's table, without the document being read as a Word one (no docx adapter).
+              if (source.adapter === "mr-stand-in") return { "data-native-table": "true", "data-native-inline-table": "true", style: "margin-block: 0" };
+              if (source.adapter !== "docx") return {};
               // A Word table sizes its text like the document around it.
               return attributes.tablePositioning == null
                 ? { "data-native-table": "true", "data-native-inline-table": "true", style: "margin-block: 0" }

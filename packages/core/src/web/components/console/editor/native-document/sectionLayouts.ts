@@ -1886,6 +1886,29 @@ export function updateSectionLayout(
 }
 
 /**
+ * Set (or, with null, remove) an attribute or a style property of a sheet
+ * only when that changes it: the same value written again is a mutation all the same, and the line
+ * projections' block caches take any mutation of a sheet for a change of
+ * every block on it (documentAutoLineSpacing's AutoLineBlockCache), so each
+ * repaint of the section layouts had every block of every sheet measured
+ * again.
+ */
+function setSheetStyle(sheet: HTMLElement, property: string, value: string): void {
+  // (Longhands written one by one rewrite the style attribute in another
+  // order -- a padding of calc(var()) parts came out reordered on every
+  // repaint -- so an unchanged value is not written at all.)
+  if (sheet.style.getPropertyValue(property) === value) return;
+  if (value === "") sheet.style.removeProperty(property);
+  else sheet.style.setProperty(property, value);
+}
+
+function setSheetAttribute(sheet: HTMLElement, name: string, value: string | null): void {
+  if (sheet.getAttribute(name) === value) return;
+  if (value === null) sheet.removeAttribute(name);
+  else sheet.setAttribute(name, value);
+}
+
+/**
  * Paint ordered section layouts onto structural page sheets. Returns false and
  * clears old stamps when the stored array no longer matches the current section
  * boundary count, avoiding a plausible-looking but wrong clamped preview.
@@ -1945,47 +1968,31 @@ export function applySectionLayoutsToSheets(
     const layout = layouts[sectionIndex];
     const css = sectionLayoutColumnsCss(layout);
     const geometry = sectionLayoutSheetCss(layout, settings, index);
-    sheet.style.width = geometry.width;
-    sheet.style.minHeight = geometry.minHeight;
-    sheet.style.paddingTop = geometry.paddingTop;
-    sheet.style.paddingRight = geometry.paddingRight;
-    sheet.style.paddingBottom = geometry.paddingBottom;
-    sheet.style.paddingLeft = geometry.paddingLeft;
-    sheet.style.marginLeft = "auto";
-    sheet.style.marginRight = "auto";
-    sheet.style.setProperty("--page-height-px", geometry.pageHeight);
-    sheet.style.setProperty("--page-margin-top", geometry.marginTop);
-    sheet.style.setProperty("--page-margin-right", geometry.marginRight);
-    sheet.style.setProperty("--page-margin-bottom", geometry.marginBottom);
-    sheet.style.setProperty("--page-margin-left", geometry.marginLeft);
-    for (const [key, value] of Object.entries(sectionLayoutBandCss(layout, settings, index))) sheet.style.setProperty(key, value);
-    sheet.style.columnCount = css.columnCount ?? "";
-    sheet.style.columnGap = css.columnGap ?? "";
-    sheet.style.columnRule = css.columnRule ?? "";
+    setSheetStyle(sheet, "width", geometry.width);
+    setSheetStyle(sheet, "min-height", geometry.minHeight);
+    setSheetStyle(sheet, "padding-top", geometry.paddingTop);
+    setSheetStyle(sheet, "padding-right", geometry.paddingRight);
+    setSheetStyle(sheet, "padding-bottom", geometry.paddingBottom);
+    setSheetStyle(sheet, "padding-left", geometry.paddingLeft);
+    setSheetStyle(sheet, "margin-left", "auto");
+    setSheetStyle(sheet, "margin-right", "auto");
+    setSheetStyle(sheet, "--page-height-px", geometry.pageHeight);
+    setSheetStyle(sheet, "--page-margin-top", geometry.marginTop);
+    setSheetStyle(sheet, "--page-margin-right", geometry.marginRight);
+    setSheetStyle(sheet, "--page-margin-bottom", geometry.marginBottom);
+    setSheetStyle(sheet, "--page-margin-left", geometry.marginLeft);
+    for (const [key, value] of Object.entries(sectionLayoutBandCss(layout, settings, index))) setSheetStyle(sheet, key, value);
+    setSheetStyle(sheet, "column-count", css.columnCount ?? "");
+    setSheetStyle(sheet, "column-gap", css.columnGap ?? "");
+    setSheetStyle(sheet, "column-rule", css.columnRule ?? "");
     const pageBorder = sectionLayoutPageBorderCss(layout, pageIndexInSection);
-    for (const property of PAGE_BORDER_CSS_PROPERTIES) {
-      const value = pageBorder?.[property];
-      if (value === undefined) sheet.style.removeProperty(property);
-      else sheet.style.setProperty(property, value);
-    }
-    if (pageBorder) {
-      sheet.setAttribute(SECTION_NATIVE_PAGE_BORDER_ATTR, "true");
-    } else {
-      sheet.removeAttribute(SECTION_NATIVE_PAGE_BORDER_ATTR);
-    }
+    for (const property of PAGE_BORDER_CSS_PROPERTIES) setSheetStyle(sheet, property, pageBorder?.[property] ?? "");
+    // (Each attribute written only when it changes: see setSheetAttribute.)
+    setSheetAttribute(sheet, SECTION_NATIVE_PAGE_BORDER_ATTR, pageBorder ? "true" : null);
     const unequalTracks = sectionLayoutColumnTracksToken(layout);
-    if (unequalTracks) {
-      sheet.setAttribute(SECTION_UNEQUAL_COLUMN_TRACKS_ATTR, unequalTracks);
-      if (layout.columns.separator) {
-        sheet.setAttribute(SECTION_UNEQUAL_COLUMN_SEPARATOR_ATTR, "true");
-      } else {
-        sheet.removeAttribute(SECTION_UNEQUAL_COLUMN_SEPARATOR_ATTR);
-      }
-    } else {
-      sheet.removeAttribute(SECTION_UNEQUAL_COLUMN_TRACKS_ATTR);
-      sheet.removeAttribute(SECTION_UNEQUAL_COLUMN_SEPARATOR_ATTR);
-    }
-    sheet.dataset.sectionLayoutIndex = String(sectionIndex);
+    setSheetAttribute(sheet, SECTION_UNEQUAL_COLUMN_TRACKS_ATTR, unequalTracks || null);
+    setSheetAttribute(sheet, SECTION_UNEQUAL_COLUMN_SEPARATOR_ATTR, unequalTracks && layout.columns.separator ? "true" : null);
+    setSheetAttribute(sheet, "data-section-layout-index", String(sectionIndex));
     if (breakCounts[index] > 0) {
       sectionIndex += breakCounts[index];
       pageIndexInSection = 0;

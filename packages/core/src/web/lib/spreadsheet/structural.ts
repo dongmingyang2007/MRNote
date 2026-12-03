@@ -29,8 +29,9 @@ import {
   isCellRefString,
   isRangeRefString,
 } from "./named-ranges";
-import { defaultTableColumnName, invalidateDataTableTotalFormulaColumn } from "./data-table";
+import { defaultTableColumnName, invalidateDataTableTotalFormulaColumn, tableWithRowIdsSpliced } from "./data-table";
 import { parseA1Range } from "./print-settings";
+import { chartBindingRangeFollowingRefs } from "./chart";
 import {
   normalizeWhatIfTables,
   whatIfTableBlocks,
@@ -131,7 +132,11 @@ function lastLineHeldAtSheetEnd(sheet: StructuralSheet, axis: StructuralAxis): n
   }
   last = Math.max(last, lastAnchoredLine(sheet.objects, axis));
   for (const table of sheet.dataTables ?? []) {
-    const far = axis === "row" ? table.range?.r2 : table.range?.c2;
+    // A totals row stands one row below the table's data range (xlsx-rounds
+    
+    const far = axis === "row"
+      ? (typeof table.range?.r2 === "number" ? table.range.r2 + (table.totalsRow ? 1 : 0) : undefined)
+      : table.range?.c2;
     if (typeof far === "number" && Number.isInteger(far) && far > last) last = far;
   }
   for (const chart of sheet.charts ?? []) {
@@ -373,6 +378,8 @@ export interface StructuralDataTable extends StructuralRanged {
   totalLabels?: Record<number, unknown>;
   totalFormulas?: Record<number, unknown>;
   calculatedFormulas?: Record<number, unknown>;
+  /** Body rows' identities (DataTable.rowIds): they move with an inserted or deleted row. */
+  rowIds?: unknown;
   /** Calculated columns the file marks `array="1"`, by column offset: each
    *  row's cell is its own array formula, and the page holds no recipe. */
   arrayCalculatedColumns?: Record<number, unknown>;
@@ -508,6 +515,10 @@ export interface StructuralSheet {
    * an anchor on the deleted line moves to the deletion point; a two-cell object
    * whose every line is deleted is dropped (Excel). */
   objects?: StructuralObject[];
+  
+
+
+  unpagedObjects?: StructuralObject[];
   /** Per-line size overrides keyed by stringified ABSOLUTE line index (column for
    * columnWidths, row for rowHeights): only the matching axis moves; a key on the
    * deleted line drops, later keys shift. */
@@ -1235,7 +1246,12 @@ function ruleFormulaTexts(rule: object): unknown[] {
  * is deleted the formula is first re-anchored on the next line, which becomes
  * the top-left one (`=A2>5` on A2:A10 stays `=A2>5` after row 2 is deleted),
  * and only then are its references moved with the grid. `anchor` is null for
- * a rule on another sheet, whose own cells do not move.
+ * a rule on another sheet, whose own cells do not move. A rule of several
+ * areas whose first area lies on the deleted line alone loses that area: the
+ * area that comes first then is its top-left cell, `anchorMove` lines and columns
+ * from the old one (`ruleAnchorMove`), and the formula is re-anchored there
+ * (xlsx-rounds R535-X13: `$B2` on B2:D2 B5:C11 … reads `$B4` on B4:C10 …
+ * with row 2 deleted).
  */
 function remapRuleFormulas<R extends object>(
   rule: R,
@@ -1244,11 +1260,14 @@ function remapRuleFormulas<R extends object>(
   at: number,
   delta: number,
   scope: StructuralChangeScope | undefined,
+  anchorMove?: { rows: number; cols: number } | null,
 ): R {
   const remap = (text: string) => {
-    const anchored = anchor !== null && delta < 0 && anchor === at
-      ? shiftFormula(text, axis === "row" ? 1 : 0, axis === "col" ? 1 : 0)
-      : text;
+    const anchored = anchorMove
+      ? shiftFormula(text, anchorMove.rows, anchorMove.cols)
+      : anchor !== null && delta < 0 && anchor === at
+        ? shiftFormula(text, axis === "row" ? 1 : 0, axis === "col" ? 1 : 0)
+        : text;
     return adjustFormulaForStructuralChange(anchored, axis, at, delta, scope);
   };
   // A threshold's formula moves as the rule's own formulas do (live audit
@@ -1281,6 +1300,31 @@ function remapRuleFormulas<R extends object>(
 }
 
 /**
+ * Where a rule's top-left cell goes when a line delete erases its first area
+ * whole: the lines and columns from the old top-left cell to the first cell of
+ * the area that comes first afterwards, measured on the grid before the edit
+ * (an area starting on the deleted line starts on the next one). Null when the
+ * first area stays, or no area does.
+ */
+function ruleAnchorMove(
+  areas: StructuralRanged["range"][] | null,
+  axis: StructuralAxis,
+  at: number,
+  delta: number,
+): { rows: number; cols: number } | null {
+  if (!areas || delta >= 0 || areas.length < 2) return null;
+  const first = areas[0];
+  if (!first || shiftRangeBox(first, axis, at, delta) !== null) return null;
+  const kept = areas.find((area) => shiftRangeBox(area, axis, at, delta) !== null);
+  if (!kept) return null;
+  const start = (line: number) => (line === at ? at + 1 : line);
+  return {
+    rows: (axis === "row" ? start(kept.r1) : kept.r1) - first.r1,
+    cols: (axis === "col" ? start(kept.c1) : kept.c1) - first.c1,
+  };
+}
+
+/**
  * Remap range-bound rules (validation): each edge shifts with the grid. A rule
  * whose ENTIRE range is on the single deleted line collapses and is dropped; a
  * range straddling the deleted line shrinks by one. Insert always widens a range
@@ -1309,7 +1353,9 @@ function remapRanged<R extends StructuralRanged>(
       : null;
     const range = shiftedAreas ? shiftedAreas[0] : shiftRangeBox(rule.range, axis, at, delta);
     if (!range) continue;
-    const moved = scope ? remapRuleFormulas(rule, axis === "row" ? r1 : c1, axis, at, delta, scope) : rule;
+    const moved = scope
+      ? remapRuleFormulas(rule, axis === "row" ? r1 : c1, axis, at, delta, scope, ruleAnchorMove(areas, axis, at, delta))
+      : rule;
     if (shiftedAreas) {
       out.push({ ...moved, range, areas: shiftedAreas.length > 1 ? shiftedAreas : undefined } as R);
       if (shiftedAreas.length <= 1) delete (out[out.length - 1] as { areas?: unknown }).areas;
@@ -1408,7 +1454,15 @@ function remapDataTables<T extends StructuralDataTable>(
       if (c1 > at) nc1 = c1 - 1;
       if (c2 >= at) nc2 = c2 - 1;
     }
-    const next = { ...table, range: { r1: nr1, c1: nc1, r2: nr2, c2: nc2 } };
+    let next = { ...table, range: { r1: nr1, c1: nc1, r2: nr2, c2: nc2 } };
+    // A row inserted or deleted through the table's body takes its identity
+    // slot with it (CONTRACTS §12.1.2); the header row deleted makes the first
+    // body row the header, whose identity goes.
+    if (axis === "row" && Array.isArray(table.rowIds)) {
+      const firstBody = r1 + (table.headerRow === false ? 0 : 1);
+      if (delta > 0 && at > r1 && at <= r2 + 1 && nr2 !== r2) next = tableWithRowIdsSpliced(next, at - firstBody, delta);
+      else if (delta < 0 && at >= r1 && at <= r2) next = tableWithRowIdsSpliced(next, Math.max(0, at - firstBody), -1);
+    }
     if (deletesPhysicalTotalsRow) {
       delete next.totalsRow;
       delete next.totals;
@@ -1749,11 +1803,15 @@ function remapWhatIfTables(
   return normalizeWhatIfTables(next);
 }
 
-/**
- * Remap a pivot recipe: its A1 `source` range string shifts with the grid (an
- * erased source becomes "#REF!", which the pivot renders as empty/error rather
- * than silently reading the wrong cells).
- */
+
+
+
+
+
+
+
+
+
 function remapPivot<P extends StructuralPivot>(
   pivot: P | undefined,
   axis: StructuralAxis,
@@ -1767,7 +1825,8 @@ function remapPivot<P extends StructuralPivot>(
   // `source` is only the cache's shape), so line edits never reach it.
   if (pivot.cacheSource === "scenario") return pivot;
   const shifted = shiftA1RangeString(pivot.source, axis, at, delta);
-  const nextSource = isErasedA1Range(shifted) ? "#REF!" : shifted;
+  if (isErasedA1Range(shifted)) return pivot;
+  const nextSource = shifted;
   // Field offsets are SOURCE-column-relative, so only a COLUMN op moves them; a
   // row op (or an erased source) leaves them as carried by the spread.
   // An imported (native) report reads its fields from the workbook's pivot
@@ -1906,6 +1965,29 @@ export function remapPivotSourcesOnEditedSheet<T extends StructuralSheet>(
     ...(host.pivot ? { pivot } : {}),
     ...(host.morePivots ? { morePivots } : {}),
   };
+}
+
+/**
+ * One cell of a sheet OTHER than `editedSheetName`'s, its formula as
+ * `remapReferencesToEditedSheet` rewrites that sheet's cells: a reference to
+ * the edited sheet follows its lines (a deleted target is #REF!), its own
+ * sheet's references and its own address stay. For a cell typed and not yet
+ * saved while another member moved that sheet's lines on the server.
+ */
+export function remapOtherSheetCellThroughLineEdit<C extends StructuralCell>(
+  cell: C,
+  edit: SheetLineEdit,
+  editedSheetName: string,
+): C {
+  const count = Math.max(0, Math.trunc(edit.count));
+  if (!count || !editedSheetName || typeof cell.formula !== "string") return cell;
+  const upper = cell.formula.toUpperCase();
+  if (![editedSheetName, editedSheetName.replace(/'/g, "''")].some((name) => upper.includes(name.toUpperCase()))) return cell;
+  const scope: StructuralChangeScope = { sheetName: editedSheetName, qualifiedOnly: true };
+  const passes = edit.op === "insert" ? [count] : Array.from({ length: count }, () => -1);
+  let next = cell;
+  for (const delta of passes) next = rewriteFormula(next, edit.axis, edit.at, delta, scope, false);
+  return next;
 }
 
 /**
@@ -2448,6 +2530,9 @@ function remapObjects<O extends StructuralObject>(
   /** False for objects on another sheet: only their sources can target the
    * edited sheet; their anchors sit on their own, unedited grid. */
   moveAnchors = true,
+  /** True for anchors the page only carries (`unpagedObjects`): one whose
+   * lines are all deleted stays, at the deletion line. */
+  keepCollapsed = false,
 ): O[] | undefined {
   if (!objects) return objects;
   // Excel deletes a Move-and-size-with-cells object whose every row (or
@@ -2461,6 +2546,17 @@ function remapObjects<O extends StructuralObject>(
     if (
       moveAnchors &&
       delta < 0 &&
+      // An ActiveX control is not deleted with its lines: Windows Excel keeps
+      // it, closed to nothing at the deletion line (xlsx backlog BL-002,
+      // probe b2/bl002 s02ms-del: a check box Move and size with cells over
+      // rows 4:7, those rows deleted, stays at row 4's top 0 high), where it
+      // deletes an OLE object or a Form control.
+      (object as { nativeControlBlocker?: unknown }).nativeControlBlocker !== "activex" &&
+      // A turned object's frame is its box turned: whether the delete closes
+      // it is its box's to say (withTurnedObjectsMovedByBox). By the frame, a
+      // bracket turned -90 over F27:G27, drawn as a tall frame inside F, was
+      // deleted with column F, which Excel keeps at F27 (xlsx-rounds R500-X14 E7).
+      !movedByTurnedBox(object) &&
       ((twoCellAnchorCollapsed(next.anchor, axis) && !twoCellAnchorCollapsed(object.anchor, axis)) ||
         twoCellAnchorWithinDeletedLines(object.anchor, axis, at, -delta))
     ) {
@@ -2468,7 +2564,7 @@ function remapObjects<O extends StructuralObject>(
     }
     return next;
   });
-  if (collapsed.size === 0) return mapped;
+  if (collapsed.size === 0 || keepCollapsed) return mapped;
   const groupOf = (object: O) => {
     const id = (object as { groupId?: unknown }).groupId;
     return typeof id === "string" && id ? id : null;
@@ -2523,8 +2619,21 @@ function remapObjects<O extends StructuralObject>(
             return moved;
           })
         : undefined;
-      if (patch.range !== undefined || patch.ranges !== undefined || seriesChanged) {
-        next = { ...object, ...patch, ...(seriesChanged ? { seriesRefs: nextSeriesRefs } : {}) };
+      // The model binding's own copy of the references (and the rectangle
+      // they bound) moves with them: left behind, the saved page said the
+      // chart reads C98:M98 where the file, its rows moved, reads C99:M99, the
+      // save's no-change proof failed and the export was rebuilt from the page
+      
+      // the source sheet's id the file never states.
+      const binding = (object as { binding?: unknown }).binding;
+      const nextBinding = chartBindingAfterLineEdit(binding, (value) => shiftChartSeriesA1(value, axis, at, delta, scope));
+      if (patch.range !== undefined || patch.ranges !== undefined || seriesChanged || nextBinding !== binding) {
+        next = {
+          ...object,
+          ...patch,
+          ...(seriesChanged ? { seriesRefs: nextSeriesRefs } : {}),
+          ...(nextBinding !== binding ? { binding: nextBinding } : {}),
+        };
       }
     }
     const anchor = next.anchor;
@@ -2537,6 +2646,39 @@ function remapObjects<O extends StructuralObject>(
       }),
     };
   }
+}
+
+const CHART_SERIES_REF_KEYS = ["title", "categories", "values", "xValues", "bubbleSizes"] as const;
+
+/**
+ * A chart object's model binding after a line edit moved its references
+ * (`shift` moves one A1 reference): its series references moved as the flat
+ * ones are, and its rectangle, where it was the one they bound, the one they
+ * bound after. The same object when nothing in it moved.
+ */
+function chartBindingAfterLineEdit(binding: unknown, shift: (value: string) => string): unknown {
+  if (!binding || typeof binding !== "object" || Array.isArray(binding)) return binding;
+  const record = binding as Record<string, unknown>;
+  const refs = record.seriesRefs;
+  if (!Array.isArray(refs)) return binding;
+  let changed = false;
+  const nextRefs = refs.map((entry) => {
+    if (!entry || typeof entry !== "object") return entry;
+    const moved: Record<string, unknown> = { ...(entry as Record<string, unknown>) };
+    for (const key of CHART_SERIES_REF_KEYS) {
+      const value = moved[key];
+      if (typeof value !== "string" || !value) continue;
+      const r = shift(value);
+      if (r !== value) {
+        moved[key] = r;
+        changed = true;
+      }
+    }
+    return moved;
+  });
+  if (!changed) return binding;
+  const next: Record<string, unknown> = { ...record, seriesRefs: nextRefs };
+  return chartBindingRangeFollowingRefs(next, refs, nextRefs);
 }
 
 /**
@@ -2611,6 +2753,23 @@ function anchorLinesMoved(
   return moves.every((move) => move === delta) ? "all" : "mixed";
 }
 
+/** A picture or shape turned a quarter, ungrouped, anchored to cells: Excel
+ * moves (and, on a delete, deletes) it by its box (drawing-rotation-box), not
+ * by the frame the page draws. */
+function movedByTurnedBox(object: StructuralObject): boolean {
+  const record = object as StructuralObject & { id?: unknown; groupId?: unknown };
+  const anchor = record.anchor as (StructuralObjectAnchor & { rotation?: unknown; smartArtFrame?: unknown }) | undefined;
+  return (
+    (record.type === "image" || record.type === "shape") &&
+    typeof record.id === "string" &&
+    !record.groupId &&
+    Boolean(anchor) &&
+    !anchor!.smartArtFrame &&
+    (anchor!.kind === "oneCell" || anchor!.kind === "twoCell") &&
+    anchorBoxTurned(anchor!.rotation)
+  );
+}
+
 /**
  * The sheet after a row or column insert or delete (`after`, its objects
  * moved by their frames), with each picture or shape turned a quarter moved
@@ -2626,20 +2785,7 @@ function withTurnedObjectsMovedByBox<T extends StructuralSheet>(
   at: number,
   delta: number,
 ): T {
-  const turnable = (object: StructuralObject) => {
-    const record = object as StructuralObject & { id?: unknown; groupId?: unknown };
-    const anchor = record.anchor as (StructuralObjectAnchor & { rotation?: unknown; smartArtFrame?: unknown }) | undefined;
-    return (
-      (record.type === "image" || record.type === "shape") &&
-      typeof record.id === "string" &&
-      !record.groupId &&
-      Boolean(anchor) &&
-      !anchor!.smartArtFrame &&
-      (anchor!.kind === "oneCell" || anchor!.kind === "twoCell") &&
-      anchorBoxTurned(anchor!.rotation)
-    );
-  };
-  const turned = before.objects?.filter(turnable);
+  const turned = before.objects?.filter(movedByTurnedBox);
   if (!turned?.length || !after.objects || delta === 0) return after;
   const grid = sheetDrawingBoxAxes(before as unknown as DrawingBoxSheet);
   const edited = {
@@ -2652,8 +2798,27 @@ function withTurnedObjectsMovedByBox<T extends StructuralSheet>(
     const frame = frames.get((object as { id?: string }).id ?? "");
     if (!frame || !object.anchor) return object;
     const box = turnDrawingAnchorBox(frame, grid.columns, grid.rows);
-    if (!box) return object;
+    if (!box) {
+      // No box to read: the frame says, as for any other object.
+      if (
+        delta < 0 &&
+        (drawingAnchorClosedByDelete(frame, object.anchor, axis) || twoCellAnchorWithinDeletedLines(frame, axis, at, -delta))
+      ) {
+        changed = true;
+        return null;
+      }
+      return object;
+    }
     const movedBox = shiftDrawingAnchorLines(box, axis, at, delta);
+    if (
+      delta < 0 &&
+      (drawingAnchorClosedByDelete(box, movedBox, axis) || twoCellAnchorWithinDeletedLines(box, axis, at, -delta))
+    ) {
+      // The box the delete closed: Excel deletes the object (remapObjects
+      // leaves a turned one to its box).
+      changed = true;
+      return null;
+    }
     const boxMove = anchorLinesMoved(box, movedBox, axis, delta);
     if (boxMove !== "mixed" && boxMove === anchorLinesMoved(frame, object.anchor, axis, delta)) return object;
     const placed = turnDrawingAnchorBox(movedBox, edited.columns, edited.rows);
@@ -2661,7 +2826,7 @@ function withTurnedObjectsMovedByBox<T extends StructuralSheet>(
     changed = true;
     return { ...object, anchor: { ...object.anchor, ...placed } };
   });
-  return changed ? { ...after, objects } : after;
+  return changed ? { ...after, objects: objects.filter((object): object is NonNullable<typeof object> => object !== null) } : after;
 }
 
 /** A two-cell (Move and size with cells) anchor a delete closed on `axis`:
@@ -2887,6 +3052,11 @@ function remapOverlays<T extends StructuralSheet>(
   // previously = the blind spot — a shape floating over the WRONG region after an
   // insert/delete (and inconsistent with charts, which already track).
   if (sheet.objects) patch.objects = remapObjects(sheet.objects, axis, at, delta, scope);
+  // The controls past the page's placeholder cap move by the same rule; the
+  
+  if (sheet.unpagedObjects) {
+    patch.unpagedObjects = remapObjects(sheet.unpagedObjects, axis, at, delta, scope, true, true);
+  }
   // Index-keyed-by-line maps: a per-line size override / column AutoFilter is
   // keyed by absolute line index, so its key must shift with its line (only the
   // matching axis). Carried through verbatim previously = the same blind spot —
@@ -3472,7 +3642,7 @@ function withAreaLinksAcrossInsertedLines<T extends StructuralSheet>(
   count: number,
 ): T {
   if (at < 1) return sheet;
-  type Layer = { hyperlink?: unknown; hyperlinkTooltip?: unknown };
+  type Layer = { hyperlink?: unknown; inertHyperlink?: unknown; hyperlinkTooltip?: unknown };
   type Linked = StructuralCell & Layer & { hyperlinkInArea?: boolean; hyperlinkArea?: Layer };
   const cells = sheet.cells as Record<string, Linked>;
   // The area's link a cell holds: its own (hyperlinkInArea), or the one
@@ -3495,11 +3665,17 @@ function withAreaLinksAcrossInsertedLines<T extends StructuralSheet>(
     const place = (line: number) => (axis === "row" ? `${line}:${parsed.col}` : `${parsed.row}:${line}`);
     const after = areaLink(cells[place(at + count)]);
     if (!after || after.hyperlink !== before.hyperlink) continue;
+    
+    const inert = !before.hyperlink && typeof before.inertHyperlink === "string" && before.inertHyperlink ? before.inertHyperlink : null;
+    if (inert !== null && after.inertHyperlink !== inert) continue;
+    const rank = inert !== null ? (cells[key] as { hyperlinkRank?: unknown }).hyperlinkRank : undefined;
     for (let line = at; line < at + count; line += 1) {
       const target = place(line);
       (grown ??= { ...cells })[target] = {
         ...(cells[target] ?? { value: "", kind: "text" }),
-        hyperlink: before.hyperlink,
+        ...(inert !== null
+          ? { inertHyperlink: inert, ...(typeof rank === "number" ? { hyperlinkRank: rank } : {}) }
+          : { hyperlink: before.hyperlink }),
         ...(before.hyperlinkTooltip === undefined ? {} : { hyperlinkTooltip: before.hyperlinkTooltip }),
         hyperlinkInArea: true,
       };
@@ -3701,6 +3877,13 @@ function inheritedLineSizes<T extends StructuralSheet>(
       out.nativeGrid = { ...sheet.nativeGrid, rowMetrics: { ...metrics, rows } };
     }
   } else {
+    // A column of width 0 to the left (Excel's hidden-by-width) gives the
+    // inserted one nothing: Windows Excel leaves it at the default width,
+    // shown, while one to the right of a hidden column of a width takes that
+    // width, shown (xlsx-rounds R520-X04 STRUCT, probe night/n115/x04: B
+    // inserted right of A, width 0, came out with no <col>; F right of a
+    // hidden 18.29 came out 18.29). Copied, the 0 hid the new column.
+    if (sheet.nativeGrid?.columns?.[String(source)]?.width === 0) return null;
     const widths = withSourceSize(sheet.columnWidths, source, at, count);
     if (widths) out.columnWidths = widths;
     const columns = sheet.nativeGrid ? withSourceSize(sheet.nativeGrid.columns, source, at, count) : null;

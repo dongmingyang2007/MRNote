@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Personalizzato",
  "zoom.levels": "Livelli di zoom",
+ "webBuild.staleTitle": "Il sito è stato aggiornato",
+ "webBuild.reload": "Ricarica pagina",
  "dialog.close": "Chiudi",
  "toast.close": "Chiudi notifica",
  "button.confirm": "OK",

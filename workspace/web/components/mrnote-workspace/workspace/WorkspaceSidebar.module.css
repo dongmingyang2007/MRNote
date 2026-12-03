@@ -1,4 +1,4 @@
-
+ 
 
 .root {
   display: flex;
@@ -105,6 +105,7 @@
   display: inline-flex;
 }
 
+ 
 .badge {
   position: absolute;
   top: 1px;
@@ -126,6 +127,32 @@
 .modes {
   flex: none;
   margin-top: 6px;
+}
+
+ 
+.root .modes {
+  grid-template-columns: repeat(var(--sliding-segment-count, 4), minmax(0, 1fr));
+}
+
+.root .modes button {
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 2px;
+  font-size: 10.5px;
+}
+
+.root .modes button > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.root .modes button:is(:lang(zh), :lang(ja), :lang(ko)) {
+  flex-direction: row;
+  gap: 4px;
+  padding: 0 2px;
+  font-size: 11.5px;
 }
 
 /* ---- the one scrolling column ----------------------------------------------------------- */
@@ -154,7 +181,7 @@
   width: 100%;
 }
 
-
+ 
 .column {
   display: flex;
   min-height: 0;
@@ -244,6 +271,7 @@
   min-width: 0;
 }
 
+ 
 .sectionAdd {
   display: inline-flex;
   width: 20px;

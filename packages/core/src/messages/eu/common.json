@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Pertsonalizatua",
  "zoom.levels": "Zooma-mailak",
+ "webBuild.staleTitle": "Gunea eguneratu da",
+ "webBuild.reload": "Birkargatu orria",
  "dialog.close": "Itxi",
  "toast.close": "Itxi jakinarazpena",
  "button.confirm": "Ados",

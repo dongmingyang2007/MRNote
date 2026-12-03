@@ -3,6 +3,8 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
+import { pageDocumentJsonEquals } from "./page-save-acknowledgement";
+
 export const PRESENTATION_DECK_RECEIPTS_KEY = "deckReceipts";
 export const PRESENTATION_DECK_RECEIPT_TOKEN_PREFIX = "mrai-deck:";
 const REF_KEY = "deckReceipt";
@@ -450,4 +452,18 @@ export function sharePresentationDeckReceipts<T>(content: T): T {
   if (Object.keys(table).length > 0) out[PRESENTATION_DECK_RECEIPTS_KEY] = sameTableAsLast(table);
   else delete out[PRESENTATION_DECK_RECEIPTS_KEY];
   return out as T;
+}
+
+
+
+
+
+
+
+
+
+
+
+export function presentationDeckContentsEqual(left: unknown, right: unknown): boolean {
+  return pageDocumentJsonEquals(inlinePresentationDeckReceipts(left), inlinePresentationDeckReceipts(right));
 }

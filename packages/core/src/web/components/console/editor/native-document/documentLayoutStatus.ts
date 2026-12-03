@@ -54,6 +54,14 @@ export const PAGE_LEDGER_BACKGROUND_ATTR = "data-pagination-background";
  */
 export const PAGED_BULK_FILL_ATTR = "data-paged-bulk-filling";
 /**
+ * Transaction meta: the collaboration bridge filling a view that has shown
+ * none of the room's text yet with the room's document (its first content,
+ * whether in one dispatch or as the first of its chunks). The page ledger
+ * takes it as the document's content arriving, as a hydration: an initial
+ * settle had by the empty view the editor opened with is opened again for it.
+ */
+export const PAGED_ROOM_FILL_META = "mrnotePagedRoomFill";
+/**
  * Diagnostic only: the page ledger stopped on a layout that alternated with
  * another until its pass limit (a two-layout cycle no hold could break). The
  * pages it left are the document's layout; nothing waits on this.
@@ -123,7 +131,12 @@ export function writeDocumentLayoutStatus(
     const view = owner ? ("dom" in owner ? owner : owner.view) : undefined;
     // Tiptap can return a proxy during unmount: reading dom, not obtaining
     // the view itself, throws. Keep the complete view inspection guarded.
-    if (view?.dom === root && !view.isDestroyed) {
+    
+    // wrote its flag after ProseMirror had stopped the observer, and start()
+    // here connected the selection listener again -- the document kept the
+    // destroyed editor for good). A view whose root left the page is going,
+    // or gone: its flag is written without the observer.
+    if (view?.dom === root && !view.isDestroyed && root.isConnected) {
       observer = (view as EditorView & {domObserver?: {stop():void; start():void}}).domObserver;
     }
   } catch {

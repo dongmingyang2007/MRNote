@@ -20,7 +20,9 @@
  * so out of what the next key sent. Any other `value` is someone else's.
  */
 
-import { useState, type ChangeEvent, type ComponentProps } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ComponentProps, type Ref } from "react";
+
+import { onEditRefused } from "../../../../lib/presentation/edit-refused";
 
 /** More than a burst of typing between two of the window's draws. */
 const MAX_SENT = 400;
@@ -28,15 +30,31 @@ const MAX_SENT = 400;
 export function PresentationTypingTextarea({
   value,
   onChange,
+  ref,
   ...rest
 }: ComponentProps<"textarea"> & { value: string }) {
   const [typed, setTyped] = useState<{ words: string; sent: readonly string[] } | null>(null);
   // The window has them all: an Undo that returns to an earlier `value` is not
   // to be taken for this typing's echo.
   if (typed !== null && value === typed.words) setTyped(null);
+  // The window refused the edit (`announcePresentationEditRefused`): its words
+  // are shown again, not the letters this field sent and kept (they were never
+  // drawn back, and stayed on the screen as typed) -- once an input method's
+  // composition here has ended (`onEditRefused`), never in its middle.
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => onEditRefused(() => field.current, () => setTyped(null)), []);
+  const setRefs = useCallback(
+    (element: HTMLTextAreaElement | null) => {
+      field.current = element;
+      if (typeof ref === "function") ref(element);
+      else if (ref) (ref as { current: HTMLTextAreaElement | null }).current = element;
+    },
+    [ref],
+  );
   return (
     <textarea
       {...rest}
+      ref={setRefs as Ref<HTMLTextAreaElement>}
       value={typed !== null && typed.sent.includes(value) ? typed.words : value}
       onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
         const words = event.currentTarget.value;

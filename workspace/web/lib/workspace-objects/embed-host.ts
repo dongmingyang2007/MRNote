@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import {
   adapterForAddress,
   type ObjectMount,
@@ -31,12 +34,18 @@ export interface MrRuntime {
   hostAddress(editorDom?: Element | null): ObjectAddress | null;
   theme(): "light" | "dark";
   revealMode(): "canvas" | "classic";
-
+  /** What the host page's own window gave it, for editors mounted inside it (CONTRACTS §2 v1.2). */
   pageContext?(editorDom?: Element | null): HostPageContext | null;
 }
 
 /** On the container of a mounted (or mirrored) object of another editor: the document's content rules do not reach past it. */
 export const MOUNT_BOUNDARY_ATTR = "data-mr-mount-boundary";
+
+
+
+
+
+
 
 export const OBJECT_GRACE_MS = 1500;
 /** A "not synced" answer (the server did not answer in time) is asked again a few times, further apart each time. */
@@ -45,6 +54,12 @@ export const RETRY_AFTER_MS = [4000, 10000, 25000];
 // The pictures this browser last drew of its embeds are read into memory as soon as the host loads, before any page
 // has built its blocks: a block opened again draws its picture from the first frame (./picture-store).
 if (typeof window !== "undefined") void preloadObjectPictures();
+
+
+
+
+
+
 
 export const PICTURE_WAIT_MS = 40_000;
 /** How long a database view's estimated height is held under it while it loads its rows (holdWhileMounting). */
@@ -86,6 +101,13 @@ export function knownTitle(address: ObjectAddress | string): string {
   const known = peekResolvedObject(address);
   return known?.status === "ok" ? known.title : "";
 }
+
+
+
+
+
+
+
 
 export function objectName(resolved: ResolvedObject | null, saved: string, place = ""): string {
   if (resolved && (resolved.status === "forbidden" || resolved.status === "deleted")) return "";
@@ -169,6 +191,10 @@ export function statusText(runtime: MrRuntime, status: ObjectStatus | "loading",
   }
 }
 
+/**
+ * What a reference is shown as: a link, or an embed (CONTRACTS 2.x: a mirror and a co-edit block are both
+ * "Embed"; a mirror is an embed locked as read-only).
+ */
 export function modeLabel(runtime: MrRuntime, mode: ReferenceMode): string {
   return runtime.translate(mode === "link" ? "mrnoteWorkspace.mode.link" : "mrnoteWorkspace.mode.embed");
 }
@@ -184,6 +210,12 @@ const DOUBLE_CLICK_OPENS_EDITOR_WINDOW = true;
 export async function reveal(address: ObjectAddress, runtime: MrRuntime, editor: ResolvedObject["editor"], besideWindowId?: string): Promise<void> {
   await adapterForAddress(address, editor)?.reveal(address, { mode: runtime.revealMode(), select: true, ...(besideWindowId ? { besideWindowId } : {}) });
 }
+
+
+
+
+
+
 
 export function reportEmbedBoxAdjusted(detail: { kind: string; editor: string; from: "resolved" | "provisional" | "none"; moved: boolean; width: number; height: number }): void {
   const event = { event: "mrnote_workspace.embed.box_adjusted", ...detail };
@@ -214,6 +246,13 @@ export type SnapshotRefusal = { reason: "error" | "empty" | "unknown"; text: str
 const KNOWN_SNAPSHOT_TYPES = new Set(["text", "table", "image", "html", "element", "react", "error"]);
 const PICTURE_SRC = /^(data:image\/(png|jpeg|webp|gif|svg\+xml)[;,]|blob:|https?:|\/)/iu;
 
+
+
+
+
+
+
+
 export function snapshotRefusal(snapshot: ObjectSnapshot | null | undefined, editor?: string | null): SnapshotRefusal | null {
   const type = String((snapshot as { type?: unknown } | null)?.type ?? "");
   if (!snapshot || !KNOWN_SNAPSHOT_TYPES.has(type)) return { reason: "unknown", text: type };
@@ -240,7 +279,7 @@ export function embedSnapshotRefusals(): number {
   return refusalCount;
 }
 
-/** mrnote_workspace.embed.snapshot_refused: a snapshot the host would not draw (counted; the same channels as box_adjusted). */
+ 
 export function reportEmbedSnapshotRefused(detail: { kind: string; editor: string; reason: SnapshotRefusal["reason"] | "timeout"; text: string; own: boolean }): void {
   refusalCount += 1;
   const event = { event: "mrnote_workspace.embed.snapshot_refused", ...detail, text: detail.text.slice(0, 200) };
@@ -275,7 +314,7 @@ export interface EmbedContainer {
   attrs(): EmbedAttrs;
   /** May the reader change the object here (the container's own state: a document's view, a canvas's role). */
   editable(): boolean;
-
+  /** Locked as read-only (CONTRACTS 2.x: the block's own setting, shown on its badge). A mirror is always locked. */
   locked?(): boolean;
   /** The element page context and host address are read from (a document's editor DOM). */
   contextElement(): Element | null;
@@ -288,7 +327,11 @@ export interface EmbedContainer {
    */
   readonly sizing: "column" | "fill";
   availableHeight?(): string;
-
+  /**
+   * Where a layout object (a workbook range, a PDF page, a slide, code lines) is edited beside the container
+   * (CONTRACTS 11.6b item 2): the element the side panel slides out in -- a document's window, the canvas's
+   * viewport. Absent or null: such an object is opened in its own window instead.
+   */
   sidePanelContainer?(): HTMLElement | null;
   /** The part of that container's top the panel leaves uncovered (a window's title bar and ribbon), in CSS px. */
   sidePanelInsetTop?(): number;
@@ -307,6 +350,8 @@ export interface EmbedContainer {
   menuItems(resolved: ResolvedObject | null): MrMenuItem[];
 }
 
+
+
 const WRITE_SIZES_ON_OPEN = false;
 
 /** The default "available height" of a document: a page's content area. */
@@ -314,6 +359,7 @@ const WRITE_SIZES_ON_OPEN = false;
 
 // window 963 px tall on a page whose body is 864 px -- its bar's button under the footer's 双击编辑 strip).
 export const PAGE_CONTENT_HEIGHT = "var(--page-height-px, var(--page-height, 100000px)) - var(--page-margin-top, 0px) - var(--page-margin-bottom, 0px)";
+
 
 // An embed whose node keeps no box held a placeholder until it came near the view and was resolved, then jumped
 // to the object's proportions (128 -> 254 or 805 px) while the document scrolled -- most of WebKit's scroll p95.
@@ -402,6 +448,12 @@ export const PARKED_DRAWING_IS_NOT_WORK = true;
 /** Kill switch (on): a block taken out with nothing drawn never parks over a parked block that shows its object. */
 export const PARK_KEEPS_THE_DRAWN = true;
 
+
+
+
+
+
+
 export const CACHED_WORDS_ARE_NOT_A_DRAWING = true;
 /** The switch as it stands now: on, unless a probe set `globalThis.__mrCachedWordsAreADrawing` (its A/B arm). */
 function cachedWordsAreNotADrawing(): boolean {
@@ -450,11 +502,20 @@ export class EmbeddedObjectBox {
   private resizeObserver: ResizeObserver | null = null;
   private destroyed = false;
   private hasContent = false;
+  
+
+
+
 
   private heldHeight = 0;
   /** The content elements watched for their own size (a mirror held taller than its content shrinks to it). */
   private watchedContent: Element[] = [];
   private openButton: HTMLButtonElement | null = null;
+  
+
+
+
+
 
   private laidOut: { width: number; height: number } | null = null;
   /** A synced block's editor, mounted in the block (see the module comment). */
@@ -515,7 +576,7 @@ export class EmbeddedObjectBox {
     // every embed of a document opened in this task is resolved in one batch now, not as each comes into view
     liveBoxes.add(this);
     queueForBoxes(this);
-
+    // The reserved box is in place before anything is drawn (CONTRACTS 11.6 rule 4): synchronously, here.
     this.applySize();
     this.paintHead();
     // a block made again in the place of a parked one that shows something takes it over here, before anything is
@@ -537,7 +598,7 @@ export class EmbeddedObjectBox {
     this.stopAdapters = onObjectAdapterChange(() => {
       // (the adapter may be the one that knows the box to hold before the snapshot)
       if (!this.hasContent) this.applySize();
-
+      
       // adapters after the first screen made every block in view ask and draw again, once per registration (probe58
       // on 3610 3f22579da76: three more rounds of resolve and snapshot after the pictures were in).
       const address = this.address();
@@ -571,17 +632,18 @@ export class EmbeddedObjectBox {
    * mounted in the block. Every other embed is only shown.
    */
   private mountsInline(): boolean {
-
+    
+    
     if (this.isDatabaseView()) return true;
     const kind = this.address()?.anchor?.kind;
-
+    
     // (17.2 a), within its own limit of live windows -- locked, it is still the running window, shown unusable (17.8).
     if (kind === "window.instance") return this.mode === "coedit" || this.mode === "mirror";
-
+    
     if (kind === "agent.conversation") return this.mode === "coedit" || this.mode === "mirror";
-
+    
     if (this.isWindowPage()) return true;
-
+    
     // locked, it is not mounted (the stand-in shows it)
     if (this.isMeetingPage()) return this.mode === "coedit" && !this.locked;
     if (this.mode !== "coedit" || this.locked) return false;
@@ -711,6 +773,14 @@ export class EmbeddedObjectBox {
     }
   }
 
+  
+
+
+
+
+
+
+
   private mirrorBox(): { width: number; height: number } | null {
     if (this.container.sizing === "fill") return null;
     const address = this.address();
@@ -756,7 +826,7 @@ export class EmbeddedObjectBox {
       // The stand-in's stated height (the read-only drawing clipped to the estimate before the view mounted) is let
       // go once the view itself is mounted: kept, the estimate stayed the block's height for good and the view drew
       // past it -- 256 px of table under a 208 px block, over the paragraph below (a press on that line found the
-
+      
       if (DATABASE_VIEW_LETS_STATED_HEIGHT_GO && !this.fillsColumn() && this.body.hasAttribute("data-mr-stated-height")) {
         this.body.removeAttribute("data-mr-stated-height");
         this.body.style.height = "";
@@ -773,7 +843,7 @@ export class EmbeddedObjectBox {
       putStyle(this.body, "minHeight", `${Math.round(box.height)}px`);
       // A database view not mounted yet holds its estimated height too: the read-only stand-in drawn first (all its
       // rows, 933 px for a 20-row view) is clipped to it, not the block grown and shrunk back to 535 when the view
-
+      
       const holds = this.fillsColumn() || (this.isDatabaseView() && STATED_HEIGHT_HOLDS_DATABASE_VIEW);
       this.body.toggleAttribute("data-mr-stated-height", holds);
       this.body.style.height = holds ? `${Math.round(box.height)}px` : "";
@@ -800,7 +870,7 @@ export class EmbeddedObjectBox {
         const available = this.container.availableHeight?.() ?? PAGE_CONTENT_HEIGHT;
         // min(the object, the column, what the available height can hold at this proportion); 44px is the title bar.
         // The block's own padding and border (--mr-object-chrome-x, objectGraph.css) are added to the object's width:
-
+        
         
         const chrome = "var(--mr-object-chrome-x, 0px)";
         this.dom.style.width = `min(100%, calc(${box.width}px + ${chrome}), calc((${available} - 44px) * ${ratio.toFixed(5)} + ${chrome}))`;
@@ -856,11 +926,11 @@ export class EmbeddedObjectBox {
         : status === "deleted"
           ? this.runtime.translate("mrnoteWorkspace.object.deleted")
           : // (while it loads: its kind -- "Range", "Chart" -- never the words "Loading...": the skeleton says it loads,
-
+            
             known || knownTitle(String(this.attrs().address || "")) || (status === "loading" ? kindLabel(this.runtime, kind) : this.runtime.translate("mrnoteWorkspace.object.untitled"));
     // Only what changed is written: the title bar is drawn again on every answer (and on every lock / editability
     // change), and a write of the same value still dirties the page's style and layout -- the icon's drawing was
-
+    
     setIfChanged(this.dom, "data-status", status);
     setIfChanged(this.dom, "data-tone", objectIconTone(iconKey));
     if (this.iconKey !== iconKey) {
@@ -874,7 +944,7 @@ export class EmbeddedObjectBox {
     const openOriginal = this.runtime.translate("mrnoteWorkspace.object.openOriginal");
     if (this.titleButton.title !== openOriginal) this.titleButton.title = openOriginal;
     const locked = this.locked;
-
+    // The label's state (CONTRACTS 11.6b item 3): edited here, edited beside on a double-click, or read-only.
     const state = this.inlineKind() ? (this.mountEditableNow() ? "editable" : "readOnly") : locked || !this.container.editable() ? "readOnly" : "doubleClick";
     textIfChanged(this.badge, this.runtime.translate(`mrnoteWorkspace.object.state_${state}`));
     setIfChanged(this.badge, "data-mr-state", state);
@@ -1000,6 +1070,10 @@ export class EmbeddedObjectBox {
     return first instanceof HTMLImageElement && first.classList.contains("mr-snapshot__image") ? first.getAttribute("src") ?? "" : "";
   }
 
+  /**
+   * An object drawn as a picture: a workbook range, a name, a table, a row, a chart (CONTRACTS 11.6 as amended: the
+   * workbook's own print of it). Its values as a table, or its name as words, are never drawn in the picture's place.
+   */
   private expectsPicture(): boolean {
     const kind = this.address()?.anchor?.kind ?? "";
     return kind.startsWith("spreadsheet.") && !this.mountsInline();
@@ -1118,7 +1192,7 @@ export class EmbeddedObjectBox {
     const icon = el(doc, "span", "mr-object__notice-icon");
     icon.innerHTML = objectIconSvg(status === "forbidden" ? "lock" : "missing");
     const text = el(doc, "span");
-
+    // An AI window refused in a document the reader can read: its owner took back this document's use of it (the window's
     
     const revokedWindow = status === "forbidden" && this.address()?.anchor?.kind === "window.instance";
     text.textContent = this.runtime.translate(revokedWindow ? "mrnoteWorkspace.windowEmbed.revokedBody" : status === "forbidden" ? "mrnoteWorkspace.object.forbiddenBody" : "mrnoteWorkspace.object.deletedBody");
@@ -1217,7 +1291,7 @@ export class EmbeddedObjectBox {
       // Nothing an older build kept of the object stays in a page whose reader may not see it.
       const kept = this.attrs();
       // (an older build's title or snapshot on the node: not written away on open -- the server strips it from what
-
+      
       if (WRITE_SIZES_ON_OPEN && (kept.title || kept.snapshot)) this.container.writeCache({ title: "", snapshot: "" });
       return;
     }
@@ -1248,7 +1322,7 @@ export class EmbeddedObjectBox {
       return;
     }
     // The document's content styles stop here for another editor's object
-
+    // (CONTRACTS §2 v1.3; the build's postcss-mount-boundary guards the
     // document's rules on this attribute). A document's own block keeps them.
     const drawnBy = this.editorOf(resolved);
     if (drawnBy && drawnBy !== "document" && drawnBy !== "page") this.body.setAttribute(MOUNT_BOUNDARY_ATTR, drawnBy);
@@ -1312,7 +1386,7 @@ export class EmbeddedObjectBox {
           this.releaseCaret = this.container.holdMounted?.(this.body) ?? null;
           this.followEditable();
           // A database view brings its own header (name, views, tools): no title bar or frame of the host's. So does a
-
+          // meeting (its own header: title, controls; CONTRACTS 15.3.1).
           this.dom.toggleAttribute("data-mr-bare", this.isDatabaseView() || this.isMeetingPage());
           this.hasContent = true;
           this.body.removeAttribute("data-skeleton");
@@ -1332,7 +1406,7 @@ export class EmbeddedObjectBox {
       }
     } else if (this.mountHandle) this.unmount();
     // The picture kept from last time is of the object's version now (its own version is "<page version>:<fingerprint>"
-
+    
     // a page opened again asked twice and swapped the same picture's bytes twice). Only on the open; a change asks.
     if (!this.keptChecked) {
       this.keptChecked = true;
@@ -1378,9 +1452,9 @@ export class EmbeddedObjectBox {
     }
     // The server stands in only for a block that shows nothing yet: a block redrawn after a change keeps what it
     // shows until its own editor's drawing comes (asking the server as well drew the same picture twice, in a
-
+    
     // A picture kind's own drawing IS the server's picture (the workbook's adapter asks /objects/snapshot, which waits
-
+    
     // waited for, never asked a second time beside it -- the stand-in printed the same picture again at another
     // density, and its answer came no sooner. The stand-in is asked only if the adapter brings nothing.
     const pictureLate = first === "late" && this.expectsPicture();
@@ -1439,6 +1513,10 @@ export class EmbeddedObjectBox {
 
   /** Counts the block's drawings: an answer that belongs to an older one is dropped. */
   private drawTurn = 0;
+  
+
+
+
 
   private pendingDraws = 0;
   private resolveRetries = 0;
@@ -1482,7 +1560,7 @@ export class EmbeddedObjectBox {
 
   private putDrawing(snapshot: ObjectSnapshot, resolved: ResolvedObject, own: boolean): void {
     if (this.expectsPicture() && snapshot.type === "text" && !String(snapshot.text ?? "").trim() && snapshot.version !== "deleted") {
-
+      
       // the box it says it will have -- unless the block already holds one -- and the block asks again. Never words.
       const width = Math.round(Number(snapshot.intrinsic?.width) || 0);
       const height = Math.round(Number(snapshot.intrinsic?.height) || 0);
@@ -1580,6 +1658,11 @@ export class EmbeddedObjectBox {
     this.watchDrawn();
   }
 
+  
+
+
+
+
   private holdUntilPictureLoads(height: number): void {
     if (!(height >= 8) || this.body.hasAttribute("data-mr-box")) return;
     const picture = this.body.querySelector("img");
@@ -1594,6 +1677,11 @@ export class EmbeddedObjectBox {
     picture.addEventListener("error", done);
   }
 
+  
+
+
+
+
   private judgeWhenPictureLoads(): void {
     const picture = this.body.querySelector("img");
     if (!picture || (picture.complete && picture.naturalWidth > 0)) return;
@@ -1607,6 +1695,11 @@ export class EmbeddedObjectBox {
   /** The width the object's editor drew its presentation at (an element or markup it painted itself); 0: none. */
   private drawnAt = 0;
 
+  /**
+   * What the object's own editor painted is placed as it is and scaled, in proportion, to the box (CONTRACTS
+   * §11.6 rule 3 and its change order: the same rendering as the source, never redrawn by the host): drawn at
+   * the object's own width, shrunk when the box is narrower. A picture already fills its box.
+   */
   private fitDrawing(): void {
     const drawing = this.body.firstElementChild;
     if (!(drawing instanceof HTMLElement) || drawing === this.noPreview) return;
@@ -1636,6 +1729,16 @@ export class EmbeddedObjectBox {
 
   private noPreview: HTMLElement | null = null;
   private drawnTimers: Array<ReturnType<typeof setTimeout>> = [];
+
+  
+
+
+
+
+
+
+
+
 
   private showNoPreview(): void {
     if (this.destroyed || this.noPreview?.isConnected) return;
@@ -1755,7 +1858,7 @@ export class EmbeddedObjectBox {
 
   /** The object's own size becomes the container's box (once, and again only when the object's proportions change). */
   private noteBox(snapshot: ObjectSnapshot): void {
-
+    
     // room, saves and moves the version). A block's size is written only when it is inserted, when the person
     // resizes it, and by the server's blocks/insert; on open its box comes from resolving, this browser's kept sizes
     // or the adapter's provisional box -- for drawing only. What follows is kept for the count of adjustments.
@@ -1790,7 +1893,7 @@ export class EmbeddedObjectBox {
     const box = this.storedBox();
     if (box && Math.abs(box.width - width) < 2 && Math.abs(box.height - height) < 2) return;
     if (!box) {
-
+      // A block that was made without its size gets it now (CONTRACTS 11.6: the one adjustment a block may have).
       // Said once, as a structured event, so how often this happens can be counted.
       const held = this.fixedBox();
       reportEmbedBoxAdjusted({
@@ -1805,7 +1908,7 @@ export class EmbeddedObjectBox {
     }
     // The box held from the first frame (resolved -- the workbook's picture size, maybe estimated -- or provisional)
     // stays when the drawing's proportions are within 0.5 % of it: no correction for a difference no one sees
-
+    
     const held = !box ? this.fixedBox() : null;
     if (held && held.width > 0 && Math.abs(held.width / held.height - width / height) <= 0.005 * (width / height)) {
       this.container.writeCache({ width: Math.round(held.width), height: Math.round(held.height) });
@@ -1932,6 +2035,12 @@ export class EmbeddedObjectBox {
     }, 400);
   }
 
+  
+
+
+
+
+
   private mountHold = 0;
   private mountHoldWatch: { observer: ResizeObserver | null; timer: ReturnType<typeof setTimeout>; poll?: ReturnType<typeof setInterval> | null } | null = null;
   private holdWhileMounting(host: HTMLElement): void {
@@ -1945,7 +2054,7 @@ export class EmbeddedObjectBox {
       const held = this.mountHold;
       this.releaseMountHold();
       if (this.destroyed) return;
-
+      
       const own = Math.round(host.scrollHeight);
       if (Math.abs(own - held) > 4) {
         reportEmbedBoxAdjusted({ kind: "database.view", editor: String(this.resolved?.editor ?? "database"), from: "resolved", moved: true, width: Math.round(host.clientWidth), height: own });
@@ -1955,7 +2064,7 @@ export class EmbeddedObjectBox {
     const View = this.dom.ownerDocument.defaultView as (Window & typeof globalThis) | null;
     // Held until the view is drawn: its content reached the estimate, or it says it has finished loading (no loading
     // row, nothing busy) -- then it takes its own height once. A fixed 4 s let go before a view loading under load
-
+    
     const loading = () => Boolean(host.querySelector('[data-testid="db-loading"], [aria-busy="true"]'));
     // Drawn: the view itself is in the host (its root, not the loading one). "Not loading and not empty" was met by
     // what stood in before the view's own tree was there -- a 32 px block for a 284 px view at 2 s in Chromium
@@ -2023,7 +2132,7 @@ export class EmbeddedObjectBox {
     event.preventDefault();
     // An object edited elsewhere (a slide, a workbook range, a PDF page, code lines, a page) opens in its own
     // editor's window beside this one, at the object -- edited whole, as Word opens a linked object in its program
-
+    
     // edited in the block (a database view, a synced block) keeps its own way (editAside). The side panel stays
     // on the block's menu ("Edit beside").
     if (DOUBLE_CLICK_OPENS_EDITOR_WINDOW && !this.inlineKind()) {
@@ -2032,6 +2141,11 @@ export class EmbeddedObjectBox {
     }
     void this.editAside();
   };
+
+  
+
+
+
 
   private onBodyPress = (event: MouseEvent) => {
     if (event.button !== 0 || !this.mountHandle?.focus || this.address()?.anchor?.kind !== "document.block") return;
@@ -2045,14 +2159,16 @@ export class EmbeddedObjectBox {
   /** Edited where it is (a database view, a synced block): its editor is in the block. */
   private inlineKind(): boolean {
     const kind = this.address()?.anchor?.kind;
-
+    
     return kind === "database.view" || kind === "database.record" || kind === "document.block" || kind === "window.instance" || kind === "agent.conversation" || this.isWindowPage() || this.isMeetingPage();
   }
 
+  /** A plain embed of a meeting's page (the server says so): the meeting block, edited here (CONTRACTS 15.3.1). */
   private isMeetingPage(): boolean {
     return !this.address()?.anchor && this.resolved?.meeting === true;
   }
 
+   
   private isWindowPage(): boolean {
     return !this.address()?.anchor && this.resolved?.window === true;
   }
@@ -2062,13 +2178,19 @@ export class EmbeddedObjectBox {
     return !this.address()?.anchor && resolved?.window === true ? "window" : (resolved?.editor ?? null);
   }
 
+  /**
+   * Edit the object beside the container (CONTRACTS 11.6b item 2): the side panel of the container's window, with
+   * the object's own editor showing it selected; read-only when the embed is locked or the page may not be changed.
+   * An object edited in the block (a database view, a synced block) takes the focus there instead; one whose editor
+   * cannot be mounted beside, or a container with no panel, opens the object's own window.
+   */
   async editAside(options: { onClose?: () => void } = {}): Promise<void> {
     if (this.destroyed) return;
     const status = this.status();
     if (status === "forbidden" || status === "deleted") return;
     const address = this.address();
     if (!address) return;
-
+    // An object edited in the block (a synced block, a database view) is never opened beside (11.6b item 1, owner
     
     // opens in its own window.
     if (this.mountHandle) {
@@ -2109,12 +2231,12 @@ export class EmbeddedObjectBox {
       return;
     }
     // the panel has the focus, however it was opened (Alt+Enter left it on the document, where Esc could not close
-
+    
     const doc = this.dom.ownerDocument;
     const settle = () => {
       if (panel.element.contains(doc.activeElement)) return;
       // the first place that takes typing and is drawn (a hidden file input of a ribbon came first in the code
-
+      
       const target = [...panel.element.querySelectorAll<HTMLElement>('[contenteditable="true"], textarea, input:not([type="hidden"]):not([type="file"])')]
         .find((element) => element.getClientRects().length > 0 && !element.closest("[hidden], [inert]")) ?? panel.element;
       if (target === panel.element && !panel.element.hasAttribute("tabindex")) panel.element.tabIndex = -1;
@@ -2137,7 +2259,7 @@ export class EmbeddedObjectBox {
     const status = this.status();
     if (status === "forbidden" || status === "deleted") return;
     const address = this.address();
-
+    
     // opens goes beside the window this block is in
     const besideWindowId = this.dom.closest<HTMLElement>(".wm-window[data-window-id]")?.getAttribute("data-window-id") ?? undefined;
     if (address) void reveal(address, this.runtime, this.editorOf(this.resolved), besideWindowId);
@@ -2209,7 +2331,7 @@ export class EmbeddedObjectBox {
     const held = identity ? parkedBoxes.get(identity) : undefined;
     if (!address || !held || (!held.box.hasContent && !held.box.mountHandle)) return false;
     // A parked block still at work is taken over too when it shows the object: what it shows comes at once, and the
-
+    
     const unfinished = held.box.busy();
     if (unfinished && !ADOPT_THE_DRAWN_WHILE_BUSY) return false;
     this.adoptChecked = true;
@@ -2250,7 +2372,7 @@ export class EmbeddedObjectBox {
   private park(identity: string): void {
     // A successor that took nothing over yet (made again and taken out again within a keystroke or two, as a page
     // re-laid out on every Backspace) leaves the parked block that shows the object where it is, and goes: it parked
-
+    
     const earlier = parkedBoxes.get(identity);
     if (PARK_KEEPS_THE_DRAWN && earlier && earlier.box !== this && !this.showsDrawing() && earlier.box.showsDrawing()) {
       clearTimeout(earlier.timer);

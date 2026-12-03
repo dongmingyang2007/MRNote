@@ -80,6 +80,17 @@ export const TABLE_PAGE_FRAME_ATTR = "data-table-page-frame";
 export const TABLE_KEEP_WHOLE_ATTR = "data-table-keep-whole";
 
 /**
+ * How far below its place in the flow (px, zero or more) a table placed from
+ * its text is drawn while it stands out of the flow (`float`, `both`). The
+ * page ledger reads it to ask the page for the room the table needs to start
+ * there (ledgerAtoms `floatingTableStartRoomPx`): out of the flow the table
+ * costs its page nothing, and nothing else says it has to fit below its place.
+ * Absent on a table in the flow (`split`), a part of a broken table, a table
+ * kept whole past the foot, and one placed from the page or the margins.
+ */
+export const TABLE_FRAME_DROP_ATTR = "data-table-frame-drop";
+
+/**
  * Where the empty paragraph a text-anchored floating table hangs from takes
  * its line (`syncTableFrameAnchor`): `hang` at the table's top, costing
  * nothing below it; `clear` below the table.
@@ -489,6 +500,7 @@ export function releaseTablePageFrame(wrapper: HTMLElement): void {
   wrapper.removeAttribute(TABLE_PAGE_FRAME_ATTR);
   wrapper.removeAttribute(COLUMN_BAND_EXCLUSION_ATTR);
   wrapper.removeAttribute(TABLE_KEEP_WHOLE_ATTR);
+  wrapper.removeAttribute(TABLE_FRAME_DROP_ATTR);
   wrapper.removeAttribute(FLOAT_BOTH_SIDES_ATTR);
   wrapper.removeAttribute(FLOAT_WRAP_DISTANCES_ATTR);
   for (const property of MANAGED_PROPERTIES) wrapper.style.removeProperty(property);
@@ -677,6 +689,7 @@ function placeColumnPageTable(
         ].map((value) => Math.round(value * 100) / 100).join(",");
   writeAttribute(wrapper, TABLE_PAGE_FRAME_ATTR, COLUMN_TABLE_FRAME);
   writeAttribute(wrapper, TABLE_KEEP_WHOLE_ATTR, null);
+  writeAttribute(wrapper, TABLE_FRAME_DROP_ATTR, null);
   writeAttribute(wrapper, COLUMN_BAND_EXCLUSION_ATTR, band);
   writeAttribute(wrapper, FLOAT_BOTH_SIDES_ATTR, null);
   writeAttribute(wrapper, FLOAT_WRAP_DISTANCES_ATTR, null);
@@ -851,7 +864,13 @@ export function projectTablePageFrames(
       keptWhole && frame.mode === "float" &&
       frame.placement.topPx + frame.placement.heightPx > geometry.pageHeightPx - geometry.marginBottomPx + 0.5;
     writeAttribute(wrapper, TABLE_KEEP_WHOLE_ATTR, runsPastFoot ? "true" : null);
+    // A whole table placed from its text, at or below its place: out of the
+    // flow it says how far below (TABLE_FRAME_DROP_ATTR).
+    const wholeFromText = positioning.verticalAnchor === "text" && !continues && !continuation && !keptWhole;
+    const dropOutOfFlow = (dropPx: number): string | null =>
+      wholeFromText && dropPx >= -0.5 ? String(Math.round(Math.max(0, dropPx) * 100) / 100) : null;
     if (frame.mode === "split") {
+      writeAttribute(wrapper, TABLE_FRAME_DROP_ATTR, null);
       const tableStyle = getComputedStyle(table);
       const wrapperWidth =
         (Number.parseFloat(tableStyle.marginLeft) || 0) + widthPx + (Number.parseFloat(tableStyle.marginRight) || 0);
@@ -917,6 +936,7 @@ export function projectTablePageFrames(
       const drop = stackedFloatDropPx(frame, flowTop, floatsBottomPx);
       floatsBottomPx = Math.max(floatsBottomPx, frame.placement.topPx + frame.placement.heightPx + distances.bottomPx);
       const band = drop - distances.topPx;
+      writeAttribute(wrapper, TABLE_FRAME_DROP_ATTR, dropOutOfFlow(drop));
       writeStyles(wrapper, {
         position: "relative",
         float: frame.side,
@@ -957,6 +977,7 @@ export function projectTablePageFrames(
       ...framePadding(wrapper),
       "z-index": "1",
     });
+    writeAttribute(wrapper, TABLE_FRAME_DROP_ATTR, frame.mode === "both" ? dropOutOfFlow(frame.dropPx) : null);
     if (frame.mode === "both") {
       writeAttribute(wrapper, FLOAT_BOTH_SIDES_ATTR, "true");
       writeAttribute(

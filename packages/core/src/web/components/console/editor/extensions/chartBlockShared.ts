@@ -6742,7 +6742,7 @@ export function defaultChartData(
     return {
       kind: "map",
       regions: [
-        { id: "156", label: officeChartSampleRegionName("CN", locale), value: 7 },
+        { id: "276", label: officeChartSampleRegionName("DE", locale), value: 7 },
         { id: "840", label: officeChartSampleRegionName("US", locale), value: 5 },
         { id: "392", label: officeChartSampleRegionName("JP", locale), value: 3 },
       ],

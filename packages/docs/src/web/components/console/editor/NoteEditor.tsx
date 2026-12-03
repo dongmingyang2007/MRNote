@@ -5,11 +5,14 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
+import { documentSaveKindField, documentUpdateSaveKind, foldDocumentUpdateSaveKind, type PendingSaveKinds } from "@mrnote/core/web/lib/document-save-kind.ts";
+import { announceDeskContentEdited, DESK_EDITS_ANNOUNCED_ATTR, pageEditorMayUnload, useDeskWindowUnloadable } from "@mrnote/core/web/lib/desk-window-unload.ts";
 import { docsSaveStallFace, useSaveSurfaceStallReport } from "@mrnote/core/web/lib/save-stall-report.ts";
 import { onlyofficeInitialZoom, onlyofficeMakesActionLinks, onlyofficeOpensReflowed, requestOnlyofficeActionLink } from "@mrnote/core/web/lib/embed/onlyoffice-frame.ts";
 import { ONLYOFFICE_SPELLCHECK_EVENT, onlyofficeSpellcheckAtOpen } from "@mrnote/core/web/lib/embed/onlyoffice-layout.ts";
 import { reloadPage as reloadWebPage } from "@mrnote/core/web/lib/reload-reason.ts";
-import { registerEditorDraftHandover } from "@mrnote/core/web/lib/editor-draft-handover.ts";
+import { registerEditorDraftHandover, reloadAfterEditorHandover } from "@mrnote/core/web/lib/editor-draft-handover.ts";
+import { checkWebBuildFreshness, isWebBuildStale, markWebBuildReloadNeeded } from "@mrnote/core/web/lib/web-build.ts";
 import { refuseStrayNativeDragExcept } from "@mrnote/core/web/lib/native-drag-guard.ts";
 import { DocumentPeerInkLayer } from "./native-document/DocumentPeerInkLayer";
 import { documentLiveSurface, useDocumentLiveTransforms } from "@mrnote/core/web/components/console/editor/native-document/documentLiveTransform.ts";
@@ -41,6 +44,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useTranslations } from "@mrnote/core/host/next-intl.tsx";
@@ -134,6 +138,7 @@ import {
   PAGE_REMOTE_SAVED_EVENT,
 } from "@mrnote/core/web/lib/notebook-events.ts";
 import { notebookSDK, settledEditorPageRead, type PageItem } from "@mrnote/core/web/lib/notebook-sdk.ts";
+import { RibbonShowOverrideContext } from "@mrnote/core/web/lib/office-ribbon-display.ts";
 import {
   GUEST_INLINE_PAGE_IMPORT_ACCEPT,
   GUIDED_PAGE_IMPORT_ACCEPT,
@@ -144,7 +149,10 @@ import {
 } from "@mrnote/core/web/lib/page-import-capabilities.ts";
 import { useWindowManagerActions } from "@mrnote/core/web/components/notebook/WindowManager.tsx";
 import { EditorLoadingState } from "@mrnote/core/web/components/ui/editor-loading-state.tsx";
-import { useLocalFilePreviewInScope } from "@mrnote/core/web/components/ui/local-file-preview-context.ts";
+import { LocalFilePreviewContext, useLocalFilePreviewInScope } from "@mrnote/core/web/components/ui/local-file-preview-context.ts";
+import ImportPreviewStay from "@mrnote/core/web/components/notebook/ImportPreviewStay.tsx";
+import { PAGE_HYDRATED_ATTRIBUTE } from "../../../lib/document-import/page-hydrated";
+import { importEditableFirstPagesEnabled } from "@mrnote/core/web/lib/document-import/editable-first-pages.ts";
 import BacklinksPanel from "@mrnote/core/web/components/console/editor/BacklinksPanel.tsx";
 import CommentsPanel from "@mrnote/core/web/components/console/editor/CommentsPanel.tsx";
 import DocumentOutlinePanel from "./DocumentOutlinePanel";
@@ -177,8 +185,10 @@ import {
   readMarkupFilter,
   setRevisionAuthorName,
 } from "@mrnote/core/web/components/console/editor/native-document/trackChangesExtension.ts";
+import { bindReviewAllSource } from "@mrnote/core/web/components/console/editor/native-document/reviewAllResolved.ts";
 import {
   markupFilterLaysOutDeletions,
+  type PrintReviewDisplay,
   type PrintRevisionMarkup,
 } from "./native-document/paged/printRevisionMarkup";
 import { useSelfCollabIdentity } from "@mrnote/core/web/lib/collab/self-identity.ts";
@@ -361,10 +371,21 @@ import {
   type CollabSession,
 } from "@mrnote/core/web/lib/collab/collab-provider.ts";
 import {
+  pageWritableUnknownCause,
   useLastVerifiedPageCollabBinding,
   usePageWritable,
   type PageWritable as PageWritableVerdict,
 } from "@mrnote/core/web/lib/collab/page-writable.ts";
+
+/** Why `pageId`'s write verdict is unknown, for a held save's record; never throws. */
+function heldVerdictCause(pageId: string | null | undefined): string | null {
+  if (!pageId) return null;
+  try {
+    return pageWritableUnknownCause(pageId);
+  } catch {
+    return null;
+  }
+}
 import {
   getAgentDraftPageState,
   useAgentDraftOpening,
@@ -411,7 +432,7 @@ import { closingBlockChanges, closingEditsBody, newClosingEditsId, noteClosingEd
 import { sendPageClosingEdits, type PageClosingEditsRequest } from "@mrnote/core/web/lib/page-collab-sdk.ts";
 import type { PageContentDocument } from "@mrnote/core/web/hooks/usePageContentSync.ts";
 import { mergeCanonicalBlocks, sameAuthoredBlock, sameAuthoredBody } from "@mrnote/core/web/lib/collab/canonical-block-merge.ts";
-import { documentRoomEstablished, takeDocumentRecoveryConflicts } from "@mrnote/core/web/lib/collab/collab-extensions.ts";
+import { documentRoomEstablished, takeDocumentRecoveryConflicts, waitForDocumentRoomEstablished } from "@mrnote/core/web/lib/collab/collab-extensions.ts";
 import { adoptRecoveredDocumentContent, buildCollabExtensions, canonicalDocumentExplicitSaveRefusal, prepareCanonicalDocumentExplicitSave, publishCanonicalDocumentAttrs, isCanonicalDocumentHistoryTransaction, hasCanonicalDocumentAuthoringTransaction, isLegacyRoomProjectionUpdate } from "@mrnote/core/web/lib/collab/collab-extensions.ts";
 import { useDocumentCausalModel } from "./native-document/useDocumentCausalModel";
 import { registerLiveEditor } from "@mrnote/core/web/lib/live-editor-registry.ts";
@@ -439,6 +460,7 @@ import SheetBandEditLayer, {
 } from "./native-document/paged/SheetBandEditLayer";
 import {
   bindCollaborativeDocumentAttrs,
+  isRoomStatedDocumentAttr,
   COLLABORATIVE_DOCUMENT_ATTRS_REMOTE_META,
   COLLABORATIVE_DOCUMENT_SECTION_MUTATION_META,
   normalizeCollaborativeDocumentSectionMutation,
@@ -471,6 +493,7 @@ import {
 } from "@mrnote/core/web/__cut__/m318e23f593.ts";
 import {
   authorizeDocumentShellImportMutation,
+  autoRecoverKeepsTransaction,
   createDocumentShellImportAuthorityToken,
   isUserAuthoredDocumentMutation,
   registerDocumentShellImportAuthority,
@@ -503,9 +526,10 @@ import { captureSavedPaginationProjectionInSteps, runtimeDocumentJson } from "@m
 import { changedBlockPieces, lastMergeRefusal, mergedPartTransaction, partSheetsOfView, serializeViewParts, viewBlockIdsOf, type PartSerializations } from "./native-document/documentPartMerge";
 import { splitPieceRoot } from "@mrnote/core/web/components/console/editor/native-document/paged/paginationProjectionKeys.ts";
 import { cachedDocsLayoutReceipt, cachedDocsLayoutSizes } from "@mrnote/core/web/lib/docs-layout-receipt-cache.ts";
-import { layoutSnapshotsAwaited, preloadLayoutSnapshots } from "@mrnote/core/web/lib/docs-layout-snapshot-store.ts";
+import { layoutSnapshotPartRead, layoutSnapshotsAwaited, preloadLayoutSnapshots } from "@mrnote/core/web/lib/docs-layout-snapshot-store.ts";
 import { documentIsLongForLayoutSnapshot, forgetOpenedParts, layoutSnapshotsEnabled, noteRestoredPart, rowFontsHold, seedPartMeasures, snapshotReceiptFor, type KeptPartLayout } from "@mrnote/core/web/components/console/editor/native-document/paged/layoutSnapshot.ts";
 import { hydrationWasRestored, markRestoredLayout, markRestoredSnapshot, notePartArrived, noteRestoredSheets } from "@mrnote/core/web/components/console/editor/native-document/paged/restoredLayoutMark.ts";
+import { appendPartInFrames, partFramesOff } from "@mrnote/core/web/components/console/editor/native-document/paged/partFrames.ts";
 import { dispatchKeepingReader } from "./native-document/paged/readerAnchor";
 import { restorePaginationProjection } from "@mrnote/core/web/components/console/editor/native-document/paged/paginationProjectionReceipt.ts";
 import type { ClassicPendingEdits } from "@mrnote/core/web/lib/classic-start/pending.ts";
@@ -639,6 +663,7 @@ import {
 import {
   clearHydrationUndoHistory,
   emptyDocumentContent,
+  documentHoldsUnknownTypes,
   executeAuthorizedContentReplacement,
   hydrateLegacyDocxOfficeMathStyles,
   hydrateStoredPageBlocks,
@@ -663,7 +688,11 @@ import { DOCUMENT_OFFICE_DATA, documentEditorBaseExtensions, documentLowlight } 
 import { PREVIEW_PAGE_WIDTH_INSET_PX, usePreviewPageFitZoom } from "./native-document/paged/usePreviewPageFitZoom";
 import { usePagedSurfaceZoomReserve } from "./native-document/paged/usePagedSurfaceZoomReserve";
 import { pageInterfaceLocale } from "@mrnote/core/web/lib/i18n/content-locale.ts";
+import { type DocumentView, type DocumentViewEventDetail } from "./native-document/views/documentViews";
 import { watchMobileWebObjects } from "@mrnote/core/web/lib/docs/mobile-web-fit.ts";
+
+/** No update since the last save. */
+const NO_PENDING_SAVE_KINDS: PendingSaveKinds = Object.freeze({ authored: false, maintenance: false });
 
 /** The Docs body's dragstart guard: ProseMirror's own content keeps its drags. */
 const refuseDocumentStrayNativeDrag = refuseStrayNativeDragExcept(".ProseMirror");
@@ -945,6 +974,9 @@ const DOCUMENT_PART_SCOPED_PUBLISH_SHEETS = 400;
 // How many times in a row the settle save in steps may find the document
 // moved on before the settle save is made in one go.
 const PAGINATION_SETTLE_STEP_RETRIES = 3;
+/** How long an explicit save (the Copilot's, an export's, Save) asked before
+ * the page's room was read into the view waits for it before preparing. */
+const EXPLICIT_SAVE_ROOM_WAIT_MS = 5_000;
 
 /** Who holds a page's old room, for the writer its upgrade waits on. */
 function legacyRoomHolderText(
@@ -1952,6 +1984,10 @@ interface NoteEditorProps {
   /** The server's PDF renderer, a PDF showing markup: the review display its
    * tracked changes print in (null: the final copy). */
   printRevisionMarkup?: PrintRevisionMarkup;
+  /** The server's PDF renderer, a PDF showing markup: the reviewers the
+   * person exporting hides and their Comments choice (Show Markup; null:
+   * every reviewer and the comments shown). */
+  printReviewDisplay?: PrintReviewDisplay | null;
   /** The server's PDF renderer: the page's font plan (its font-bindings
    * answer), the faces' bytes already handed to this document. */
   handedDisplayFontPlan?: unknown;
@@ -2270,17 +2306,38 @@ const loadHtmlDocumentImport = () => import("../../../lib/document-import/htmlDo
  * in the editor: the step changes a few times a second, and the whole editor
  * re-rendered with it.
  */
-function DocumentLoadingCard({ pagePending }: { pagePending: boolean }) {
+function DocumentLoadingCard({ pagePending, waitingOn = "", pageId = null }: { pagePending: boolean; waitingOn?: string; pageId?: string | null }) {
   const t = useTranslations("console-notebooks");
   const importStatus = useLocalFilePreviewInScope()?.status ?? null;
+  
+  // 120 s with no failed request and no error). Which of the editor's gates it still waits on is on the card
+  // at once (data-waiting-on) and said once in the console after DOCUMENT_OPEN_SLOW_MS, so the next such open
+  // names its cause.
+  const waitingRef = useRef(waitingOn);
+  useEffect(() => {
+    waitingRef.current = waitingOn;
+  }, [waitingOn]);
+  useEffect(() => {
+    if (pagePending) return undefined;
+    const timer = window.setTimeout(() => {
+      console.warn("[docs-open-slow]", { pageId, waitingOn: waitingRef.current, ms: DOCUMENT_OPEN_SLOW_MS });
+    }, DOCUMENT_OPEN_SLOW_MS);
+    return () => window.clearTimeout(timer);
+  }, [pageId, pagePending]);
   return (
-    <EditorLoadingState
-      kind="document"
-      label={pagePending ? importStatus ?? t("pages.importMakingPage") : t("common.loadingDocument")}
-      testId="note-editor-loading"
-    />
+    <>
+      <EditorLoadingState
+        kind="document"
+        label={pagePending ? importStatus ?? t("pages.importMakingPage") : t("common.loadingDocument")}
+        testId="note-editor-loading"
+      />
+      <span hidden data-testid="note-editor-loading-gates" data-waiting-on={waitingOn} />
+    </>
   );
 }
+
+/** How long a document may stand on its loading card before it says, once, what it still waits on. */
+const DOCUMENT_OPEN_SLOW_MS = 20_000;
 
 export default function NoteEditor({
   pageId,
@@ -2298,6 +2355,7 @@ export default function NoteEditor({
   guestContentRevision,
   exposeStructuralPrint = false,
   printRevisionMarkup = null,
+  printReviewDisplay = null,
   handedDisplayFontPlan,
   initialOutlineOpen = false,
   initialZoom,
@@ -2332,6 +2390,7 @@ export default function NoteEditor({
   const onGuestExportRequest = guestMode ? onGuestExportRequestProp : undefined;
   const enableGuestBandEditing = !previewMode && enableGuestBandEditingProp;
   const t = useTranslations("console-notebooks");
+  const tCommon = useTranslations("common");
   useCaptionLabelLocale();
   const lifecycleObserverRef = useRef(onLifecycleObservation);
   const lifecycleEmitter = useMemo(() => createDocumentLifecycleObservationEmitter(), []);
@@ -2888,10 +2947,17 @@ export default function NoteEditor({
   const [documentLayoutViewMode, setDocumentLayoutViewMode] =
     useState<DocumentLayoutViewMode>(() => (onlyofficeOpensReflowed() ? "web" : "print"));
   const [documentSplitViewActive, setDocumentSplitViewActive] = useState(false);
+  useEffect(() => {
+    return;
+  }, [documentLayoutViewMode, guestMode, pageId, windowId]);
   // Word for the web Reading View: the same document held read-only for this
   // session until the reader returns to Editing View. Session-only; never
   // serialized, never a document attribute.
   const [readingViewActive, setReadingViewActive] = useState(false);
+  
+  // it out in columns, and gives it back on leaving -- unless the reader left
+  // by choosing another layout view.
+  const readingReturnToPrintRef = useRef(false);
   const zoomIn = useCallback(() => {
     exitDocumentProjectionViewRef.current();
     exitMultiplePagesViewRef.current();
@@ -2937,14 +3003,27 @@ export default function NoteEditor({
   );
 
   const [nativeSavePageId, setNativeSavePageId] = useState<string | null>(null);
+  // The Word file the page stands on, for Accept All / Reject All to name in
+  // what they state to the save (reviewAllResolved.ts; bound to the editor
+  // in an effect below, once there is one).
+  const reviewAllSourceRef = useRef<string | null>(null);
+  const [meetingPage, setMeetingPage] = useState(false);
+  // A meeting page opens in Web Layout (no paper) unless this window or this page was left in another view.
+  useEffect(() => {
+    return;
+  }, [guestMode, false, pageId, windowId]);
   const acceptNativeSaveSource = useCallback((page: PageItem, source?: AutosavedPageLoadSource) => {
     if (page.id !== pageId) return;
+    
+    
+    setMeetingPage(false);
     const authority = page.source_projection_authority;
     const nativeSource = source !== "local-preview" && page.page_type === "document" &&
       authority?.document_type === "docx_projection" &&
       Boolean(authority.document_id && authority.workspace_id && authority.conversion_key &&
         authority.source_resource_id && authority.source_resource_version_id);
     setNativeSavePageId(nativeSource ? page.id : null);
+    reviewAllSourceRef.current = nativeSource ? authority?.source_resource_version_id ?? null : null;
   }, [pageId]);
   const canonicalWriteAuthorityRef = useRef(false);
   const canonicalUnboundDraftRef = useRef<() => boolean>(() => false);
@@ -3178,6 +3257,10 @@ export default function NoteEditor({
     prepareDraft: prepareDocumentPartsDraft,
     onSaveRefused: onDocumentSaveRefused,
   });
+  // (the page row the editor holds names its variant too: a meeting's page whichever way it was read)
+  const heldPageVariant = autosave.page?.page_variant ?? null;
+  useEffect(() => {
+  }, [heldPageVariant]);
   // Edits this tab kept but could not apply on reload (blocked recovery):
   // offered as a new page beside this one, the page itself untouched.
   const [unsentDraftCopy, setUnsentDraftCopy] = useState<{ title: string } | null>(null);
@@ -3316,6 +3399,24 @@ export default function NoteEditor({
       { source: "window", windowType: "document" },
     );
   }, [canonicalFailure]);
+  // A model that cannot be prepared on a page left open across a release is,
+  // more often than not, an older build reading what a newer one wrote (a
+  
+  // and fails the same way. The site's build is asked at once; when this page
+  // is the older one, the card says so and offers the reload (the editors'
+  // drafts handed over first), and the console's own notice comes up too.
+  const [failureOnStaleBuild, setFailureOnStaleBuild] = useState<string | null>(null);
+  useEffect(() => {
+    if (!canonicalFailure) return undefined;
+    let current = true;
+    void checkWebBuildFreshness({ force: true }).then((stale) => {
+      if (!current || !(stale || isWebBuildStale())) return;
+      markWebBuildReloadNeeded();
+      setFailureOnStaleBuild(canonicalFailure);
+    });
+    return () => { current = false; };
+  }, [canonicalFailure]);
+  const canonicalFailureOnStaleBuild = canonicalFailure !== null && failureOnStaleBuild === canonicalFailure;
   const lifecycleAuthorityRef = useRef({ page: autosave.page, pending: true });
   useLayoutEffect(() => {
     lifecycleAuthorityRef.current = {
@@ -3354,6 +3455,12 @@ export default function NoteEditor({
   // adds no request and exposes the `known` transition the socket lifecycle
   // needs without widening the autosave hook's public return contract.
   const pageWritable = usePageWritable(pageId, !guestMode);
+  // Whether the page's write verdict is known now, for the save callbacks: a
+  // save the autosave holds for an unknown verdict is a queue, not a refusal.
+  const pageVerdictKnownRef = useRef(pageWritable.known);
+  useLayoutEffect(() => {
+    pageVerdictKnownRef.current = pageWritable.known;
+  }, [pageWritable.known]);
   // The editing surface keeps the verdict the server last gave through a
   // TRANSIENT refresh failure (timeout, 5xx, aborted poll): page-writable then
   // reports `known:false` with the previous verdict, and a slow server turned
@@ -4032,6 +4139,13 @@ export default function NoteEditor({
   // Expose the live save status so the window chrome can guard against closing
   // this window while a draft is unsaved / mid-save / in conflict.
   useRegisterWindowSaveStatus(windowId, saveStatus);
+  // The desk may let this editor go while nobody sees it and too many are
+  // mounted (lib/desk-window-unload), and opens it again from the saved
+  // document when it is seen: the page's one judgment (pageEditorMayUnload),
+  // and the whole view saved -- its rooms caught up and settled, its parts
+  // saved, no copy of a conflict waiting to be merged.
+  useDeskWindowUnloadable(guestMode ? undefined : windowId, () =>
+    saveStatus === "saved" && !conflictCopyUnmergedRef.current && pageEditorMayUnload(pageId, autosave));
 
   const setTrackedTitle = useCallback((nextTitle: string) => {
     titleRef.current = nextTitle;
@@ -4209,7 +4323,7 @@ export default function NoteEditor({
   // generation/readiness state that decided it, never content.
   const saveCallerRef = useRef<string | null>(null);
   const reportEditorSaveRefusal = useCallback(
-    (stage: string, code: string, reason: string | null, extra: { requestSent?: boolean | null; imeComposing?: boolean | null; receiptContentVersion?: number | null } = {}) => {
+    (stage: string, code: string, reason: string | null, extra: { requestSent?: boolean | null; imeComposing?: boolean | null; receiptContentVersion?: number | null; held?: boolean; verdictCause?: string | null } = {}) => {
       const state = localSaveGenerationRef.current;
       recordPageSaveDiagnostic({
         pageId, windowId: windowId ?? null, stage, code, reason, attempt: "explicit",
@@ -4226,6 +4340,8 @@ export default function NoteEditor({
           ? acknowledgedDocumentBaselineRef.current.contentVersion : null,
         baseContentVersion: state.pageId === pageId ? state.dirtyBaseContentVersion : null,
         receiptContentVersion: extra.receiptContentVersion ?? null,
+        // Held (a queue that goes out by itself): kept here, not reported.
+        ...(extra.held ? { held: true, report: false, verdictCause: extra.verdictCause ?? null } : {}),
       });
     },
     [canonicalReady, pageId, windowId],
@@ -4600,6 +4716,9 @@ export default function NoteEditor({
         // Settings change applies without rebuilding the editor (see
         // autoCorrectOnRef). ON by default (Word parity).
         getAutoCorrectEnabled: () => autoCorrectOnRef.current,
+        // The shell's write gate, read live (declared below; read only once
+        // the editor runs): a window without write access moves no picture.
+        getWriteAllowed: () => shellWriteAllowedRef.current,
       }),
     // Deliberately omit autosave.page?.notebook_id from deps; the ref
     // pattern above replaces reactive recompute and avoids tearing down
@@ -4623,6 +4742,10 @@ export default function NoteEditor({
     session: CollabSession;
     issue: PagedDocumentBridgeIssue;
   } | null>(null);
+  // A room holding content of a node type this editor lacks (a newer
+  
+  const [newerDocumentSession, setNewerDocumentSession] = useState<CollabSession | null>(null);
+  const [newerDocumentCopied, setNewerDocumentCopied] = useState(false);
 
   // Collab extensions are appended to the base list ONLY when a session exists
   // (flag ON). Keyed on `collabSession` ALONE:
@@ -4684,6 +4807,7 @@ export default function NoteEditor({
           // paragraph (the bridge reported where it failed).
           if (issue === "unreadable-document") setDocumentContentIssue("invalid_content");
           if (legacyLogical) setLegacyRoomIssue(issue ? { session: collabSession, issue } : null);
+          setNewerDocumentSession(issue === "newer-document" ? collabSession : null);
         },
       }),
     ];
@@ -4781,6 +4905,8 @@ export default function NoteEditor({
     // The model also reads the raw page verdict (through the autosave source):
     // republish it when that verdict changes, not only when this view's does.
   }, [canonicalPageWriteAllowed, documentCausalModel?.lease, pageWritable.known, pageWritable.writable]);
+  // The kinds of the updates the next save's body holds (lib/document-save-kind).
+  const pendingSaveKindsRef = useRef<PendingSaveKinds>(NO_PENDING_SAVE_KINDS);
   const shellWriteAllowedRef = useRef(shellWriteAllowed);
   shellWriteAllowedRef.current = shellWriteAllowed;
   const collaborativeDocumentAttrsWritableRef = useRef(false);
@@ -4825,6 +4951,35 @@ export default function NoteEditor({
     editorMayEdit && !readingViewActive && (!guestMode || editorHydrated);
   const editorSurfaceEditableRef = useRef(editorSurfaceEditable);
   editorSurfaceEditableRef.current = editorSurfaceEditable;
+  // When each condition for taking input first held, per page (probes read
+  
+  const editableGateFacts: Record<string, boolean> = {
+    hydrated: editorHydrated,
+    collabSession: Boolean(collabSession),
+    pageVerdict: editingPageWritable.known,
+    transport: Boolean(collabTransportWritable),
+    canonicalReady: Boolean(canonicalReady),
+    notPreparing: !canonicalPreparing,
+    noUpgradeHold: upgradeHeldBy === null,
+    causalMayWrite: Boolean(editingCausalMayWrite),
+    shell: shellWriteAllowed,
+    mayEdit: editorMayEdit,
+    surface: editorSurfaceEditable,
+  };
+  const editableGateKey = Object.entries(editableGateFacts).map(([key, value]) => `${key}:${value ? 1 : 0}`).join(",");
+  useEffect(() => {
+    if (!pageId || guestMode || previewMode) return;
+    try {
+      const holder = window as Window & { __docsEditableGates?: Record<string, Record<string, number>> };
+      const gates = ((holder.__docsEditableGates ??= {})[pageId] ??= {});
+      for (const part of editableGateKey.split(",")) {
+        const [key, on] = part.split(":");
+        if (on === "1" && key && gates[key] === undefined) gates[key] = Math.round(performance.now());
+      }
+    } catch {
+      // diagnostics never matter
+    }
+  }, [editableGateKey, guestMode, pageId, previewMode]);
   // A whole document whose surface stops taking input on its own (its room's
   // session ended -- the page split under it is told so seconds later; its
   // save refused as stale; the split it asked for done): what is typed from
@@ -4878,6 +5033,8 @@ export default function NoteEditor({
       editorProps: {
         attributes: {
           class: "note-editor-content",
+          // its real edits are announced (below): a desk picture of it is not redrawn for its layout's goings-on
+          [DESK_EDITS_ANNOUNCED_ATTR]: "",
         },
         // Paste as Plain Text / Keep Text Only (Word/WPS Ctrl/⌘+Shift+V): arm
         // the next paste to strip marks, then trigger it. The async clipboard
@@ -5003,6 +5160,9 @@ export default function NoteEditor({
         // reader nears the end, is what the server already holds: loading it
         // is not an edit, and nothing of the page is saved for it.
         if (transaction?.getMeta(READ_ONLY_TRUSTED_MUTATION_META) === "document-part-load") return;
+        // A real change of the document, this person's or a collaborator's: a desk picture of it is out of date
+        // (lib/desk-window-unload DESK_CONTENT_EDITED_EVENT; its pagination and line boxes do not count).
+        announceDeskContentEdited(ed.view?.dom);
         // A readonly room projection may update through local normalization
         // plugins, but none of those display transactions is an unsaved edit.
         if (previewMode || (!guestMode && !shellWriteAllowedRef.current)) return;
@@ -5013,6 +5173,17 @@ export default function NoteEditor({
         // successfully but could never clear the visible "未保存" state.
         const hydratedAtUpdate = editorHydratedRef.current;
         if (!hydratedAtUpdate) return;
+        // What this update brings to the next save: an authored change or
+        // housekeeping only (lib/document-save-kind), on both publication
+        // paths (a collaborator's projected change and the canonical bridge's
+        // Undo/Redo count as authored).
+        pendingSaveKindsRef.current = foldDocumentUpdateSaveKind(
+          pendingSaveKindsRef.current,
+          documentUpdateSaveKind(transaction, appendedTransactions, {
+            history: canonicalReady && isCanonicalDocumentHistoryTransaction(ed),
+            remote: !canonicalReady && isLegacyRoomProjectionUpdate(transaction, appendedTransactions),
+          }),
+        );
         // Clean before this update (nothing queued or unacknowledged): an
         // update that leaves the author content as the server holds it is
         // then no edit (below).
@@ -5147,6 +5318,9 @@ export default function NoteEditor({
               return;
             }
           }
+          // The updates this body holds: housekeeping only, or an edit.
+          const saveKinds = pendingSaveKindsRef.current;
+          pendingSaveKindsRef.current = NO_PENDING_SAVE_KINDS;
           const draft: PageDocumentDraft = {
             ...emptyOverwriteAuthorityForDraft(
               json,
@@ -5155,6 +5329,7 @@ export default function NoteEditor({
             ),
             content_json: json,
             title: titleAtUpdate,
+            ...documentSaveKindField(saveKinds),
           };
           if (!markLocalSaveMutationQueued(localSaveMutationAtUpdate, draft)) {
             return;
@@ -5239,6 +5414,56 @@ export default function NoteEditor({
   // the first-open upgrade landing after the writer began), the editor keeps
   // the writer's caret, scroll and focus (useEditorContinuity).
   useEditorContinuity(isUsableEditor(editor) ? (editor as unknown as Editor) : null, pageId);
+  // An import's first pages stay over this editor, editable, until it takes
+  
+  // lib/document-import/editable-first-pages): its first layout runs with the
+  // pages hidden and no input for seconds after the content is in. These hooks
+  
+  // threw for every Docs editor).
+  const [importPreviewEditable] = useState(() => importEditableFirstPagesEnabled());
+  const importPreviewInScope = useLocalFilePreviewInScope();
+  // Held once seen: the window is re-typed from the import's to the page's as
+  // the page arrives, and the preview is out of scope for a render or two
+  
+  const importPreviewHeldRef = useRef<typeof importPreviewInScope>(null);
+  if (importPreviewEditable && importPreviewInScope && importPreviewInScope.kind === "document") {
+    importPreviewHeldRef.current = importPreviewInScope;
+  }
+  const importPreview = importPreviewInScope ?? importPreviewHeldRef.current;
+  const importPreviewWanted = Boolean(
+    importPreviewEditable && importPreview && importPreview.kind === "document" && !guestMode && !previewMode,
+  );
+  useEffect(
+    () => (isUsableEditor(editor) ? bindReviewAllSource(editor, () => reviewAllSourceRef.current) : undefined),
+    [editor],
+  );
+  const [importPageTakesInput, setImportPageTakesInput] = useState(false);
+  useEffect(() => {
+    if (!importPreviewWanted || importPageTakesInput || !isUsableEditor(editor) || !editorHydrated) return undefined;
+    const dom = editorDom(editor);
+    if (!dom) return undefined;
+    const takes = () => dom.getAttribute("contenteditable") === "true";
+    if (takes()) {
+      setImportPageTakesInput(true);
+      return undefined;
+    }
+    const observer = new MutationObserver(() => {
+      if (!takes()) return;
+      observer.disconnect();
+      setImportPageTakesInput(true);
+    });
+    observer.observe(dom, { attributes: true, attributeFilter: ["contenteditable"] });
+    // Never for ever: the page shows by then whatever its layout does.
+    const cap = window.setTimeout(() => setImportPageTakesInput(true), 30_000);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(cap);
+    };
+  }, [editor, editorHydrated, importPageTakesInput, importPreviewWanted]);
+  const keepImportPreview = importPreviewWanted && !importPageTakesInput;
+  const importPreviewStay = keepImportPreview && importPreview ? (
+    <ImportPreviewStay key="import-preview-stay" entry={importPreview} label={importPreview.status ?? ""} />
+  ) : null;
   // The live editor for callers outside this component (the embedded
   // editor's Automation API): their commands dispatch here, so Undo, the
   // room and the autosave take them as they take typing.
@@ -5282,11 +5507,14 @@ export default function NoteEditor({
     if (!pageId || !layoutSnapshotsEnabled()) return null;
     const flat = flatDocumentPart(blocks);
     if (!flat) return null;
+    // The part's rows are read as the reader nears it (docs-layout-snapshot-store):
+    // held for here, briefly, when the part came before they did.
+    await layoutSnapshotPartRead(pageId, index);
     const found = snapshotReceiptFor(pageId, index, flat as JSONContent, "part");
     if (!found || !(await rowFontsHold(found.row, flat as JSONContent))) return null;
     return { row: found.row, receipt: found.receipt };
   }, [flatDocumentPart, pageId]);
-  const appendDocumentPartBlocks = useCallback((blocks: readonly unknown[], partIndex?: number, keptLayout?: KeptPartLayout | null): boolean => {
+  const appendDocumentPartBlocks = useCallback((blocks: readonly unknown[], partIndex?: number, keptLayout?: KeptPartLayout | null): boolean | Promise<boolean | "partial"> => {
     const target = editor;
     if (!isUsableEditor(target)) return false;
     const flat = flatDocumentPart(blocks);
@@ -5298,6 +5526,13 @@ export default function NoteEditor({
     try {
       const view = (target as unknown as { view: EditorView }).view;
       const nodes = pages.map((json) => view.state.schema.nodeFromJSON(json));
+      // A part with no layout kept is drawn whole: its blocks go in a few a
+      // task (appendPartInFrames), in order, instead of every page's DOM and
+      // every plugin's walk in one task (R509-D06: 432-496 ms after its part's
+      // GET answered, nothing drawn or typed meanwhile).
+      if (!restored && !partFramesOff()) {
+        return appendPartInFrames(view, nodes);
+      }
       const at = view.state.doc.content.size;
       const transaction = view.state.tr;
       // Its first blocks stand on the last sheet of what is loaded.
@@ -5431,7 +5666,12 @@ export default function NoteEditor({
       // `window.__docsPartsSerializeRecords = true`: with the records (old).
       const kept = documentRoomsSerializedRef.current;
       if (kept?.doc === doc) return kept.document;
-      const light = normalizeDocumentForSave(runtimeDocumentJson(doc) as Record<string, unknown>, false, false);
+      // Nor the page distribution and its layout key (deferPagination): a
+      // part keeps none of the loaded whole's (PRIVATE_LAYOUT_ATTRS, and the
+      // body its stored ones, bodyContentForSave), and the key is a digest of
+      // every block of the view -- 58-69 ms of each part's arrival on R500,
+      
+      const light = normalizeDocumentForSave(runtimeDocumentJson(doc) as Record<string, unknown>, false, true);
       if (!light.ok) return null;
       const document = light.document as Record<string, unknown>;
       documentRoomsSerializedRef.current = { doc, document };
@@ -5454,7 +5694,7 @@ export default function NoteEditor({
     if (serialized?.doc === doc) return serialized.document;
     const kept = documentRoomsSerializedRef.current;
     if (kept?.doc === doc) return kept.document;
-    const normalized = normalizeDocumentForSave(runtimeDocumentJson(doc) as Record<string, unknown>, false, false);
+    const normalized = normalizeDocumentForSave(runtimeDocumentJson(doc) as Record<string, unknown>, false, true);
     if (!normalized.ok) return null;
     const document = normalized.document as Record<string, unknown>;
     documentRoomsSerializedRef.current = { doc, document };
@@ -5472,7 +5712,7 @@ export default function NoteEditor({
     const memo = documentPartSerializationsRef.current;
     return serializeViewParts(doc, owner, loaded, (sheets) => {
       const normalized = normalizeDocumentForSave(
-        runtimeDocumentJson(doc.type.create(doc.attrs, Fragment.fromArray([...sheets]))) as Record<string, unknown>, false, false,
+        runtimeDocumentJson(doc.type.create(doc.attrs, Fragment.fromArray([...sheets]))) as Record<string, unknown>, false, true,
       );
       const content = normalized.ok ? (normalized.document as { content?: unknown }).content : null;
       return Array.isArray(content) ? content : null;
@@ -5539,7 +5779,7 @@ export default function NoteEditor({
         const sheets = partSheetsOfView(doc, owner, loaded, index);
         if (!sheets) return null;
         const normalized = normalizeDocumentForSave(
-          runtimeDocumentJson(doc.type.create(doc.attrs, Fragment.fromArray(sheets))) as Record<string, unknown>, false, false,
+          runtimeDocumentJson(doc.type.create(doc.attrs, Fragment.fromArray(sheets))) as Record<string, unknown>, false, true,
         );
         const content = normalized.ok ? (normalized.document as { content?: unknown }).content : null;
         return Array.isArray(content) ? content : null;
@@ -5557,7 +5797,7 @@ export default function NoteEditor({
           if (pieces.length === 0) return [];
           const sheet = sheetType?.name === "pageBlock" ? [sheetType.create(null, Fragment.fromArray(pieces))] : [...pieces];
           const normalized = normalizeDocumentForSave(
-            runtimeDocumentJson(after.type.create(after.attrs, Fragment.fromArray(sheet))) as Record<string, unknown>, false, false,
+            runtimeDocumentJson(after.type.create(after.attrs, Fragment.fromArray(sheet))) as Record<string, unknown>, false, true,
           );
           const content = normalized.ok ? (normalized.document as { content?: unknown }).content : null;
           return Array.isArray(content) ? content : null;
@@ -5609,6 +5849,7 @@ export default function NoteEditor({
   const documentParts = useDocumentPageParts({
     pageId,
     body: documentPartsPage ? autosave.page?.content_json : null,
+    bodyVersion: documentPartsPage ? autosave.page?.content_version : null,
     hydration: hydrationCount,
     hydrated: editorHydrated,
     writable: editorMayEditBase,
@@ -5916,8 +6157,10 @@ export default function NoteEditor({
         setAttr(key, value);
       }
       for (const key of patch.removed) {
-        const defaultValue =
-          activeEditor.schema.topNodeType.spec.attrs?.[key]?.default ?? null;
+        // An attribute whose default is unset (documentDates) goes back to
+        // unset: null would be a value this view then states.
+        const spec = activeEditor.schema.topNodeType.spec.attrs?.[key];
+        const defaultValue = isRoomStatedDocumentAttr(key) ? spec?.default : spec?.default ?? null;
         setAttr(key, defaultValue);
       }
       if (!changed) return;
@@ -6117,12 +6360,15 @@ export default function NoteEditor({
   useEffect(() => {
     if (!editor || !autoRecoverEnabled || !pageId) return undefined;
     const onTransaction = ({ transaction }: { transaction: { docChanged: boolean; getMeta(key: unknown): unknown } }) => {
-      if (!transaction.docChanged) return;
       // An Undo is the reader's change too, whichever history carried it: a
       // copy that stopped at the edit it undid brought that edit back on reopen.
+      // So is a change kept out of Undo that is theirs to save (a meeting
+      // block's link to its recording: autoRecoverKeepsTransaction).
       const sync = transaction.getMeta(ySyncPluginKey) as { isUndoRedoOperation?: unknown } | undefined;
-      if (transaction.getMeta("addToHistory") === false && sync?.isUndoRedoOperation !== true &&
-          !isCanonicalDocumentHistoryTransaction(editor)) return;
+      if (!autoRecoverKeepsTransaction(transaction, {
+        undoRedo: sync?.isUndoRedoOperation === true,
+        canonicalHistory: () => isCanonicalDocumentHistoryTransaction(editor),
+      })) return;
       const reading = autoRecoverReadRef.current;
       if (!reading) return;
       // Nothing is written over an earlier session's copies before they were read.
@@ -7944,6 +8190,7 @@ export default function NoteEditor({
 
   const showWebLayout = useCallback(() => {
     setReadingViewActive(false);
+    readingReturnToPrintRef.current = false;
     if (documentLayoutViewMode === "web") return;
     const sheetAnchor = captureSelectedPhysicalSheetAnchor();
     if (sheetAnchor) pendingDocumentViewAnchorRef.current = sheetAnchor;
@@ -7960,6 +8207,7 @@ export default function NoteEditor({
 
   const showOutlineLayout = useCallback(() => {
     setReadingViewActive(false);
+    readingReturnToPrintRef.current = false;
     if (documentLayoutViewMode === "outline") return;
     const sheetAnchor = captureSelectedPhysicalSheetAnchor();
     if (sheetAnchor) pendingDocumentViewAnchorRef.current = sheetAnchor;
@@ -7976,6 +8224,7 @@ export default function NoteEditor({
 
   const showDraftLayout = useCallback(() => {
     setReadingViewActive(false);
+    readingReturnToPrintRef.current = false;
     if (documentLayoutViewMode === "draft") return;
     const sheetAnchor = captureSelectedPhysicalSheetAnchor();
     if (sheetAnchor) pendingDocumentViewAnchorRef.current = sheetAnchor;
@@ -8012,6 +8261,26 @@ export default function NoteEditor({
   const exitReadingView = useCallback(() => setReadingViewActive(false), []);
   // Esc leaves Read Mode, as in Word.
   useCloseOnEscape(exitReadingView, readingViewActive);
+  
+  // `data-mr-lab-views` mark (so main's views are as they were with the switch
+  // off), and a break's rule in Draft is named in the reader's language. Both
+  // are written by the wrapper's own render: an effect that set them found no
+  // wrapper while the editor was still loading and never ran again, so no lab
+  
+  // text over the first page's, the Outline tools unstyled).
+  const labViewNames = useMemo(
+    () =>
+      undefined,
+    [t],
+  );
+  
+  // editor, held read-only (above), in its continuous projection, laid out in
+  // screen-high columns turned with the arrow keys, the toolbar hidden, the
+  // place remembered (views/readingMode.ts, loaded only when it is entered).
+  // A view: nothing of it is written into the document, and nothing is saved.
+  useEffect(() => {
+    return undefined;
+  }, [guestMode, pageId, previewMode, readingViewActive, t]);
 
   useLayoutEffect(() => {
     setDocumentSplitViewActive(false);
@@ -8899,7 +9168,6 @@ export default function NoteEditor({
     documentLayoutViewMode,
     editor,
     editorHydrated,
-    guestMode,
     // A guest or preview surface has no saved page: the document it was
     // handed carries the attributes the surface draws from (a Word line grid
     // the page ledger waits for: without it a grid document never paginated
@@ -8942,6 +9210,7 @@ export default function NoteEditor({
     navigateBandEditor,
     openBandEditorOnPage,
     pageSurfaceStyle,
+    plainFirstPageVars,
     plainFooterTokens,
     plainHeaderTokens,
     richBands,
@@ -9155,6 +9424,13 @@ export default function NoteEditor({
     const displayedContent = projected?.ok ? projected.document : flatContent;
     if (!savedDocumentAttrsAreRestorable(displayedContent)) {
       rejectInvalidDocumentContent("unsupported_document_attrs");
+      return;
+    }
+    // Without a shared room (a long document's parts; collaboration off) a node type this editor lacks would be
+    // dropped by setting the content and the next save would store it so: the page is not opened, as for settings
+    // it cannot read. A room's own reader holds such a page read-only instead (paged-document-bridge).
+    if (!adoptCrdtState && documentHoldsUnknownTypes(displayedContent, (editor as { schema?: Parameters<typeof documentHoldsUnknownTypes>[1] }).schema)) {
+      rejectInvalidDocumentContent("unsupported_document_nodes");
       return;
     }
     const keptLayout = hydrationLayoutReceipt(pageId ?? "");
@@ -9375,6 +9651,9 @@ export default function NoteEditor({
       setTrackedLocalSaveStatus("saved");
       lifecycleSourceScopeRef.current = observationScope;
       emitDocumentLifecycleFact("hydrated", page);
+      // The page's content is in this editor, bound to its room: what a Word
+      // file's import preview typed is made here from now on (preview-edits).
+      if (importEditableFirstPagesEnabled()) editorDom(editor)?.setAttribute(PAGE_HYDRATED_ATTRIBUTE, String(page.id));
     });
     return () => {
       cancelled = true;
@@ -10043,9 +10322,15 @@ export default function NoteEditor({
             return { contentVersion: durable.contentVersion };
           }
         }
+        // Nothing back while the page's write verdict is being read: the
+        // autosave held the draft (and asked for the verdict again); it goes
+        // out once the verdict is known. The autosave reports it if that
+        // lasts (`writable-unknown-stalled`).
         reportEditorSaveRefusal("editor.save_content", "editor_save_not_acknowledged",
-          !saved ? "autosave_returned_nothing" : saved.id !== savePageId ? "receipt_page_mismatch" : "receipt_version_invalid",
-          { requestSent: saved ? true : null });
+          !saved ? (pageVerdictKnownRef.current ? "autosave_returned_nothing" : "autosave_held_for_verdict")
+            : saved.id !== savePageId ? "receipt_page_mismatch" : "receipt_version_invalid",
+          { requestSent: saved ? true : null, held: !saved && !pageVerdictKnownRef.current,
+            verdictCause: !saved && !pageVerdictKnownRef.current ? heldVerdictCause(savePageId) : null });
         setTrackedLocalSaveStatus("unsaved");
         return false;
       }
@@ -10060,8 +10345,25 @@ export default function NoteEditor({
             true,
           )
         ) {
-          reportEditorSaveRefusal("editor.acknowledge", "editor_receipt_refused",
-            lastAcknowledgementRefusalRef.current, { requestSent: true, receiptContentVersion: saved.content_version });
+          const refusal = lastAcknowledgementRefusalRef.current;
+          const now = localSaveGenerationRef.current;
+          
+          // a save was on its way):
+          // - generation_moved: a newer edit replaced the one this receipt is
+          //   for. That edit's own save answers it (the autosave queued it
+          //   behind this request); this receipt only says the older body
+          //   is stored.
+          // - no_queued_draft with nothing dirty: the same generation was
+          //   acknowledged already (the room's checkpoint, the passive path):
+          //   the page holds it, and this save is answered.
+          if (refusal === "no_queued_draft" && now.pageId === savePageId && !now.dirty &&
+            now.generation === localSaveMutation.generation) {
+            return { contentVersion: saved.content_version };
+          }
+          const superseded = refusal === "generation_moved" && now.pageId === savePageId &&
+            now.generation > localSaveMutation.generation;
+          reportEditorSaveRefusal("editor.acknowledge", superseded ? "editor_receipt_superseded" : "editor_receipt_refused",
+            refusal, { requestSent: true, receiptContentVersion: saved.content_version, held: superseded });
           setTrackedLocalSaveStatus("unsaved");
           return false;
         }
@@ -10588,6 +10890,15 @@ export default function NoteEditor({
       return false;
     }
     const activeEditor = editor;
+    // A save asked for before the page's room has been read into the view
+    // (the Copilot preparing a circle right after the window opened) waits
+    // for it, briefly; refused `not_established` it failed the press as
+    
+    // the wait the preparation decides as before.
+    if (canonicalReady && !documentRoomEstablished(activeEditor)) {
+      await waitForDocumentRoomEstablished(activeEditor, EXPLICIT_SAVE_ROOM_WAIT_MS);
+      if (!isUsableEditor(activeEditor) || importPageIdRef.current !== ownerPageId) return false;
+    }
     const view = (activeEditor as Editor & { view?: EditorView }).view;
     if (view && isImeCompositionActive(view)) {
       // Do not expose a transient "Saved" state while Safari still owns the
@@ -10628,9 +10939,14 @@ export default function NoteEditor({
     flushPendingContentSerialize();
     if (importPageIdRef.current !== ownerPageId) return false;
     if (canonicalReady && !prepareCanonicalDocumentExplicitSave(activeEditor)) {
+      const prepareRefusal = canonicalDocumentExplicitSaveRefusal(activeEditor);
+      // Withheld only because the page's write verdict is being read: tried
+      // again below, and by the autosave once the verdict is known.
       reportEditorSaveRefusal("editor.canonical_prepare", "editor_canonical_prepare_refused",
-        canonicalDocumentExplicitSaveRefusal(activeEditor),
-        { imeComposing: view ? isImeCompositionActive(view) : null });
+        prepareRefusal,
+        { imeComposing: view ? isImeCompositionActive(view) : null,
+          held: prepareRefusal === "write_authority_withheld" && !pageVerdictKnownRef.current,
+          verdictCause: !pageVerdictKnownRef.current ? heldVerdictCause(ownerPageId) : null });
       setTrackedLocalSaveStatus("unsaved");
       const retry = settledSaveRetryRef.current;
       if (retry.timer === null) {
@@ -10843,6 +11159,11 @@ export default function NoteEditor({
   // full-document PATCH: its acknowledged version is what the server reads.
   const saveCurrentDraftAtVersion = useCallback(
     async (compare: "document" | "blocks", boundBlockIds?: readonly string[]): Promise<number> => {
+      // Read only once the room is: before it, the settled version is not
+      // known and the save below would wait for it anyway.
+      if (canonicalReady && isUsableEditor(editor) && !documentRoomEstablished(editor)) {
+        await waitForDocumentRoomEstablished(editor, EXPLICIT_SAVE_ROOM_WAIT_MS);
+      }
       const settledVersion = readSettledDocumentContentVersion(compare, boundBlockIds);
       if (settledVersion !== null) return settledVersion;
       // The canonical renderer reads the persisted page. Force the deferred
@@ -10855,7 +11176,7 @@ export default function NoteEditor({
       }
       return saved.contentVersion;
     },
-    [readSettledDocumentContentVersion, saveSettledCurrentDocument, t],
+    [canonicalReady, editor, readSettledDocumentContentVersion, saveSettledCurrentDocument, t],
   );
 
   const saveCurrentDraftForVersionWrite =
@@ -12208,6 +12529,21 @@ export default function NoteEditor({
   );
 
   const usableEditor = isUsableEditor(editor) ? editor : null;
+  
+  // set (the command catalog, AI, MCP), word.view.get / set (the embed API)
+  // and Word's keys for a view (Ctrl+Alt+P / O / N on Windows; none on a Mac).
+  // The switch is the View tab's own: the same mounted editor, nothing saved.
+  useEffect(() => {
+    return undefined;
+  }, [documentLayoutViewMode, editorHydrated, guestMode, previewMode, readingViewActive, showDraftLayout, showOutlineLayout, showPrintLayout, showWebLayout, toggleReadingView, usableEditor]);
+  
+  // formatting, closing a heading (a view of the outline: never a
+  // transaction, never saved) and Word's outline keys (promote, demote, body
+  // text, move a heading with its hidden text: the editor's own, undoable
+  // transactions). views/outlineView.ts, loaded when the view is entered.
+  useEffect(() => {
+    return undefined;
+  }, [documentLayoutViewMode, guestMode, previewMode, t, usableEditor]);
   // A picture, shape, chart or lasso of ink in another member's hand follows
   // it here as it moves, sizes and turns (documentLiveTransform); this
   // member's own gestures go out only while it can edit.
@@ -12244,8 +12580,9 @@ export default function NoteEditor({
   // knows only the page type; the page's body says which document it is.
   useEffect(() => {
     if (!windowId || !usableEditor || previewMode || pagePending) return;
+    // (a meeting's page keeps its variant: its window wears the meeting's glyph)
     updateWindowMeta(windowId, { pageVariant: isHandwriting ? "handwriting" : null });
-  }, [isHandwriting, usableEditor, previewMode, pagePending, updateWindowMeta, windowId]);
+  }, [isHandwriting, false, usableEditor, previewMode, pagePending, updateWindowMeta, windowId]);
   // Confirmed draft: the ribbon slides in over the page, the text stays put.
   const agentDraftRevealing = useAgentDraftRevealing(pageId);
   const getEditorDom = useCallback(
@@ -12370,7 +12707,7 @@ export default function NoteEditor({
     wrapper: () => wrapperRef.current,
     printable: () => latestStructuralPrintOptionsRef.current() !== null,
   }), [latestStructuralPrintOptionsRef]);
-  usePrintRevisionMarkupDisplay(editor, printRevisionMarkup, editorHydrated);
+  usePrintRevisionMarkupDisplay(editor, printRevisionMarkup, editorHydrated, printReviewDisplay);
   useExposedStructuralPrint(exposeStructuralPrint, latestStructuralPrintOptionsRef, printRevisionMarkup);
 
   // "Fix with AI": the page's AI panel, with a specific repair request the
@@ -13053,8 +13390,12 @@ export default function NoteEditor({
     observer.observe(wrapper);
     return () => observer.disconnect();
   }, [previewMode, initialZoom, usableEditor, editorHydrated]);
-
-  // ---- Render -------------------------------------------------------------
+  useEffect(() => {
+    return undefined;
+  }, [editorHydrated, usableEditor, guestMode, previewMode, false]);
+  useEffect(() => {
+    return undefined;
+  }, [false, guestMode, pageId, previewMode]);
 
   // The surface's readiness (laid out, faces in, pictures loaded), shared
   // with the print surface (native-document/paged/useDocumentSurfaceReadiness).
@@ -13073,7 +13414,9 @@ export default function NoteEditor({
   if (documentContentIssue || (previewMode && initialContent?.type !== "doc")) {
     const message = documentContentIssue === "unsupported_document_attrs"
       ? t("editor.contentIssueNewerVersion")
-      : t("editor.contentIssueInvalid");
+      : documentContentIssue === "unsupported_document_nodes"
+        ? t("editor.contentIssueNewerContent")
+        : t("editor.contentIssueInvalid");
     return (
       <div
         className="note-editor-import-error"
@@ -13145,6 +13488,26 @@ export default function NoteEditor({
     );
   }
 
+  if (canonicalFailure && !editorHydrated && !autosave.loading && canonicalFailureOnStaleBuild) {
+    return (
+      <div
+        className="note-editor-import-error"
+        data-testid="note-editor-model-stale-build"
+        role="alert"
+      >
+        <span>{tCommon("webBuild.staleTitle")}</span>{" "}
+        <button
+          className="note-editor-import-button"
+          type="button"
+          data-testid="note-editor-model-reload"
+          onClick={() => reloadAfterEditorHandover("docs_model_stale_build")}
+        >
+          {tCommon("webBuild.reload")}
+        </button>
+      </div>
+    );
+  }
+
   if (canonicalFailure && !editorHydrated && !autosave.loading) {
     return (
       <div
@@ -13173,10 +13536,27 @@ export default function NoteEditor({
     (!guestMode && autosave.loading) ||
     !documentOfficeDataSettled
   ) {
-    return <DocumentLoadingCard pagePending={pagePending} />;
+    const waitingOn = [
+      pagePending ? "page-pending" : "",
+      !usableEditor ? "editor" : "",
+      !editorHydrated ? "hydration" : "",
+      !guestMode && autosave.loading ? "page-load" : "",
+      !documentOfficeDataSettled ? "office-data" : "",
+    ].filter(Boolean).join(" ");
+    const card = <DocumentLoadingCard pagePending={pagePending} waitingOn={waitingOn} pageId={pageId ?? null} />;
+    // The import's preview stays (above), first in this shape and the ready
+    // one below so it is not mounted again; the card does not show a second
+    // copy. Both shapes are always [stay or nothing, body], so the body is not
+    // mounted again when the stay goes.
+    return (
+      <>
+        {importPreviewStay}
+        {importPreviewStay ? <LocalFilePreviewContext.Provider value={null}>{card}</LocalFilePreviewContext.Provider> : card}
+      </>
+    );
   }
 
-  return (
+  const readyEditor = (
     <PageIdProvider pageId={pageId}>
       {/* Docs' task panes (Styles, Comments, Track Changes, Navigation...)
           wear the dialogs' chrome, as the workbook's do, and so do the
@@ -13201,6 +13581,8 @@ export default function NoteEditor({
         data-document-surface-mode={previewMode ? "preview" : "editor"}
         data-ink-paper={inkPaper ?? undefined}
         data-document-reading-view={readingViewActive ? "true" : undefined}
+        data-mr-lab-views={undefined}
+        style={labViewNames}
         onBeforeInputCapture={previewMode ? (event) => { event.preventDefault(); event.stopPropagation(); } : undefined}
         onPasteCapture={previewMode ? (event) => { event.preventDefault(); event.stopPropagation(); } : undefined}
         onCutCapture={previewMode ? (event) => { event.preventDefault(); event.stopPropagation(); } : undefined}
@@ -13512,6 +13894,32 @@ export default function NoteEditor({
           </WindowNotice>
         ) : null}
 
+        {!previewMode && collabSession && newerDocumentSession === collabSession ? (
+          <WindowNotice
+            passive
+            title={t("collab.newerDocumentTitle")}
+            label={t("collab.newerDocumentLabel")}
+            description={t("collab.newerDocumentBody")}
+            testId="newer-document-notice"
+          >
+            <p role="status">{t("collab.newerDocumentBody")}</p>
+            <button
+              type="button"
+              className={windowNoticeStyles.action}
+              data-testid="newer-document-copy"
+              onClick={() => {
+                // What the page shows, words typed here included, to take elsewhere.
+                const doc = editor?.state.doc;
+                if (!doc) return;
+                void navigator.clipboard?.writeText(doc.textBetween(0, doc.content.size, "\n\n", "\n"))
+                  .then(() => setNewerDocumentCopied(true), () => setNewerDocumentCopied(false));
+              }}
+            >
+              {t(newerDocumentCopied ? "collab.newerDocumentCopied" : "collab.newerDocumentCopy")}
+            </button>
+          </WindowNotice>
+        ) : null}
+
         {!previewMode && legacyRoomIssue?.session === collabSession &&
           legacyRoomIssue.issue === "legacy-room" ? (
           <WindowNotice
@@ -13545,9 +13953,11 @@ export default function NoteEditor({
         {usableEditor && collabPresenceSession ? (
           <DocumentPeerInkLayer view={usableEditor.view} awareness={collabPresenceSession.awareness} />
         ) : null}
+        {null}
         {usableEditor && (!previewMode || chromeLocked) ? (
           <div className="note-editor-chrome-lock" style={{ display: "contents" }}
             data-chrome-locked={chromeLocked || undefined} inert={chromeLocked || undefined}>
+          <RibbonShowOverrideContext.Provider value={null}>
           <DocumentToolbar
             editor={usableEditor}
             // A conflicted or cached-preview body is one the author has not
@@ -13612,8 +14022,11 @@ export default function NoteEditor({
             }
             {...(initialRibbonTab ? { initialRibbonTab } : {})}
           />
+          </RibbonShowOverrideContext.Provider>
           </div>
         ) : null}
+        { }
+        {null}
 
         {
 }
@@ -13754,6 +14167,7 @@ export default function NoteEditor({
             pageSize={pageSize}
             pageSurfaceStyle={pageSurfaceStyle}
             pictureWatermark={pictureWatermark}
+            plainFirstPageVars={plainFirstPageVars}
             plainFooterTokens={plainFooterTokens}
             plainHeaderTokens={plainHeaderTokens}
             richBands={richBands}
@@ -13854,6 +14268,7 @@ export default function NoteEditor({
             <DocumentDockedPane docks={taskPaneDocks} pane="backlinks">
             <BacklinksPanel
               pageId={pageId}
+              notebookId={null}
               fetchBacklinks={(id, signal) =>
                 notebookSDK.getBacklinks(id, signal)
               }
@@ -14142,5 +14557,11 @@ export default function NoteEditor({
       </OfficeTaskPaneChromeProvider>
       </OfficeDialogChromeProvider>
     </PageIdProvider>
+  );
+  return (
+    <>
+      {importPreviewStay}
+      {readyEditor}
+    </>
   );
 }

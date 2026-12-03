@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
@@ -37,6 +40,7 @@ export interface CalendarDatabaseSource {
   readonly color: MemoryCalendarColor;
   readonly visible: boolean;
   readonly busy: boolean;
+   
   readonly default?: boolean;
   readonly available: boolean;
   readonly title: string;
@@ -49,9 +53,11 @@ export interface CalendarDatabaseSource {
   readonly properties: readonly CalendarDateProperty[];
   readonly property: CalendarDateProperty | null;
   readonly truncated?: boolean;
+   
   readonly view_id?: string | null;
   readonly view?: { readonly id: string; readonly name: string; readonly filtered: boolean } | null;
   readonly views?: readonly { readonly id: string; readonly name: string; readonly view_type: string; readonly filtered: boolean }[];
+   
   readonly status_property_id?: string | null;
   readonly status_properties?: readonly { readonly id: string; readonly name: string; readonly type: "status" | "select" }[];
   readonly status_property?: CalendarStatusProperty | null;
@@ -64,6 +70,7 @@ export interface CalendarStatusProperty {
   readonly options: readonly { readonly id: string; readonly name: string; readonly color: string }[];
 }
 
+ 
 export interface CalendarListedPage {
   readonly record_id: string;
   readonly title: string;
@@ -99,7 +106,11 @@ export interface CalendarDatabaseCandidate {
   readonly database_id: string;
   readonly title: string;
   readonly notebook_id: string;
+  /** The notebook it is in (two databases of one name are told apart by it). */
+  readonly notebook_title?: string;
   readonly page_id: string;
+  /** "native" (a database page) or "sheet.table" (a workbook's table): the sidebar's own picture for each. */
+  readonly source_kind?: string;
   readonly can_edit: boolean;
   readonly added: boolean;
   readonly properties: readonly CalendarDateProperty[];
@@ -123,6 +134,9 @@ let reading: Promise<readonly CalendarDatabaseSource[]> | null = null;
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((listener) => listener());
 const set = (next: readonly CalendarDatabaseSource[]) => { held = next; tell(); };
+
+
+
 
 let settledShown = 0;
 export const shownChangesSettled = () => settledShown;
@@ -172,9 +186,9 @@ export async function listCandidates(query = ""): Promise<CalendarDatabaseCandid
 }
 
 /** One page of the candidates, the latest edited first, and the cursor of the next page (null: no more). */
-export async function listCandidatePage(query = "", cursor = "", signal?: AbortSignal): Promise<{ items: CalendarDatabaseCandidate[]; next: string | null }> {
+export async function listCandidatePage(query = "", cursor = "", signal?: AbortSignal, limit = 30): Promise<{ items: CalendarDatabaseCandidate[]; next: string | null }> {
   const answer = await apiGet<{ items?: CalendarDatabaseCandidate[]; next_cursor?: string | null }>(
-    `${BASE}/candidates?q=${encodeURIComponent(query)}&limit=30${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+    `${BASE}/candidates?q=${encodeURIComponent(query)}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
     signal ? { signal } : undefined,
   );
   return { items: Array.isArray(answer?.items) ? answer.items : [], next: typeof answer?.next_cursor === "string" && answer.next_cursor ? answer.next_cursor : null };
@@ -195,7 +209,7 @@ export function useCalendarDatabaseSources(enabled = true): readonly CalendarDat
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** A floating wall time ("2026-12-02T10:00") in `timeZone` as an instant (its first reading where the clock goes back). */
+ 
 function instantOf(value: string, timeZone: string): string {
   const day = value.slice(0, 10); const clock = `${value.slice(11, 16)}:00`;
   return calendarWallTimeCandidates(day, clock, timeZone)[0]?.instant ?? `${value}:00`;
@@ -208,6 +222,7 @@ export function databaseEventToItem(event: DatabaseEvent, source: CalendarDataba
   const end = event.end ?? null;
   const endDate = (end ?? event.start).slice(0, 10);
   const startAt = timed ? instantOf(event.start, timeZone) : undefined;
+  
   const endAt = timed ? (end && end.length > 10 ? instantOf(end, timeZone) : new Date(Date.parse(startAt!) + 3_600_000).toISOString()) : undefined;
   const remind = source.property?.remind;
   const writable = Boolean(source.writable);
@@ -230,7 +245,7 @@ export function databaseEventToItem(event: DatabaseEvent, source: CalendarDataba
     eventTimezone: timeZone,
     busyStatus: source.busy ? "busy" : "free",
     // the column's reminder (Notify me: days before, at a time) as the event's reminder; sent once, by the reminder
-
+    
     ...(remind ? { reminders: [{ offsetSeconds: timed ? remind.days_before * 86_400 : remind.days_before * 86_400 - (Number(remind.at.slice(0, 2)) * 3600 + Number(remind.at.slice(3, 5)) * 60), channel: "in_app" as const }] } : {}),
   };
 }
@@ -257,6 +272,12 @@ export function draftDate(draft: Pick<MemoryCalendarDraft, "date" | "endDate" | 
   if (!keepEnd && minutes === 60) return { start };
   return end > start ? { start, end } : { start };
 }
+
+
+
+
+
+
 
 export function movedRowDate(
   event: DatabaseEvent,

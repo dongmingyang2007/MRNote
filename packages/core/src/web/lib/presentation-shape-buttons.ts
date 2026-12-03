@@ -111,6 +111,7 @@ import {
 } from "./presentation-text-fill";
 import {
   normalizeShapeText,
+  shapeTextBeingTyped,
 } from "./presentation-text-format";
 import { isImportedPptxTextBlock } from "./presentation-block-reads";
 export { isImportedPptxTextBlock };
@@ -378,7 +379,19 @@ export function presentationShapeBlockAfterRetype(
    */
   edit?: { readonly selection?: TextEditSelection; readonly softLineBreaks?: boolean },
 ): PresentationBlock {
-  const text = normalizeShapeText(raw);
+  
+  // " \n\n\n\n\n\n", seven rows with their bullets and levels) is still
+  // that label with one more blank typed into it, not no label: read as
+  // none, the first space typed took its words and rows off the shape and,
+  // in a room, its text out of the room -- the next letter then made a new
+  // text, and two windows doing so at once each made one, of which the room
+  
+  // Emptied of every blank it is no label, as before.
+  const blanksKept =
+    typeof block.text === "string" && block.text !== "" && normalizeShapeText(block.text) === undefined
+      ? shapeTextBeingTyped(raw)
+      : "";
+  const text = normalizeShapeText(raw) ?? (blanksKept !== "" ? blanksKept : undefined);
   // A label that states its rows keeps them through typing, as a text
   // box does (reconcilePresentationTextBlock): PowerPoint keeps each
   // paragraph's alignment, spacing and list marker when a word in it is

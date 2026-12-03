@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiPut } from "@/lib/api";
 import { listFirstClassCalendarEvents } from "@/lib/calendar-api";
 import { meetingNoteTarget, type MeetingEvent } from "@/lib/mrnote-workspace/workspace/meeting-notes";
@@ -17,7 +20,7 @@ export interface MeetingEventLink {
   start: string | null;
   end: string | null;
   attendees: string[];
-
+   
   people?: { userId?: string; email?: string; name: string }[];
   /** Guests by address alone, kept here (the calendar invites MR accounts only). */
   guests?: { email?: string; name: string }[];

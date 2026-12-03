@@ -31,6 +31,7 @@ export const GL_TRANSITION_KINDS = [
   "gallery",
   "dissolve",
   "random-bars",
+  "page-curl",
 ] as const;
 export type GlTransitionKind = (typeof GL_TRANSITION_KINDS)[number];
 
@@ -46,6 +47,8 @@ type Quad = {
   uv: [number, number, number, number];
   texture: "from" | "to";
   alpha: number;
+  /** Light on the quad (1: as drawn; less: shaded), a curled page's turn away from the light. */
+  shade?: number;
 };
 
 export type GlTransitionRenderer = {
@@ -57,9 +60,11 @@ const QUAD_VERTEX = `
 attribute vec3 aPosition;
 attribute vec2 aUv;
 attribute float aAlpha;
+attribute float aShade;
 uniform vec2 uAspect;
 varying vec2 vUv;
 varying float vAlpha;
+varying float vShade;
 void main() {
   // Slide units: x in [-aspect, aspect], y in [-1, 1]; a camera 3.2 units away.
   float distance = 3.2;
@@ -69,6 +74,7 @@ void main() {
   gl_Position.z = clamp(-aPosition.z * 0.05, -0.99, 0.99);
   vUv = aUv;
   vAlpha = aAlpha;
+  vShade = aShade;
 }`;
 
 const QUAD_FRAGMENT = `
@@ -76,9 +82,10 @@ precision mediump float;
 uniform sampler2D uTexture;
 varying vec2 vUv;
 varying float vAlpha;
+varying float vShade;
 void main() {
   vec4 colour = texture2D(uTexture, vUv);
-  gl_FragColor = vec4(colour.rgb, colour.a * vAlpha);
+  gl_FragColor = vec4(colour.rgb * vShade, colour.a * vAlpha);
 }`;
 
 const PIXEL_VERTEX = `
@@ -322,16 +329,162 @@ export function glTransitionQuads(kind: GlTransitionKind, direction: string | nu
       }
       return quads;
     }
+    case "page-curl":
+      return pageCurlQuads(direction, clamp01(progress), aspect);
     default:
       return [];
   }
 }
 
-export function createGlTransitionRenderer(
-  canvas: HTMLCanvasElement,
-  fromImage: TexImageSource,
-  toImage: TexImageSource,
-): GlTransitionRenderer | null {
+/**
+ * Page Curl (GAP 23 follow-up), as PowerPoint plays it (truth office-truth/probes/page-curl-double: frames at 12.5 %
+ * steps of a 6 s curl). The old page lifts towards the eye beyond a slanted line, bent round a cylinder: what turns
+ * less than a quarter shows its face, foreshortened and nearer (so larger -- the bottom band's edge waves); what
+ * turns further shows its back, the page's picture mirrored, and darker. Double rolls the page up from its right
+ * edge (Left) or left edge (Right) as the line travels across, the new slide uncovered behind it; Single carries the
+ * whole page off towards its side, its leading edge curled up. Linear in time, as the frames read; the keyframes
+ * below are the line's place (fraction of the width from the curled edge; negative: beyond it, nothing curled),
+ * its slant (radians; negative: the bottom corner first), the cylinder's radius (fraction of the width) and, for
+ * Single, the page's travel.
+ */
+type CurlKey = { at: number; line: number; slant: number; radius: number; travel: number; depth?: number };
+/** How much of a curl's depth reaches the picture (the frames' perspective is weaker than the engine camera's). */
+const CURL_DEPTH = 0.65;
+/** Double, the page leaving: rolled up from its edge, the bottom corner first (a negative slant). */
+const DOUBLE_OUT: readonly CurlKey[] = [
+  { at: 0, line: -0.25, slant: -0.4, radius: 0.3, travel: 0 },
+  { at: 0.125, line: 0.3, slant: -0.3, radius: 1.2, travel: 0 },
+  { at: 0.25, line: 0.5, slant: -0.12, radius: 0.3, travel: 0 },
+  { at: 0.375, line: 0.54, slant: -0.06, radius: 0.3, travel: 0 },
+  { at: 0.5, line: 0.67, slant: -0.03, radius: 0.27, travel: 0 },
+  { at: 0.625, line: 0.88, slant: 0, radius: 0.03, travel: 0 },
+  { at: 0.7, line: 1.05, slant: 0, radius: 0.02, travel: 0 },
+  { at: 1, line: 1.05, slant: 0, radius: 0.02, travel: 0 },
+];
+/** Double, the page entering: curled at the other edge, laid down as the leaving one goes. */
+const DOUBLE_IN: readonly CurlKey[] = [
+  { at: 0, line: 0.35, slant: -0.3, radius: 0.3, travel: 0 },
+  { at: 0.5, line: 0.22, slant: -0.3, radius: 0.18, travel: 0 },
+  { at: 0.625, line: 0.18, slant: -0.25, radius: 0.15, travel: 0 },
+  { at: 0.75, line: 0.2, slant: -0.2, radius: 0.15, travel: 0 },
+  { at: 0.875, line: 0.08, slant: -0.3, radius: 0.06, travel: 0 },
+  { at: 1, line: 0, slant: 0, radius: 0.01, travel: 0 },
+];
+/** Single: the page carried off towards its leading edge, which curls up. */
+const SINGLE: readonly CurlKey[] = [
+  { at: 0, line: -0.25, slant: -0.45, radius: 0.5, travel: 0, depth: 1 },
+  { at: 0.25, line: 0.14, slant: -0.5, radius: 0.5, travel: 0, depth: 1 },
+  { at: 0.375, line: 0.36, slant: -0.4, radius: 0.48, travel: 0.03, depth: 1 },
+  { at: 0.5, line: 0.7, slant: -0.3, radius: 0.4, travel: 0.19, depth: 1.3 },
+  { at: 0.625, line: 0.95, slant: -0.2, radius: 0.35, travel: 0.44, depth: 1.3 },
+  { at: 0.75, line: 0.9, slant: -0.05, radius: 0.35, travel: 0.875, depth: 1 },
+  { at: 0.8, line: 0.9, slant: 0, radius: 0.35, travel: 1.2, depth: 1 },
+  { at: 1, line: 0.9, slant: 0, radius: 0.35, travel: 1.2, depth: 1 },
+];
+
+function curlKey(keys: readonly CurlKey[], progress: number): CurlKey {
+  let index = 0;
+  while (index < keys.length - 2 && progress > keys[index + 1]!.at) index += 1;
+  const a = keys[index]!;
+  const b = keys[index + 1]!;
+  const f = b.at === a.at ? 0 : clamp01((progress - a.at) / (b.at - a.at));
+  const mix = (key: "line" | "slant" | "radius" | "travel") => a[key] + (b[key] - a[key]) * f;
+  const depth = (a.depth ?? CURL_DEPTH) + ((b.depth ?? CURL_DEPTH) - (a.depth ?? CURL_DEPTH)) * f;
+  return { at: progress, line: mix("line"), slant: mix("slant"), radius: mix("radius"), travel: mix("travel"), depth };
+}
+
+/** One page as a mesh curled at `key` from its right edge (`fromRight`) or its left, carried `key.travel` of the
+ * width towards that edge; its quads back to front. */
+function curledPage(texture: "from" | "to", key: CurlKey, fromRight: boolean, aspect: number): Quad[] {
+  const width = 2 * aspect;
+  const columns = 72;
+  const rows = 16;
+  // Worked as a curl from the right edge; the left edge is its mirror image.
+  const mirror = fromRight ? 1 : -1;
+  const radius = Math.max(0.005, key.radius * width);
+  const edge = aspect - key.line * width;
+  const normal: [number, number] = [Math.cos(key.slant), -Math.sin(key.slant)];
+  const travel = key.travel * width;
+  const point = (u: number, v: number): { at: Vec3; light: number } => {
+    const px = (-aspect + u * width) * mirror;
+    const py = -1 + v * 2;
+    const s = (px - edge) * normal[0] + py * normal[1];
+    let x = px;
+    let y = py;
+    let z = 0;
+    let light = 1;
+    if (s > 0) {
+      // Wound round the cylinder (a roll, turn after turn), not laid back flat (truth: 3750 ms holds no flap).
+      const turn = s / radius;
+      const reach = radius * Math.sin(turn);
+      x = px - s * normal[0] + reach * normal[0];
+      y = py - s * normal[1] + reach * normal[1];
+      // Each turn a little further out, so a later turn lies over the one before it.
+      z = radius * (1 - Math.cos(turn)) + Math.floor(turn / (2 * Math.PI)) * 0.004;
+      // Light from the eye: where the surface faces it, full; turned away, its back shows, mirrored and darker.
+      const facing = Math.cos(turn);
+      light = facing >= 0 ? 0.74 + 0.26 * facing : 0.6 + 0.12 * -facing;
+    }
+    // PowerPoint's view is flatter than the engine's camera: the curl's depth counts at about half.
+    return { at: [(x + travel) * mirror, y, z * (key.depth ?? CURL_DEPTH)], light };
+  };
+  const grid: { at: Vec3; light: number }[][] = [];
+  for (let row = 0; row <= rows; row += 1) {
+    const line: { at: Vec3; light: number }[] = [];
+    for (let column = 0; column <= columns; column += 1) line.push(point(column / columns, row / rows));
+    grid.push(line);
+  }
+  const quads: Quad[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const a = grid[row]![column]!;
+      const b = grid[row]![column + 1]!;
+      const c = grid[row + 1]![column + 1]!;
+      const d = grid[row + 1]![column]!;
+      quads.push({
+        corners: [a.at, b.at, c.at, d.at],
+        uv: [column / columns, row / rows, (column + 1) / columns, (row + 1) / rows],
+        texture,
+        alpha: 1,
+        shade: (a.light + b.light + c.light + d.light) / 4,
+      });
+    }
+  }
+  // Back to front: the flat page first, the curl over it, its far turns last.
+  const depth = (quad: Quad) => quad.corners.reduce((sum, corner) => sum + corner[2], 0);
+  return quads.sort((p, q) => depth(p) - depth(q));
+}
+
+export function pageCurlQuads(direction: string | null, progress: number, aspect: number): Quad[] {
+  const double = direction === "double-left" || direction === "double-right" || direction === null;
+  // The edge the leaving page curls from: Double Left and Single Right curl its right edge (Single Right carries the
+  // page off to the right, the right edge leading); Double Right and Single Left its left edge.
+  const fromRight = direction === "double-left" || direction === null || direction === "right";
+  const flatTo: Quad = { corners: [[-aspect, -1, 0], [aspect, -1, 0], [aspect, 1, 0], [-aspect, 1, 0]], uv: [0, 0, 1, 1], texture: "to", alpha: 1 };
+  if (progress >= 1) return [flatTo];
+  const leaving = curledPage("from", curlKey(double ? DOUBLE_OUT : SINGLE, progress), fromRight, aspect);
+  // Double: the entering page comes curled at the other edge and is laid down (truth: 3750-4500 ms).
+  const entering = double ? curledPage("to", curlKey(DOUBLE_IN, progress), !fromRight, aspect) : [flatTo];
+  return [...entering, ...leaving];
+}
+
+
+/** What a transition's WebGL needs that does not change from one transition to the next: the context, its two
+ * programs, its buffers and the slide pictures already uploaded (by picture, the last few). */
+interface GlTransitionContext {
+  readonly gl: WebGLRenderingContext;
+  readonly canvas: HTMLCanvasElement;
+  readonly quadProgram: WebGLProgram;
+  readonly pixelProgram: WebGLProgram;
+  readonly buffer: WebGLBuffer;
+  readonly screen: WebGLBuffer;
+  readonly textures: Map<TexImageSource, WebGLTexture>;
+}
+
+/** Slide pictures kept uploaded in a show's context: the slide left and the one entered, and the next ones. */
+const KEPT_TEXTURES = 4;
+
+function createGlTransitionContext(canvas: HTMLCanvasElement): GlTransitionContext | null {
   const gl = canvas.getContext("webgl", { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: true });
   if (!gl) return null;
   let quadProgram: WebGLProgram;
@@ -342,15 +495,54 @@ export function createGlTransitionRenderer(
   } catch {
     return null;
   }
-  const from = texture(gl, fromImage);
-  const to = texture(gl, toImage);
   const buffer = gl.createBuffer()!;
   const screen = gl.createBuffer()!;
   gl.bindBuffer(gl.ARRAY_BUFFER, screen);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+  return { gl, canvas, quadProgram, pixelProgram, buffer, screen, textures: new Map() };
+}
+
+/** `image` uploaded in `context`: the texture already made of it, or a new one (the oldest let go past the few kept). */
+function contextTexture(context: GlTransitionContext, image: TexImageSource): WebGLTexture {
+  const kept = context.textures.get(image);
+  if (kept) {
+    context.textures.delete(image);
+    context.textures.set(image, kept);
+    return kept;
+  }
+  const made = texture(context.gl, image);
+  context.textures.set(image, made);
+  while (context.textures.size > KEPT_TEXTURES) {
+    const [oldest, handle] = context.textures.entries().next().value as [TexImageSource, WebGLTexture];
+    context.textures.delete(oldest);
+    context.gl.deleteTexture(handle);
+  }
+  return made;
+}
+
+function disposeGlTransitionContext(context: GlTransitionContext): void {
+  const { gl } = context;
+  for (const handle of context.textures.values()) gl.deleteTexture(handle);
+  context.textures.clear();
+  gl.deleteBuffer(context.buffer);
+  gl.deleteBuffer(context.screen);
+  gl.deleteProgram(context.quadProgram);
+  gl.deleteProgram(context.pixelProgram);
+}
+
+function rendererOn(
+  context: GlTransitionContext,
+  fromImage: TexImageSource,
+  toImage: TexImageSource,
+  release: () => void,
+): GlTransitionRenderer {
+  const { gl, canvas, quadProgram, pixelProgram, buffer, screen } = context;
+  const from = contextTexture(context, fromImage);
+  const to = contextTexture(context, toImage);
   const aspect = canvas.width / Math.max(1, canvas.height);
 
   const drawPixels = (mode: number, progress: number, origin: [number, number]) => {
+    gl.disable(gl.BLEND);
     gl.useProgram(pixelProgram);
     gl.bindBuffer(gl.ARRAY_BUFFER, screen);
     const position = gl.getAttribLocation(pixelProgram, "aPosition");
@@ -377,29 +569,32 @@ export function createGlTransitionRenderer(
     const position = gl.getAttribLocation(quadProgram, "aPosition");
     const uv = gl.getAttribLocation(quadProgram, "aUv");
     const alpha = gl.getAttribLocation(quadProgram, "aAlpha");
+    const shade = gl.getAttribLocation(quadProgram, "aShade");
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     for (const side of ["to", "from"] as const) {
       // Draw back to front within each picture's quads.
       const own = quads.filter((quad) => quad.texture === side);
       if (own.length === 0) continue;
-      const data = new Float32Array(own.length * 6 * 6);
+      const data = new Float32Array(own.length * 6 * 7);
       let at = 0;
       for (const quad of own) {
         const [u0, v0, u1, v1] = quad.uv;
         const uvs: Array<[number, number]> = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
         for (const corner of [0, 1, 2, 0, 2, 3]) {
           const [x, y, z] = quad.corners[corner]!;
-          data.set([x, y, z, uvs[corner]![0], uvs[corner]![1], quad.alpha], at);
-          at += 6;
+          data.set([x, y, z, uvs[corner]![0], uvs[corner]![1], quad.alpha, quad.shade ?? 1], at);
+          at += 7;
         }
       }
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
       gl.enableVertexAttribArray(position);
-      gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 28, 0);
       gl.enableVertexAttribArray(uv);
-      gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 24, 12);
+      gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 28, 12);
       gl.enableVertexAttribArray(alpha);
-      gl.vertexAttribPointer(alpha, 1, gl.FLOAT, false, 24, 20);
+      gl.vertexAttribPointer(alpha, 1, gl.FLOAT, false, 28, 20);
+      gl.enableVertexAttribArray(shade);
+      gl.vertexAttribPointer(shade, 1, gl.FLOAT, false, 28, 24);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, side === "from" ? from : to);
       gl.uniform1i(gl.getUniformLocation(quadProgram, "uTexture"), 0);
@@ -425,13 +620,85 @@ export function createGlTransitionRenderer(
         drawQuads(glTransitionQuads(kind, direction, p, aspect));
       }
     },
-    dispose() {
-      gl.deleteTexture(from);
-      gl.deleteTexture(to);
-      gl.deleteBuffer(buffer);
-      gl.deleteBuffer(screen);
-      gl.deleteProgram(quadProgram);
-      gl.deleteProgram(pixelProgram);
-    },
+    dispose: release,
   };
+}
+
+/** A transition drawn on `canvas` in a context of its own, let go with it. */
+export function createGlTransitionRenderer(
+  canvas: HTMLCanvasElement,
+  fromImage: TexImageSource,
+  toImage: TexImageSource,
+): GlTransitionRenderer | null {
+  const context = createGlTransitionContext(canvas);
+  if (!context) return null;
+  return rendererOn(context, fromImage, toImage, () => disposeGlTransitionContext(context));
+}
+
+
+
+
+
+
+
+let showPool: { context: GlTransitionContext; busy: boolean } | null = null;
+
+/** The show's canvas sized `width` x `height` and a renderer of `from` -> `to` on it; null when the show's context
+ * cannot be made here or another transition holds it (the caller then makes one of its own). */
+export function acquireShowGlTransition(
+  width: number,
+  height: number,
+  fromImage: TexImageSource,
+  toImage: TexImageSource,
+): { canvas: HTMLCanvasElement; renderer: GlTransitionRenderer } | null {
+  if (typeof document === "undefined") return null;
+  // A context the browser took back (a GPU reset, a tab sent to the background on a phone) is let go, and the next
+  // transition makes the show a new one: kept, every later transition made a context of its own again.
+  if (showPool && !showPool.busy && showPool.context.gl.isContextLost()) dropLostShowPool(showPool);
+  if (!showPool) {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width));
+    canvas.height = Math.max(1, Math.round(height));
+    const context = createGlTransitionContext(canvas);
+    if (!context) return null;
+    const pool = { context, busy: false };
+    canvas.addEventListener("webglcontextlost", () => {
+      // Let go at once when nothing draws on it; a transition drawing on it lets it go when it ends.
+      if (showPool === pool && !pool.busy) dropLostShowPool(pool);
+    });
+    showPool = pool;
+  }
+  const pool = showPool;
+  if (pool.busy || pool.context.gl.isContextLost()) return null;
+  const { canvas } = pool.context;
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  pool.busy = true;
+  let released = false;
+  const renderer = rendererOn(pool.context, fromImage, toImage, () => {
+    if (released) return;
+    released = true;
+    pool.busy = false;
+    if (showPool === pool && pool.context.gl.isContextLost()) dropLostShowPool(pool);
+  });
+  return { canvas, renderer };
+}
+
+/** A lost show context let go: nothing of it can be deleted any more (the browser took it), only forgotten. */
+function dropLostShowPool(pool: { context: GlTransitionContext }): void {
+  if (showPool === pool) showPool = null;
+  pool.context.textures.clear();
+  pool.context.canvas.remove();
+}
+
+/** The show ended: its context let go (its textures, programs and the context itself). */
+export function releaseShowGlTransitions(): void {
+  const pool = showPool;
+  showPool = null;
+  if (!pool) return;
+  disposeGlTransitionContext(pool.context);
+  pool.context.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  pool.context.canvas.remove();
 }

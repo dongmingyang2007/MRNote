@@ -16,6 +16,7 @@ import {
   normalizeDataTables,
   tableTotalCellOwnsValue,
   tableTotalCellValue,
+  tableWithRowIdsFromRows,
   type DataTable,
 } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
 import { rangeHasMerge } from "@mrnote/core/web/lib/spreadsheet/merge-cells.ts";
@@ -210,7 +211,10 @@ export function removeDuplicatesSheet<S extends TableButtonSheet>(
   const nextTableRange = matchingTable
     ? { ...matchingTable.range, r2: matchingTable.range.r2 - removedCount }
     : null;
-  const nextTable = matchingTable && nextTableRange ? { ...matchingTable, range: nextTableRange } : null;
+  // The kept rows' records keep their identities, in their new order (CONTRACTS §12.1.2).
+  const nextTable = matchingTable && nextTableRange
+    ? { ...tableWithRowIdsFromRows(matchingTable, keptSourceRows), range: nextTableRange }
+    : null;
   if (nextTable?.totalsRow && matchingTable && matchingTableHeaders) {
     // Move the physical Totals Row up under the kept rows: the cell (its
     // number format included) travels, and its total is rewritten from the

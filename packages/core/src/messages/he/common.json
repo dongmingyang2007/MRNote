@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "מותאם אישית",
  "zoom.levels": "רמות מרחק מתצוגה",
+ "webBuild.staleTitle": "האתר עודכן",
+ "webBuild.reload": "טעינת העמוד מחדש",
  "dialog.close": "סגירה",
  "toast.close": "סגירת ההודעה",
  "button.confirm": "אישור",

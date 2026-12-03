@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 const KEY = "mrai.mrnote-workspace.meeting-intent";
 const FRESH_MS = 120_000;
 
@@ -32,6 +35,8 @@ function write(value: Intent | null): void {
 export function requestMeetingTranscription(pageId: string): void {
   write({ pageId, at: Date.now() });
 }
+
+
 
 export function meetingIntentFor(pageId: string | null, meetingId: string): boolean {
   const intent = read();

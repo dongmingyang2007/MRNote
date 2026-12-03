@@ -163,3 +163,12 @@ export function applyPrintMarkupToSheet(
   }
   clone.appendChild(overlay);
 }
+
+// The names newer editors read from this module, which the frozen engine
+// predates: their types, so the editors compile against it unchanged.
+
+/** Show Markup's choices a printed copy is made with (the frozen engine prints every reviewer and the comments). */
+export interface PrintReviewDisplay {
+  readonly hiddenReviewers: readonly string[];
+  readonly commentsHidden: boolean;
+}

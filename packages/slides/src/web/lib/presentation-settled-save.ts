@@ -21,6 +21,7 @@
 
 import { pageDocumentJsonEquals } from "@mrnote/core/web/lib/page-save-acknowledgement.ts";
 import { PRESENTATION_DECK_RECEIPTS_KEY } from "@mrnote/core/web/lib/presentation-deck-receipts.ts";
+import { SLIDE_BG_FIELDS } from "@mrnote/core/web/lib/presentation-slide-bg.ts";
 
 export const PRESENTATION_SETTLE_SCHEMA_VERSION = "pptx-page-settle-v1";
 
@@ -29,15 +30,20 @@ type Rec = Record<string, unknown>;
 const record = (value: unknown): Rec | undefined =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Rec) : undefined;
 
-type SettledKind = "masterDecorations" | "layoutDecorations" | "bandPlaceholders" | "themePainted";
-const SETTLED_KINDS: SettledKind[] = ["masterDecorations", "layoutDecorations", "bandPlaceholders", "themePainted"];
+type SettledKind = "masterDecorations" | "layoutDecorations" | "bandPlaceholders" | "themePainted" | "themeBackground";
+const SETTLED_KINDS: SettledKind[] = [
+  "masterDecorations", "layoutDecorations", "bandPlaceholders", "themePainted", "themeBackground",
+];
 
 export interface PresentationSettledReceipt {
   contentVersion: number;
   /** Per slide, its master graphics, its layout graphics and/or its footer
    * band placeholders (Header & Footer on a slide holding its band as
    * blocks) now, in order; and the blocks whose colours and fonts follow the
-   * theme just picked, as the written file reads them (``themePainted``). */
+   * theme just picked, as the written file reads them (``themePainted``);
+   * and the slide itself (``themeBackground``: its own id) when its background
+   * follows that theme -- a picture in a duotone of theme colours, drawn in
+   * the new theme's, as the written file reads it. */
   slides: ({ slideId: string } & Partial<Record<SettledKind, string[]>>)[];
   themeOrigin?: "package";
 }
@@ -63,7 +69,8 @@ export function readPresentationSettledReceipt(value: unknown): PresentationSett
       }
       entry[kind] = [...(ids as string[])];
     }
-    if (!entry.masterDecorations && !entry.layoutDecorations && !entry.bandPlaceholders && !entry.themePainted) return null;
+    if (entry.themeBackground && (entry.themeBackground.length !== 1 || entry.themeBackground[0] !== slide.slideId)) return null;
+    if (!SETTLED_KINDS.some((kind) => entry[kind])) return null;
     seen.add(slide.slideId);
     read.push(entry);
   }
@@ -124,9 +131,17 @@ export function readPresentationSettledSave(
     if (!slide || !stored) return null;
     const storedBlocks = new Map((stored.blocks as unknown[]).map((block) => [record(block)?.id, block]));
     let blocks = slide.blocks as unknown[];
+    let background: Rec | null = null;
     for (const kind of SETTLED_KINDS) {
       const ids = settled[kind];
       if (!ids) continue;
+      if (kind === "themeBackground") {
+        // The slide's background fields as the server stored them.
+        background = Object.fromEntries(
+          SLIDE_BG_FIELDS.filter((field) => stored[field] !== undefined).map((field) => [field, structuredClone(stored[field])]),
+        );
+        continue;
+      }
       if (kind === "themePainted") {
         // These blocks as the server stored them, each where it stands.
         const listed = new Set(ids);
@@ -167,7 +182,10 @@ export function readPresentationSettledSave(
       blocks = kept;
     }
     const index = (next.slides as unknown[]).indexOf(slide);
-    (next.slides as unknown[])[index] = { ...slide, blocks };
+    const kept = background
+      ? Object.fromEntries(Object.entries(slide).filter(([key]) => !(SLIDE_BG_FIELDS as readonly string[]).includes(key)))
+      : slide;
+    (next.slides as unknown[])[index] = { ...kept, ...(background ?? {}), blocks };
   }
   if (receipt.themeOrigin) {
     const theme = record(draft.theme), identity = record(theme?.identity);

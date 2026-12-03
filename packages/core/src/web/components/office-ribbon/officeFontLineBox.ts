@@ -42,6 +42,33 @@ export function measureOfficeFontLineBox(doc: Document, options: {
   }
 }
 
+/** {@link measureOfficeFontLineBox} for many line boxes in one layout: every
+ * probe attached, then every one read, then all removed (one forced layout,
+ * not one a probe). Undefined for a box without a document body. */
+export function measureOfficeFontLineBoxes(doc: Document, options: readonly {font: string; lineHeight: string}[]): Array<{baselinePx: number} | undefined> {
+  if (!doc.body || options.length === 0) return options.map(() => undefined);
+  const parent = probeParent(doc);
+  const probes = options.map((option) => {
+    const probe = doc.createElement("div"), marker = doc.createElement("span");
+    probe.setAttribute("aria-hidden", "true");
+    probe.style.cssText = "position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;contain:layout style paint;white-space:nowrap;width:1000px;padding:0;margin:0;border:0;";
+    probe.style.font = option.font;
+    probe.style.lineHeight = option.lineHeight;
+    marker.style.cssText = "display:inline-block;width:0;height:0;padding:0;margin:0;border:0;vertical-align:baseline";
+    probe.append(doc.createTextNode("Hg"), marker);
+    parent.append(probe);
+    return {probe, marker};
+  });
+  try {
+    return probes.map(({probe, marker}) => {
+      const baselinePx = marker.getBoundingClientRect().y - probe.getBoundingClientRect().y;
+      return Number.isFinite(baselinePx) ? {baselinePx} : undefined;
+    });
+  } finally {
+    for (const {probe} of probes) probe.remove();
+  }
+}
+
 export interface OfficeGlyphBaselineOptions {font:string;character:string;lineHeight?:string}
 export interface OfficeGlyphBaselineMeasurement {glyphBaselineOffsetPx:number;baselinePx:number;heightPx:number}
 

@@ -40,6 +40,13 @@ const PHRASED = new Set([
   "structure_notice",
   // An AI edit made with Track Changes on that Compare could not redline.
   "revisions_not_recorded",
+  // An AI window's edit that changed its look, reviewed from its picture
+  // (api services/vibe_window_edit_gate REVIEW_KINDS): reported, not acted on.
+  "window_review_layout",
+  "window_review_hierarchy",
+  "window_review_readability",
+  "window_review_content",
+  "window_review_look",
 ]);
 
 export interface DocsPublicationState {

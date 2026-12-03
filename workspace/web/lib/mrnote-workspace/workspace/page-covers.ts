@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 export const COVER_COLOURS = ["mint", "sky", "violet", "rose", "amber", "slate", "aurora", "dawn"] as const;
 export type CoverColour = (typeof COVER_COLOURS)[number];
 export type CoverStyle = "flat" | "lit";
@@ -56,6 +59,7 @@ export function galleryCover(id: string): GalleryCover | undefined {
   return BY_ID.get(id);
 }
 
+ 
 export function randomGalleryCover(random: () => number = Math.random): GalleryCover {
   const lits = COVER_GALLERY.filter((cover) => cover.style === "lit");
   return lits[Math.min(lits.length - 1, Math.floor(random() * lits.length))];

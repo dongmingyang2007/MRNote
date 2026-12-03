@@ -21,6 +21,7 @@ import {
   OfficeCommentPopover,
   OfficeCommentThread,
   OfficeCommentsPane,
+  type OfficeCommentFilterId,
   type OfficeCommentMessageAdapter,
   type OfficeCommentPaneAdapter,
   type OfficeCommentThreadAdapter,
@@ -527,6 +528,34 @@ export function SpreadsheetCommentsPane({
   targets: SpreadsheetCommentTarget[];
 }) {
   const anonymous = translate("spreadsheet.helperCopy.reviewComments.anonymous");
+  
+  const [filter, setFilter] = useState<OfficeCommentFilterId>("all");
+  const mentions = controller?.mentions ?? null;
+  const filtered = targets.filter((target) => {
+    if (filter === "open") return target.comment.done !== true;
+    if (filter === "resolved") return target.comment.done === true;
+    if (filter === "mentions") {
+      const selfId = mentions?.selfId;
+      return Boolean(
+        mentions && selfId &&
+          target.comment.thread.some((message) =>
+            mentions.resolve(message.text ?? "").some((span) => span.userId === selfId),
+          ),
+      );
+    }
+    return true;
+  });
+  // A cell's thread the reader selects (the cell, next / previous, a link) is
+  // shown even when the filter hides it: the filter goes back to All comments,
+  
+  const hiddenSelectionRef = useRef({ targets, filtered });
+  hiddenSelectionRef.current = { targets, filtered };
+  useEffect(() => {
+    if (!activeTargetKey) return;
+    const { targets: all, filtered: shown } = hiddenSelectionRef.current;
+    if (shown.some((target) => target.key === activeTargetKey)) return;
+    if (all.some((target) => target.key === activeTargetKey)) setFilter("all");
+  }, [activeTargetKey]);
   const messageAdapter: OfficeCommentMessageAdapter<CommentMessage> = {
     getAuthor: (message) => message.author || anonymous,
     getInitials: (message) => messageInitials(message.author, anonymous),
@@ -558,6 +587,7 @@ export function SpreadsheetCommentsPane({
   // The draft takes the cell's place among its sheet's threads: before the
   // first thread of that sheet that lies after the cell, row by row.
   const items = (() => {
+    const targets = filtered;
     if (!draftTarget || targets.some((target) => target.key === draftTarget.key)) {
       return targets;
     }
@@ -577,7 +607,25 @@ export function SpreadsheetCommentsPane({
       activeItemKey={controller ? activeTargetKey : null}
       mentions={controller?.mentions}
       classNames={styles}
-      emptyHint={translate("spreadsheet.helperCopy.reviewComments.emptyPaneHint")}
+      controls={{
+        filter: {
+          value: filter,
+          options: mentions ? ["all", "open", "resolved", "mentions"] : ["all", "open", "resolved"],
+          labels: {
+            all: translate("officeComments.filter.all"),
+            open: translate("officeComments.filter.open"),
+            resolved: translate("officeComments.filter.resolved"),
+            mentions: translate("officeComments.filter.mentions"),
+          },
+          ariaLabel: translate("officeComments.filter.label"),
+          onChange: setFilter,
+        },
+      }}
+      emptyState={
+        filter === "all"
+          ? { title: translate("officeComments.empty"), hint: translate("officeComments.hint.sheet") }
+          : { title: translate("officeComments.emptyFiltered") }
+      }
       items={items}
       labels={{
         allComments: translate("spreadsheet.helperCopy.reviewComments.allComments"),
@@ -594,7 +642,7 @@ export function SpreadsheetCommentsPane({
           ? {
               ...newComment,
               ariaLabel: translate("spreadsheet.helperCopy.reviewComments.newComment"),
-              label: translate("spreadsheet.helperCopy.reviewComments.newInPane"),
+              label: translate("officeComments.newComment"),
             }
           : undefined
       }

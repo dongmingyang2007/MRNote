@@ -36,7 +36,7 @@ export async function readPageTabOrdersFromBytes(
   bytes: ArrayBuffer | Uint8Array,
 ): Promise<Map<number, PdfPageTabOrder>> {
   try {
-    const { loadPdfForInspection } = await import("./encrypted-guard");
+    const { loadPdfForInspection } = await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts");
     const doc = await loadPdfForInspection(bytes, { updateMetadata: false });
     if (!doc) return new Map();
     return readPageTabOrders(doc);

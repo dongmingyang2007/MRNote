@@ -3,6 +3,7 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
+import { BULK_FILL_CHUNK_META, mappedThroughBulkFill, rebuildsAfterFill } from "./bulkFillTransaction";
 import { editsStayInsideTextblocks } from "./textblockOnlyEdits";
 import { HOLDS_TABLE } from "../../../../lib/editor/sheet-facts";
 import { ptToPx } from "../../../../lib/office-units";
@@ -22,8 +23,10 @@ import {
   resolveDocumentTableStyleCellVisual,
   type DocumentTableDesignState,
   type DocumentTableDesignTarget,
+  type DocumentTableStyleVisualAuthority,
   type DocumentTableStyleVisualLayer,
 } from "../../../../lib/document-table-design-authority";
+import { OFFICE_WORD_DEFAULT_TABLE_LOOK } from "../../../../lib/office-table-style-word";
 import { normalizeCssColor } from "../extensions/TextStyling";
 import {
   documentOfficeTableStyleIdForSlot,
@@ -1274,6 +1277,47 @@ function tableBorderMemoOn(): boolean {
   return typeof window === "undefined" || (window as Window & { __docsTableBorderMemo?: boolean }).__docsTableBorderMemo !== false;
 }
 
+
+
+
+
+
+
+
+
+const BUILT_IN_TABLE_GRID_VISUAL: DocumentTableStyleVisualAuthority = Object.freeze({
+  schemaVersion: 1,
+  styleId: "TableGrid",
+  rowBandSize: 1,
+  columnBandSize: 1,
+  wholeTable: Object.freeze({
+    tableBorders: Object.freeze(
+      Object.fromEntries(
+        (["top", "left", "bottom", "right", "insideH", "insideV"] as const).map((edge) => [
+          edge,
+          Object.freeze({ style: "single", sizePt: 0.5, color: "currentColor" }),
+        ]),
+      ),
+    ),
+    cellBorders: Object.freeze({}),
+    clearedTableBorders: Object.freeze([]),
+    clearedCellBorders: Object.freeze([]),
+  }),
+  conditionals: Object.freeze({}),
+}) as DocumentTableStyleVisualAuthority;
+
+/** The Table Grid an editor table with no style wears: the document's own
+ *  (an imported file defines it, perhaps under a localized id such as `a3`,
+ *  as the writer finds it by name), else Word's built-in one. */
+function tableGridVisual(
+  catalog: readonly { readonly styleId: string; readonly name?: string; readonly visual: DocumentTableStyleVisualAuthority }[],
+): DocumentTableStyleVisualAuthority {
+  const own =
+    catalog.find((entry) => entry.styleId === "TableGrid") ??
+    catalog.find((entry) => (entry.name ?? "").trim().toLowerCase() === "table grid");
+  return own?.visual ?? BUILT_IN_TABLE_GRID_VISUAL;
+}
+
 function tableBorderDecorations(
   doc: ProseMirrorNode,
   gridlines: boolean,
@@ -1298,12 +1342,14 @@ function tableBorderDecorations(
     }
     return true;
   });
+  const styleCatalog = documentTableStyleCatalogFromDoc(doc);
   const visualCatalog = new Map(
-    documentTableStyleCatalogFromDoc(doc).map((entry) => [
+    styleCatalog.map((entry) => [
       entry.styleId,
       entry.visual,
     ]),
   );
+  const gridCatalog = styleCatalog;
   // Where the Word table being walked ends: a table before that stands in
   // one of its cells.
   let wordTableEnd = -1;
@@ -1352,13 +1398,16 @@ function tableBorderDecorations(
           (editorTable ? localOfficeTableDesignState(doc, node) : null));
     const visual = state?.styleId
       ? documentTableStyleVisualForId(doc, state.styleId, visualCatalog)
-      : null;
+      : editorTable && node.attrs.borderless !== true
+        ? tableGridVisual(gridCatalog)
+        : null;
     const styleLayers = new Map<number, DocumentTableStyleVisualLayer>();
-    if (visual && state) {
+    if (visual) {
+      const look = state?.look ?? OFFICE_WORD_DEFAULT_TABLE_LOOK;
       const rows = fragmentRows || map.height;
       const sourceRow = (local: number): number => logicalTableRow(node, local);
       for (const cell of cells) {
-        const layer = resolveDocumentTableStyleCellVisual(visual, state.look, {
+        const layer = resolveDocumentTableStyleCellVisual(visual, look, {
           rowStart: sourceRow(cell.row1),
           // `row2` is the cell's last row, inclusive (as `col2` is): the
           // first row of a continued fragment read row -1 here, its layer
@@ -1558,9 +1607,17 @@ export function createDocumentTableBorderPlugin(): Plugin<TableBorderPluginState
           gridlines === current.gridlines &&
           preview === current.preview &&
           !transaction.getMeta(OFFICE_TABLE_STYLES_ARRIVED_META) &&
+          !rebuildsAfterFill(current.decorations) &&
           editsStayInsideTextblocks([transaction])
         ) {
           return { gridlines, preview, decorations: current.decorations.map(transaction.mapping, transaction.doc) };
+        }
+        // A fill's chunk or a later part's task but the last (bulkFillTransaction,
+        // paged/partFrames): the borders once, on the last (a table cut across
+        // the chunks counts its rows over all of them).
+        if (transaction.docChanged && gridlines === current.gridlines && preview === current.preview &&
+            transaction.getMeta(BULK_FILL_CHUNK_META) === true) {
+          return { gridlines, preview, decorations: mappedThroughBulkFill(current.decorations.map(transaction.mapping, transaction.doc)) };
         }
         return {
           gridlines,

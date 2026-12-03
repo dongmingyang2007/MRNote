@@ -53,6 +53,8 @@ export interface SortableSheet extends SortObjectsGrid {
   merges?: MergeSpan[];
   /** Drawings: one inside a single sorted row travels with it (Excel). */
   objects?: DrawingObjectLike[];
+  /** The file's controls past the page's placeholder cap (reading 1179). */
+  unpagedObjects?: DrawingObjectLike[];
   /** The sheet's own charts, by their cell anchors (lib/spreadsheet/chart-anchor). */
   charts?: Array<{ id: string; drawingAnchor?: unknown }>;
 }
@@ -185,6 +187,8 @@ function rebuildFromOrder<T extends SortableSheet>(
   const sortedCharts = chartsAfterRowSort(sheet.charts, sheet, { r1: 0, r2: maxRow, c1: 0, c2: maxCol }, (row) => destinations.get(row));
   if (sortedCharts !== sheet.charts) sheet = { ...sheet, charts: sortedCharts };
   if (objects !== sheet.objects) sheet = { ...sheet, objects };
+  const unpaged = objectsAfterRowSort(sheet.unpagedObjects, sheet, { r1: 0, r2: maxRow, c1: 0, c2: maxCol }, (row) => destinations.get(row));
+  if (unpaged !== sheet.unpagedObjects) sheet = { ...sheet, unpagedObjects: unpaged };
   if (sheet.merges && sheet.merges.length > 0) {
     let maxMergeRow = maxRow;
     for (const span of sheet.merges) {

@@ -1,5 +1,17 @@
 "use client";
 
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import dynamic from "next/dynamic";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
@@ -27,6 +39,7 @@ import { fitStarterCanvasOnce } from "@/lib/mrnote-workspace/onboarding/starter"
 // when a picture is dropped, not on the first screen; telling a picture from another file needs nothing)
 import { isCanvasPicture } from "@/lib/mrnote-workspace/whiteboard/picture-types";
 
+/** CONTRACTS §3: what a copied or dragged object carries (`references.ts`, MR_OBJECT_MIME). */
 const OBJECT_MIME = "application/x-mroffice-object";
 
 /** A drop on the canvas's own surface (not on a window, whose editor takes its drops). */
@@ -46,7 +59,7 @@ export function WhiteboardEntry({ notebookId }: { notebookId: string }) {
   // an object placed while the notebook showed its tabs waits for the canvas: the layer loads for it
   const [hasElements, setHasElements] = useState(hasPendingPlacements);
   // after the first screen the layer is there for an empty board too: it reads the board and joins its room, so what
-
+  
   // blank while 55-60 elements were written to it, until a reload -- no layer, no room)
   useEffect(() => {
     let live = true;
@@ -74,7 +87,7 @@ export function WhiteboardEntry({ notebookId }: { notebookId: string }) {
       setHasElements(true);
     };
     // (sub-page cards kept on this device are drawn by the layer, which comes after the first screen like any other
-
+    
     
     window.addEventListener(SUBPAGES_EVENT, onSubpages);
     return () => window.removeEventListener(SUBPAGES_EVENT, onSubpages);
@@ -85,7 +98,8 @@ export function WhiteboardEntry({ notebookId }: { notebookId: string }) {
     const onDoubleClick = (event: MouseEvent) => {
       if (event.button !== 0 || !onCanvasSurface(event.target)) return;
       const target = event.target as Element;
-      if (target.closest("[data-board-id], [data-whiteboard-toolbar], .wm-canvas-home, [data-testid='canvas-dock'], [data-testid='canvas-topbar'], .wm-canvas-zoom-chrome, [role='menu'], [role='dialog']")) return;
+      
+      if (target.closest("[data-board-id], [data-board-connector], .wm-connection, [data-whiteboard-toolbar], .wm-canvas-home, [data-testid='canvas-dock'], [data-testid='canvas-topbar'], .wm-canvas-zoom-chrome, [role='menu'], [role='dialog']")) return;
       if (!boardShown() || canvasPointerTool() === "pan") return;
       queueBoardCreate({ kind: "sticky", clientX: event.clientX, clientY: event.clientY });
       setHasElements(true);

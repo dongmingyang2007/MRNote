@@ -1,4 +1,4 @@
-
+ 
 
 .section {
   margin-top: 18px;
@@ -8,7 +8,7 @@
   position: relative;
 }
 
-.toggle {
+.toggle.toggle {
   grid-template-columns: 18px minmax(0, 1fr) auto;
   padding-inline-end: 34px;
 }
@@ -68,7 +68,8 @@
   color: var(--console-text-primary, #173a35);
 }
 
-.add {
+ 
+.add.add {
   grid-template-columns: 18px minmax(0, 1fr);
   color: var(--console-text-muted, #71827f);
 }
@@ -170,4 +171,10 @@
   .swatchButton {
     transition: none;
   }
+}
+
+.add.add > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -1,5 +1,18 @@
 "use client";
 
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 
@@ -26,6 +39,7 @@ export interface ConnectorLook {
   sag: number;
 }
 
+/** The evidence board's string (CONTRACTS §18.5): a drooping curve, no arrows, a push pin at each end. */
 export const STRING_PRESET = { route: "curve", sag: 36, start: "pin", end: "pin", dash: "solid", width: 2 } as const;
 
 export const CONNECTOR_ENDS: readonly BoardEdgeEnd[] = ["none", "arrow", "triangle", "triangle_hollow", "dot", "circle_hollow", "diamond", "diamond_hollow", "bar", "pin"];
@@ -47,6 +61,11 @@ export function RouteGlyph({ route, size = 28 }: { route: ConnectorLook["route"]
 function widthText(width: number): string {
   return `${Number.isInteger(width) ? width : width.toFixed(1)} px`;
 }
+
+
+
+
+
 
 export function WidthSlider({ value, onChange, live = false, label, testId }: {
   value: number;
@@ -196,7 +215,7 @@ export function ConnectorBar({
     </span>
   );
   if (layout === "panel")
-
+    
     // its ends (start, swap, end, each named), its dash, its width on a slider, its colour
     return (
       <div className={styles.connectorPanelGroups} data-testid={`${testIdPrefix}-bar`}>
@@ -307,7 +326,7 @@ export function ConnectorBar({
               </DropdownMenuItem>
             ))}
           </div>
-          {/* */}
+          { }
           <div className={styles.connectorMenuSlider}>
             <WidthSlider value={look.width} label={k("lineWidth")} testId={`${testIdPrefix}-width-slider`} onChange={(width) => onChange({ width })} />
           </div>

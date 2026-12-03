@@ -5,8 +5,9 @@
  */
 /**
  * Sounds an imported deck keeps in its own package (readings rows 559,
- * 560): a slide's transition sound (`sourceKind` "package") and its
- * effects' sounds (`nativeTimingTree.sounds`) are named by their digest and
+ * 560, 1318): a slide's transition sound (`sourceKind` "package"), its
+ * effects' sounds (`effectSettings.sound`, and `nativeTimingTree.sounds` of a
+ * tree no reader recognised) are named by their digest and
  * played from the page's package. A slide taken into another deck (Reuse
  * Slides, the AI's reuse proposal) leaves that package behind, so its
  * sounds are read from the source page first -- through the same route the
@@ -45,6 +46,18 @@ export function inlineEffectSoundUrl(tree: unknown, digest: string): string | nu
   return typeof url === "string" && WAV_DATA_URL.test(url) ? url : null;
 }
 
+/** The package sounds a slide's effects play (Effect Options > Sound). */
+function stepPackageSounds(slide: Record<string, unknown> | null | undefined) {
+  const steps = Array.isArray(slide?.animationSequence) ? (slide.animationSequence as unknown[]) : [];
+  return steps.flatMap((step) => {
+    const settings = step && typeof step === "object" ? (step as { effectSettings?: unknown }).effectSettings : null;
+    const sound = normalizePresentationTransitionSound(
+      settings && typeof settings === "object" ? (settings as { sound?: unknown }).sound : null,
+    );
+    return sound && "fingerprint" in sound ? [sound] : [];
+  });
+}
+
 /**
  * ``content``'s slides with every package sound read from ``pageId``'s
  * package and inlined (a copy; ``content`` is not changed). A sound that
@@ -60,6 +73,11 @@ export async function inlinePackageSounds<T extends { slides?: unknown }>(
   for (const slide of slides) {
     const sound = normalizePresentationTransitionSound(slide?.transitionSound);
     if (sound && "fingerprint" in sound) wanted.set(sound.fingerprint, MAX_PRESENTATION_TRANSITION_SOUND_BYTES);
+    // An effect's own sound (Effect Options > Sound, GAP 1), held as a
+    // transition's is.
+    for (const effectSound of stepPackageSounds(slide)) {
+      if (!wanted.has(effectSound.fingerprint)) wanted.set(effectSound.fingerprint, MAX_PRESENTATION_TRANSITION_SOUND_BYTES);
+    }
     const sounds = (slide?.nativeTimingTree as { sounds?: Record<string, unknown> } | undefined)?.sounds;
     for (const digest of sounds && typeof sounds === "object" ? Object.keys(sounds) : []) {
       if (/^[0-9a-f]{64}$/.test(digest) && !wanted.has(digest)) wanted.set(digest, MAX_EFFECT_SOUND_BYTES);
@@ -101,6 +119,26 @@ export async function inlinePackageSounds<T extends { slides?: unknown }>(
         ...out,
         transitionSound: { dataUrl: read.get(sound.fingerprint)!, mimeType: "audio/wav", name: sound.name, sizeBytes: sound.sizeBytes },
       };
+    }
+    if (stepPackageSounds(slide).some((effectSound) => read.has(effectSound.fingerprint))) {
+      const steps = (slide.animationSequence as Array<Record<string, unknown>>).map((step) => {
+        const settings = step?.effectSettings as Record<string, unknown> | undefined;
+        const effectSound = normalizePresentationTransitionSound(settings?.sound);
+        if (!settings || !effectSound || !("fingerprint" in effectSound) || !read.has(effectSound.fingerprint)) return step;
+        return {
+          ...step,
+          effectSettings: {
+            ...settings,
+            sound: {
+              dataUrl: read.get(effectSound.fingerprint)!,
+              mimeType: "audio/wav",
+              name: effectSound.name,
+              sizeBytes: effectSound.sizeBytes,
+            },
+          },
+        };
+      });
+      out = { ...out, animationSequence: steps };
     }
     const tree = slide?.nativeTimingTree as { sounds?: Record<string, Record<string, unknown>> } | undefined;
     if (tree?.sounds && Object.keys(tree.sounds).some((digest) => read.has(digest))) {

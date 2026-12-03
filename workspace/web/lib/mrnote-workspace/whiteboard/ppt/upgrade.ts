@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { PresentationBlock } from "@/components/console/editor/native-document/documentCommands";
 import { equationTextBoxBlock } from "@/lib/presentation-equation-buttons";
 import type { PresentationEquation } from "@/lib/presentation-equation-box";
@@ -67,9 +70,12 @@ function shapeBlock(element: BoardElement): PresentationBlock {
     ...(stroke.dash === "dash" ? { strokeStyle: "dashed" } : stroke.dash === "dot" ? { strokeStyle: "dotted" } : {}),
     ...(data.adjust && typeof data.adjust === "object" ? { adjustments: data.adjust as Record<string, number> } : {}),
     ...(text ? { text, runs } : {}),
+    // its words' size, in points as a canvas text box's (without it every upgraded shape's words took the deck's default)
+    ...(typeof data.font_size === "number" ? { textFontSizeUnit: "point" } : {}),
     style: {
       align: "center",
       verticalAlign: "middle",
+      ...(typeof data.font_size === "number" ? { fontSize: designPxToPoints(data.font_size) } : {}),
       ...(typeof data.text_color === "string" && HEX.test(data.text_color) ? { color: data.text_color } : {}),
     },
   } as unknown as PresentationBlock;
@@ -92,9 +98,13 @@ function textBlock(element: BoardElement): PresentationBlock {
     ...rest,
     text: textFromRuns(runs),
     ...(runs.length ? { runs } : {}),
+    // a box made in a WordArt style has no words yet to wear it: the block keeps the paint its words take (the deck's
+    // rule, presentation-run-text-paint: a run without its own wears the block's), in the gallery's bold
+    ...(wordart && !runs.length ? { textPaint: { ...wordart.paint } } : {}),
     style: {
       ...((box.style ?? {}) as Record<string, unknown>),
       fontSize: designPxToPoints(sizePx),
+      ...(wordart && !runs.length ? { bold: true } : {}),
       ...(typeof data.font === "string" ? { fontFamily: data.font } : {}),
       ...(data.bold === true ? { bold: true } : {}),
       ...(data.italic === true ? { italic: true } : {}),
@@ -248,6 +258,7 @@ export async function readUpgradeEquations(
   return out;
 }
 
+
 /** The older SmartArt elements a board's upgrade lays out as the deck's graphics (P2). */
 export function smartArtsToUpgrade(elements: Iterable<BoardElement>): BoardElement[] {
   const out: BoardElement[] = [];
@@ -293,6 +304,7 @@ export function smartArtUpgradeArgs(
     geometry: { left: 0, top: 0, width: Math.round(view.width * EMU_PER_PX), height: Math.round(view.height * EMU_PER_PX) },
   };
 }
+
 
 /**
  * The upgrade of one older SmartArt: under its own id a group (the graphic's frame: its kind, layout alias, style and

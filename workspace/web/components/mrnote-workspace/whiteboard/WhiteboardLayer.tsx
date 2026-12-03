@@ -1,8 +1,21 @@
 "use client";
 
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import dynamic from "next/dynamic";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type SVGProps } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useTranslations } from "next-intl";
 
 import { beginCanvasGesture } from "@/lib/canvas-gesture";
@@ -32,9 +45,11 @@ import {
   whiteboardToolsOpen,
   type BoardTool,
   type PendingPlacement,
-  type SmartArtTextNode, provideWordArtApplier, canvasDockPanelOpen, subscribeCanvasDockPanel,
+  type SmartArtTextNode, provideWordArtApplier, provideBoardTypingTarget, canvasDockPanelOpen, subscribeCanvasDockPanel,
   canvasWindowOps,
   announceBoardFrames,
+  canvasFrameTourOn,
+  subscribeCanvasFrameTour,
   provideBoardFrames,
   pageLinesShown,
   subscribePageLinesShown,
@@ -95,27 +110,36 @@ import { freeSpot, isPlacementDrag, placementBox, type PlacementBox, type Placem
 import { lassoPicks, type LassoPoint } from "@/lib/mrnote-workspace/whiteboard/lasso";
 import { boardOwnsKey, deletionOps, focusKeepsBoardKeys, pressTakesBoardKeys } from "@/lib/mrnote-workspace/whiteboard/deletion";
 import { LiveGeometry } from "@/lib/mrnote-workspace/whiteboard/live-geometry";
-import { connectorGeometry, inMarquee, type ConnectorAnchor, type ConnectorGeometry, nearby, snap, toRect, unionRect } from "@/lib/mrnote-workspace/whiteboard/geometry";
-import { endPosition, sideAnchors, snapAngle, snapConnectorEnd, snapHeldEnd, type HeldEndHit, type SnapHit, type SnapTarget } from "@/lib/mrnote-workspace/whiteboard/connector-snap";
+import { connectorGeometry, marqueeTakes, type ConnectorAnchor, type ConnectorGeometry, nearby, snap, toRect, unionRect } from "@/lib/mrnote-workspace/whiteboard/geometry";
+import { endPosition, sideAnchors, sideToward, snapAngle, snapConnectorEnd, snapHeldEnd, type HeldEndHit, type SnapHit, type SnapTarget } from "@/lib/mrnote-workspace/whiteboard/connector-snap";
 import type { CanvasRect } from "@/lib/canvas-connections";
 import { keyBetween } from "@/lib/mrnote-workspace/whiteboard/z-key";
 
 import { BoardCard, CARD_DEFAULT_WIDTH, CARD_MAX_SIDE, cardBoxes } from "./BoardCard";
 import { CanvasSidePanelSaveHint } from "./CanvasSidePanelSaveHint";
 import { CANVAS_PICKER_HOST_PAGE, CanvasSnapshotPortals } from "./CanvasSnapshotPortals";
-import { InkArt, InkSurface } from "./BoardInk";
+import { INK_HIT_REACH_PX, InkArt, InkSurface } from "./BoardInk";
 import { BoardToolbar } from "./BoardToolbar";
 import { CONNECTOR_COLORS, CONNECTOR_ENDS, ConnectorBar, type ConnectorLook } from "./ConnectorBar";
 import { BoardPins } from "./BoardEdgeEnds";
 import { toast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { BoardShapeArt, shapePreviewElement } from "./BoardShapeArt";
-import { blockFontPx, blockRuns, blockShapeData, blockWordsPatch, isTextBlock, boardLegacyView, boardPptObjects, canvasEquationCommands, canvasEquationState, drawnAs, isEquationBox, isShapeBlock, shapeView, subscribeCanvasEquationState, withoutWords, boardSmartArtUpgrade, hiddenInLegacyView, boardPictureUpgrade, boardConnectorUpgrade } from "@/lib/mrnote-workspace/whiteboard/ppt/block-element";
+import { blockFontPx, blockRuns, blockShapeData, blockWordsPatch, blockWritingLook, isTextBlock, boardLegacyView, boardPptObjects, canvasEquationCommands, canvasEquationState, drawnAs, isEquationBox, isShapeBlock, shapeView, subscribeCanvasEquationState, withoutWords, boardSmartArtUpgrade, hiddenInLegacyView, boardPictureUpgrade, boardConnectorUpgrade } from "@/lib/mrnote-workspace/whiteboard/ppt/block-element";
 import { deckMade, eachAtOnce, equationsToRead, readUpgradeEquations, smartArtsToUpgrade, smartArtUpgradeArgs, smartArtUpgradeOps, upgradeOps } from "@/lib/mrnote-workspace/whiteboard/ppt/upgrade";
 import { EMU_PER_PX, type CanvasView } from "@/lib/mrnote-workspace/whiteboard/ppt/canvas-deck-host";
-import { deckSmartArtOf, scaledMemberBox, smartArtMembers, smartArtScaledOps } from "@/lib/mrnote-workspace/whiteboard/ppt/smartart";
+import {
+  deckSmartArtOf,
+  isSmartArtLabel,
+  scaledMemberBox,
+  smartArtFitFloor,
+  smartArtFitKey,
+  smartArtMembers,
+  smartArtScaledOps,
+  smartArtSlideBlocks,
+} from "@/lib/mrnote-workspace/whiteboard/ppt/smartart";
 import { blockPictureData, iconAsShapesOps, iconColor, isIconBlock, isPictureBlock, pictureView } from "@/lib/mrnote-workspace/whiteboard/ppt/picture";
-import { blockConnectorData, connectorBox, connectorView, isConnectorBlock, isWire, wireOf, wireOnWindow, type ConnectorEnds } from "@/lib/mrnote-workspace/whiteboard/ppt/canvas-connectors";
+import { blockConnectorData, connectorBox, connectorLineEnds, connectorLineEndsData, connectorView, isConnectorBlock, lineTypeOfShapeKind, shapeKindOfLine, isWire, wireOf, wireOnWindow, type ConnectorEnds } from "@/lib/mrnote-workspace/whiteboard/ppt/canvas-connectors";
 import { applyDeckSmartArtPatch, convertDeckSmartArt, convertToDeckSmartArt, deckSmartArtOutline, deleteDeckSmartArtShapes, insertDeckSmartArt, resizeDeckSmartArt, smartArtRibbonView } from "@/lib/mrnote-workspace/whiteboard/ppt/smartart-commands";
 import type { PresentationBlock, PresentationImageBlock, PresentationShapeBlock } from "@/components/console/editor/native-document/documentCommands";
 import { normalizeShapeKind } from "@/lib/presentation-shapes";
@@ -127,8 +151,8 @@ import { childPageCount, publishedPages, subscribePageChildren } from "@/lib/mrn
 import { WINDOWS_RESTACK_EVENT, useWindowManagerActions, useWindowManagerSemanticStateOptional, windowSizeForContent } from "@/components/notebook/WindowManager";
 import { overWindow, selectionStackTokens, stackMove, stacksWithWindows, type StackAction, type StackToken, type StackWindow } from "@/lib/mrnote-workspace/whiteboard/unified-z";
 import { BoardSelectionPane } from "./BoardSelectionPane";
-import { BoardRichText, boardRichTextEditor } from "./BoardRichText";
-import { formatRuns, runsData, runsOf, type TextRun } from "@/lib/mrnote-workspace/whiteboard/text-runs";
+import { BoardRichText, boardRichTextEditor, boardRichTextSelection, subscribeBoardRichText } from "./BoardRichText";
+import { formatRuns, runCss, runsData, runsOf, type TextRun } from "@/lib/mrnote-workspace/whiteboard/text-runs";
 import { textFromRuns } from "@/lib/presentation-runs";
 import { notebookSDK, type PageType } from "@/lib/notebook-sdk";
 import { dispatchNotebookPagesChanged } from "@/lib/notebook-events";
@@ -139,6 +163,9 @@ import { usePenEscape } from "./usePenEscape";
 import { BoardDrawRibbon, boardDrawRibbonShown } from "./BoardDrawRibbon";
 import { useTitlebarMenuItems } from "@/components/notebook/WindowTitlebarMenu";
 import styles from "./whiteboard.module.css";
+
+import { announceBoardOutline, provideBoardOutline, showCanvasWorldRect } from "@/lib/mrnote-workspace/whiteboard/events";
+import { boardOutlineOf } from "@/lib/mrnote-workspace/canvas-board-outline";
 
 /** The root's width in world units: its drawn width over this is the canvas zoom. */
 const MEASURE = 1000;
@@ -153,6 +180,28 @@ const ICON_SIZE: XYWH = [0, 0, 64, 64];
 const SMARTART_SIZE: XYWH = [0, 0, 480, 300];
 const EQUATION_SIZE: XYWH = [0, 0, 280, 80];
 /** A picture's first size: its own, no wider than 480 nor taller than 360 (world units). */
+
+
+
+
+function visibleBoardRect(frame: { left: number; top: number; scale: number }): { x: number; y: number; width: number; height: number } | null {
+  if (typeof document === "undefined" || !(frame.scale > 0)) return null;
+  const viewport = document.querySelector<HTMLElement>("[data-testid='notebook-canvas-viewport']");
+  if (!viewport) return null;
+  const view = viewport.getBoundingClientRect();
+  const dock = document.querySelector<HTMLElement>("[data-testid='canvas-dock']");
+  const covered = dock ? Number.parseFloat(getComputedStyle(dock).getPropertyValue("--canvas-dock-covered-left")) || 0 : 0;
+  const bar = document.querySelector<HTMLElement>("[data-testid='canvas-topbar']")?.getBoundingClientRect();
+  const dockBox = dock?.getBoundingClientRect();
+  const margin = 12;
+  const left = view.left + covered + margin;
+  const top = (bar && bar.height > 0 ? Math.max(view.top, bar.bottom) : view.top) + margin;
+  const right = view.right - margin;
+  const bottom = (dockBox && dockBox.height > 0 ? Math.min(view.bottom, dockBox.top) : view.bottom) - margin;
+  if (right - left < 40 || bottom - top < 40) return null;
+  return { x: (left - frame.left) / frame.scale, y: (top - frame.top) / frame.scale, width: (right - left) / frame.scale, height: (bottom - top) / frame.scale };
+}
+
 function pictureSize(natural?: { w: number; h: number }): XYWH {
   if (!natural) return [0, 0, 320, 220];
   const scale = Math.min(1, 480 / natural.w, 360 / natural.h);
@@ -189,14 +238,14 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       }),
     [notebookId],
   );
-
+  // the outside's doors to this board's undo (CONTRACTS 18.5b registerExternalUndo)
   useEffect(() => attachBoardStore(notebookId, store), [notebookId, store]);
   const order = useSyncExternalStore(
     useCallback((listener: () => void) => store.subscribe(listener), [store]),
     () => store.order(),
     () => [],
   );
-
+  
   const semanticWindows = useWindowManagerSemanticStateOptional()?.windows;
   const stackWindows = useMemo<StackWindow[]>(
     () => (semanticWindows ?? []).filter((window) => !window.minimized).map((window) => ({ id: window.id, zIndex: window.zIndex })),
@@ -280,7 +329,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   // the tools closed: back to selecting (no armed tool waits for the next open)
   const tool: BoardTool = toolsOpen ? chosenTool : "select";
   const shapeType = toolState.shapeType as BoardShapeType;
-
+  
   const inkPen = useBoardInkPen(toolState.penId);
   const setShapeType = useCallback((type: BoardShapeType) => setBoardTool({ shapeType: type }), []);
   const [editing, setEditing] = useState<string | null>(null);
@@ -415,10 +464,18 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       if (kind === "smartart" && boardPptObjects() && !legacyViewOn() && extra.layoutId) {
         // Insert > SmartArt, PowerPoint's (CANVAS-PPT-PORT P2): laid out by the shared engine as the deck's own members
         const at = toWorld(clientX, clientY);
-
+        
         const grow = extra.box ? 1 : newItemScale(frame().scale);
         const [, , artW, artH] = SMARTART_SIZE;
-
+        
+        
+        // SmartArt landed under the Messages window, out of sight)
+        const windows = [...document.querySelectorAll<HTMLElement>("[data-testid='notebook-canvas-viewport'] .wm-window")].flatMap((node) => {
+          const rect = node.getBoundingClientRect();
+          const { left, top, scale } = frame();
+          return rect.width > 0 ? [{ x: (rect.left - left) / scale, y: (rect.top - top) / scale, width: rect.width / scale, height: rect.height / scale }] : [];
+        });
+        const sight = visibleBoardRect(frame());
         const box: XYWH =
           extra.box ??
           freeSpot(
@@ -429,13 +486,16 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
                 .map((id) => store.get(id))
                 .filter((element): element is BoardElement => Boolean(element) && !isWire(element) && element!.kind !== "group" && element!.data.layer !== "background")
                 .map((element) => toRect(element.xywh)),
-              ...[...document.querySelectorAll<HTMLElement>(".wm-window[data-page-id]")].flatMap((node) => {
-                const rect = node.getBoundingClientRect();
-                const { left, top, scale } = frame();
-                return rect.width > 0 ? [{ x: (rect.left - left) / scale, y: (rect.top - top) / scale, width: rect.width / scale, height: rect.height / scale }] : [];
-              }),
+              ...windows,
             ],
+            // in sight first: clear of everything, else at least clear of the windows (it may lie over the board's
+            // things, as PowerPoint's insert does), and only then the nearest free place out of sight
+            { within: sight ?? undefined, hard: windows },
           );
+        // no room in sight (a view full of windows): the view glides to where it went, as Fit to it
+        if (sight && !(box[0] >= sight.x && box[1] >= sight.y && box[0] + box[2] <= sight.x + sight.width && box[1] + box[3] <= sight.y + sight.height)) {
+          showCanvasWorldRect({ x: box[0], y: box[1], width: box[2], height: box[3] });
+        }
         void insertDeckSmartArt(store, { layoutId: extra.layoutId, nodes: extra.nodes ?? [], box, view: canvasView(), topKey, select: (ids) => setSelection(new Set(wholeGraphicIds(store, ids))), fontScale: grow }).then((made) => {
           if (!made) toast({ variant: "destructive", description: createFailedRef.current });
         });
@@ -451,7 +511,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       const at = toWorld(clientX, clientY);
       const id = newElementId();
       const base = kind === "sticky" ? STICKY_SIZE : kind === "text" ? TEXT_SIZE : kind === "icon" ? ICON_SIZE : kind === "smartart" ? SMARTART_SIZE : kind === "equation" ? EQUATION_SIZE : kind === "image" ? pictureSize(extra.natural) : SHAPE_SIZE;
-
+      
       const grow = extra.box ? 1 : newItemScale(frame().scale);
       const size = grow === 1 ? base : ([base[0], base[1], Math.round(base[2] * grow), Math.round(base[3] * grow)] as typeof base);
       // drawn out (a press and a drag): the box dragged; a click: the default size round the point
@@ -483,7 +543,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       const made = deckMade([op], store)[0] as BoardOp;
       store.perform([made]);
       setSelection(new Set([id]));
-
+      
       if (!boardToolState().locked) setTool("select");
       if (kind === "sticky" || kind === "text" || kind === "equation") {
         madeRef.current = id;
@@ -521,7 +581,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
           kind: from.kind,
           xywh: [at[0], at[1], w, h],
           z: topKey(),
-          data: from.kind === "sticky" ? { doc: docFromText(""), fill: from.data.fill ?? STICKY_COLORS[0] } : from.kind === "block" ? { ...copiedData(from, next), block: { ...(copiedData(from, next).block as Record<string, unknown>), text: "", runs: [], paragraphs: undefined } } : { ...from.data, doc: docFromText("") },
+          data: from.kind === "sticky" ? { doc: docFromText(""), fill: from.data.fill ?? STICKY_COLORS[0] } : lookCopyData(from, next),
           base_version: 0,
         },
       ]);
@@ -543,7 +603,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     },
     [createAt, shapeType, tool],
   );
-
+  // dropped from the dock (CONTRACTS §16): made where it was let go
   useEffect(() => {
     const take = () => {
       const view = document.querySelector<HTMLElement>("[data-testid='notebook-canvas-viewport']")?.getBoundingClientRect();
@@ -595,7 +655,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
 
   /** The geometry of what is being dragged or resized (drawing, selection and lines read it alike). */
   const [liveGeometry] = useState(() => new LiveGeometry());
-
+  
   /** Where a stored end is drawn now: a thing's box (as it is being moved, too), a window's, or a free point. */
   const endBox = useCallback(
     (end: Record<string, unknown>): CanvasRect | { x: number; y: number } | null => {
@@ -669,12 +729,12 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   /** Where an end held at a screen point goes: an anchor, a place on a border, a thing, or a free point (Shift: a free
    *  end at 45 degree steps from `origin`). */
   const snapAt = useCallback(
-    (clientX: number, clientY: number, leaveOut: ReadonlySet<string>, origin: { x: number; y: number } | null, shift: boolean): SnapHit => {
+    (clientX: number, clientY: number, leaveOut: ReadonlySet<string>, origin: { x: number; y: number } | null, shift: boolean, start = false): SnapHit => {
       const at = toWorld(clientX, clientY);
       const { scale } = frame();
       const targets = snapTargets(leaveOut);
       const inside = insideAt(clientX, clientY, leaveOut, targets);
-      const hit = snapConnectorEnd(at, targets, scale, { inside });
+      const hit = snapConnectorEnd(at, targets, scale, { inside, start });
       if (!hit.target && shift && origin) {
         const p = snapAngle(origin, at);
         return { end: { point: [Math.round(p.x), Math.round(p.y)] }, target: null, point: null };
@@ -780,7 +840,14 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   );
   /** A line drawn from a start end, shown the whole way in the route it will take, made when it is let go. */
   const drawWireFrom = useCallback(
-    (start: { clientX: number; clientY: number }, from: Record<string, unknown>, onMade?: () => void, onClick?: () => void) => {
+    (
+      start: { clientX: number; clientY: number },
+      from: Record<string, unknown>,
+      onMade?: () => void,
+      onClick?: () => void,
+      /** The start as it is kept, once the other end is known (a middle press: the side dragged toward). */
+      settle?: (to: SnapHit, release: { x: number; y: number }) => Record<string, unknown>,
+    ) => {
       const fromKey = wireEndKey(from);
       let origin: { x: number; y: number } | null = (() => {
         const box = endBox(from);
@@ -804,7 +871,8 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
           if (result === "click") onClick?.();
           if (result === "click" || result === "cancel" || !store.editable) return;
           if (joinsItself(from, result.end)) return;
-          createWire(from, result.end);
+          const release = result.point ?? (Array.isArray(result.end.point) ? { x: Number(result.end.point[0]), y: Number(result.end.point[1]) } : result.target ? { x: result.target.rect.x + result.target.rect.width / 2, y: result.target.rect.y + result.target.rect.height / 2 } : null);
+          createWire(settle && release ? settle(result, release) : from, result.end);
           onMade?.();
         },
       });
@@ -826,10 +894,19 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   const beginToolLink = useCallback(
     (event: PointerEvent) => {
       if (!store.editable) return;
-      const start = snapAt(event.clientX, event.clientY, new Set(), null, false);
-      drawWireFrom({ clientX: event.clientX, clientY: event.clientY }, start.end, () => {
-        if (!boardToolState().locked) setTool("select");
-      });
+      // (pressed inside a thing: the line starts at its connection point nearest the press -- PowerPoint's; B8)
+      const start = snapAt(event.clientX, event.clientY, new Set(), null, false, true);
+      // (a press in the middle, no point the nearest: the start is the side it is dragged toward, kept once let go)
+      const middle = start.target && start.end.anchor === "auto" ? start.target.rect : null;
+      drawWireFrom(
+        { clientX: event.clientX, clientY: event.clientY },
+        start.end,
+        () => {
+          if (!boardToolState().locked) setTool("select");
+        },
+        undefined,
+        middle ? (_to, release) => ({ ...start.end, anchor: sideToward(middle, release) }) : undefined,
+      );
     },
     [drawWireFrom, setTool, snapAt, store],
   );
@@ -847,8 +924,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       const at: [number, number] = side === "e" ? [x + w + gap, y] : side === "w" ? [x - w - gap, y] : side === "s" ? [x, y + h + gap] : [x, y - h - gap];
       const next = newElementId();
       const link = newElementId();
-      const data = JSON.parse(JSON.stringify(from.data)) as Record<string, unknown>;
-      if ("doc" in data) data.doc = docFromText("");
+      const data = lookCopyData(from, next);
       const opposite = ({ n: "s", s: "n", e: "w", w: "e" } as const)[side as "n" | "e" | "s" | "w"];
       const { route } = boardToolState();
       const top = topKey();
@@ -887,7 +963,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   const beginWireBodyRef = useRef<((event: React.PointerEvent, id: string) => void) | null>(null);
   /** A line's way being dragged (a segment, a control point, its body): its style drawn from here until it is let go. */
   const styleDrag = useRef<{ id: string; style: WireStyle } | null>(null);
-
+   
   const wireEndDrag = useRef<{ id: string; which: "from" | "to" | "both"; end: Record<string, unknown>; from?: Record<string, unknown>; to?: Record<string, unknown> } | null>(null);
   /** Connector blocks whose box is to be laid again from the ends they are drawn between (P4), written once quietly. */
   const relayWires = useRef(new Map<string, ConnectorEnds>());
@@ -938,10 +1014,10 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
             return;
           }
           setSelection(new Set([id]));
-
+          
           beginWireBodyRef.current?.(event, id);
         },
-
+        
         onDoubleClick: (event) => {
           event.stopPropagation();
           setSelection(new Set([id]));
@@ -996,6 +1072,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     };
   }, [publishEdges, store]);
 
+  // ---- remote moves that glide (CONTRACTS 18.5d animateMoves): from where it is shown to where the patch put it, by
   // the live geometry the drawing, its lines and its pins all read (lines never arrive before their card) ----------
   useEffect(() => {
     const known = new Map<string, XYWH>();
@@ -1156,6 +1233,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     regroupMemory.current = rememberUngroup(regroupMemory.current, records);
   }, [membersOf, selection, store, topKey, topOf]);
 
+  
   // No sheet over the canvas: the canvas's own bars (dock, top bar, zoom bar, map), the board's context bar, the
   // menus and the windows' title bars take their presses as always; a right click goes back to Select.
   const editable = useSyncExternalStore(
@@ -1178,7 +1256,10 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       // a thing on the board takes its own press -- except with the connector, which starts its line on it (PowerPoint);
       // an anchor or a + starts its own line
       if (target.closest("[data-page-card]")) return;
-      if (target.closest("[data-board-id]") && (tool !== "connector" || target.closest(`.${styles.anchor}, .${styles.grow}, .${styles.resize}`))) return;
+      const pressed = target.closest<HTMLElement>("[data-board-id]");
+      
+      const unseen = tool === "text" && isPlainTextBox(store.get(pressed?.dataset.boardId ?? "")) && !boardWords(store.get(pressed?.dataset.boardId ?? "")).trim();
+      if (pressed && !unseen && (tool !== "connector" || target.closest(`.${styles.anchor}, .${styles.grow}, .${styles.resize}`))) return;
       if (event.button === 2) {
         setTool("select");
         return;
@@ -1188,7 +1269,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       event.stopPropagation();
       // (stopped here, the press never reaches an open dock panel's "press outside": close it, as a press would --
       // except for a thing that is written in at once (a note, a text): its editor takes the focus, and the panel,
-
+      
       if (tool !== "sticky" && tool !== "text") closeCanvasDockPanels();
       // the connector: its line follows the pointer from the press, snapping as it goes (beginToolLink)
       if (tool === "connector") {
@@ -1198,7 +1279,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       pressing = true;
       start = { x: event.clientX, y: event.clientY };
     };
-
+    
     // the thing until the pointer is let go, and only then is it made; a press that never moved places the default size
     let start: PlacementPoint | null = null;
     let last: PointerEvent | null = null;
@@ -1278,13 +1359,15 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       document.removeEventListener("keyup", onKey, true);
       setPlacing(null);
     };
-  }, [armed, beginToolLink, create, frame, setTool, toWorld, tool]);
+  }, [armed, beginToolLink, create, frame, setTool, store, toWorld, tool]);
 
+  
   // wherever the focus is -- the canvas, inside a window, the dock just pressed -- as Office's "press the Esc key";
   // an open menu or dialog takes its own Esc first. Entering the pen, a small note says so for a few seconds.
   const inking = tool === "pen" || tool === "eraser";
   usePenEscape(inking || (toolsOpen && tool === "lasso"));
 
+  
   const [lassoLoop, setLassoLoop] = useState<LassoPoint[] | null>(null);
   useEffect(() => {
     if (!(toolsOpen && shown && tool === "lasso")) return undefined;
@@ -1331,6 +1414,10 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       setLassoLoop(null);
     };
   }, [setTool, shown, tool, toolsOpen]);
+
+  
+
+
 
   const dragWireStyle = useCallback(
     (start: { clientX: number; clientY: number }, id: string, change: (style: WireStyle, dx: number, dy: number) => WireStyle) => {
@@ -1408,6 +1495,9 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     },
     [dragWireStyle],
   );
+  
+
+
 
   const beginWireBody = useCallback(
     (event: React.PointerEvent, id: string) => {
@@ -1468,6 +1558,10 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   useEffect(() => {
     beginWireBodyRef.current = beginWireBody;
   }, [beginWireBody]);
+  
+
+
+
 
   const beginWireEnd = useCallback(
     (event: React.PointerEvent, id: string, which: "from" | "to") => {
@@ -1568,15 +1662,19 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     };
   }, [editable, shown, toolsOpen]);
 
-  // ---- marquee: Shift and drag on the canvas's own surface (the board shown; not with the hand) ----
+  
+  // Shift needed (the drag panned, and its glide threw the board out of sight); with Shift it adds to the selection ----
   const [marquee, setMarquee] = useState<CanvasRect | null>(null);
   useEffect(() => {
     if (!shown) return undefined;
     const viewport = document.querySelector<HTMLElement>("[data-testid='notebook-canvas-viewport']");
     if (!viewport) return undefined;
     const onDown = (event: PointerEvent) => {
-      if (event.button !== 0 || !event.shiftKey || tool !== "select" || canvasPointerTool() === "pan") return;
+      if (event.button !== 0 || tool !== "select" || canvasPointerTool() === "pan") return;
       const target = event.target as Element | null;
+      // (the canvas's own bars, its home card, a window, a page card: theirs)
+      // (and a line: the canvas's lines lie over the surface, their hit paths take their own presses)
+      if (target?.closest?.(`${CANVAS_CHROME}, .wm-canvas-home, [data-page-card], [data-wire-handle], [data-board-connector], .wm-connection, .wm-edge-layer, .wm-minimized-tray, [data-workspace-sidebar], button, a, input, select, textarea, [role='button']`)) return;
       const hit = target?.closest?.("[data-board-id], .wm-window, [data-whiteboard-toolbar]");
       // inside a frame's empty body a marquee starts too (its title bar moves it)
       if (hit && !(hit.getAttribute("data-board-kind") === "frame" && !target?.closest?.("[data-testid='whiteboard-folder-head']"))) return;
@@ -1586,6 +1684,8 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       if (!root) return;
       const start = toWorld(event.clientX, event.clientY);
       const startClient = { x: event.clientX, y: event.clientY };
+      // (with Shift, what was selected when the drag began: the press has already cleared it, "a press anywhere else")
+      const adding = event.shiftKey ? [...selectionRef.current] : null;
       const endGesture = beginCanvasGesture();
       let area: CanvasRect = { x: start.x, y: start.y, width: 0, height: 0 };
       const onMove = (move: PointerEvent) => {
@@ -1605,10 +1705,10 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
         setMarquee(null);
         const taken = store.order().filter((id) => {
           const element = store.get(id);
-          return element && !isWire(element) && element.kind !== "group" && element.data.layer !== "background" && !isPageCardElement(element) && inMarquee(toRect(element.xywh), area);
+          return element && !isWire(element) && element.kind !== "group" && element.data.layer !== "background" && !isPageCardElement(element) && marqueeTakes(element, area);
         });
         // a line comes too when both its ends are in the box (a thing taken, or a free end inside it), as AFFiNE's and
-
+        
         const takenSet = new Set(taken);
         const endIn = (end: unknown) => {
           const value = (end ?? {}) as { element?: unknown; point?: unknown };
@@ -1623,7 +1723,8 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
           const line = wireOf(store.get(id));
           return Boolean(line) && store.get(id)?.data.layer !== "background" && endIn(line!.data.from) && endIn(line!.data.to);
         });
-        setSelection(new Set([...taken, ...lines].flatMap((id) => membersOf(topOf(id)))));
+        const took = [...taken, ...lines].flatMap((id) => membersOf(topOf(id)));
+        setSelection(new Set([...(adding ?? []), ...took]));
       };
       window.addEventListener("pointermove", onMove, true);
       window.addEventListener("pointerup", onUp, true);
@@ -1639,7 +1740,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       // while writing in a note its words take the press; its border moves it (D), the writing goes on
       if (editing === id && (event.target as Element | null)?.closest?.("[contenteditable='true']")) return;
       event.stopPropagation();
-
+      // A card is moved by its title bar only (CONTRACTS §11.6): its body is the object's -- an
       // active card's editor gets every press, an inactive card's body a click that selects it.
       const target = event.target as Element | null;
       const card = store.get(id)?.kind === "card";
@@ -1679,7 +1780,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       const graphic = store.get(topOf(id));
       const inGraphic = graphic && graphic.id !== id && graphic.kind === "group" && Boolean(graphic.data.smartart);
       const graphicPicked = inGraphic && (selection.has(graphic.id) || [...selection].some((each) => store.get(each)?.group_id === graphic.id));
-
+      
       // a press that does not move picks the shape under it (PowerPoint's second click), to move, format or write in
       const graphicWhole = inGraphic && graphicPicked && (selection.has(graphic.id) || picked.every((each) => each === graphic.id || selection.has(each)));
       let pickOnClick: string | null = null;
@@ -1698,6 +1799,9 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       // a group moves with all it holds, however it was selected (a graphic selected by its group alone moved its
       // frame and left its shapes where they were)
       ids = [...new Set(ids.flatMap((each) => (store.get(each)?.kind === "group" ? membersOf(each) : [each])))];
+      // a SmartArt shape moves with its words (a label stands for its shape, interaction-model): pressed on its
+      
+      ids = [...new Set(ids.flatMap((each) => smartArtItemPartners(store, each)))];
       if (!store.editable) return;
       // Arrange > Lock: a locked thing is selected, never moved (PowerPoint's)
       if (ids.some((each) => store.get(each)?.data.lock === true)) return;
@@ -1710,7 +1814,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
         .map((each) => ({ id: each, element: store.get(each), node: boardNode(each) }))
         .filter((item): item is { id: string; element: BoardElement; node: HTMLElement } => Boolean(item.element && item.node));
       // a frame carries what it holds (as AFFiNE's and Miro's do): the frames inside it, and its pages' cards and
-
+      
       const carried = carriedByFrames(moving.map((item) => item.element));
       for (const element of carried.frames) moving.push({ id: element.id, element, node: boardNode(element.id) ?? document.createElement("div") });
       const followCards = carried.pages.size
@@ -1823,11 +1927,12 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
           room.sendFrame(each, [Math.round(x + dx), Math.round(y + dy), w, h], true);
         }
         store.perform([
-          ...moving.map(({ id: each, element }) => ({
-            op: "patch" as const,
-            id: each,
-            set: { xywh: [Math.round(element.xywh[0] + dx), Math.round(element.xywh[1] + dy), element.xywh[2], element.xywh[3]] as XYWH },
-          })),
+          ...moving.map(({ element }) => movedOp(store, element, dx, dy)),
+          // a SmartArt's frame takes in a shape moved out of it (PowerPoint's graphic frame grows), in the same step
+          ...smartArtFramesAfterMove(
+            store,
+            new Map(moving.map(({ id: each, element }) => [each, [Math.round(element.xywh[0] + dx), Math.round(element.xywh[1] + dy), element.xywh[2], element.xywh[3]] as XYWH])),
+          ),
           // the cards a frame carried, in the same step
           ...followCards.map(({ element }) => ({
             op: "patch" as const,
@@ -1861,9 +1966,9 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       const startX = event.clientX;
       const startY = event.clientY;
       const [x0, y0, w0, h0] = element.xywh;
-
+      
       const graphicMembers = element.kind === "group" && element.data.smartart ? smartArtMembers(store, id) : [];
-
+      // any corner (D, owner's sticky audit): the opposite corner stays where it is
       const west = corner === "nw" || corner === "sw";
       const north = corner === "nw" || corner === "ne";
       let x = x0;
@@ -1941,7 +2046,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
 
   // the selection's context bar comes and goes with the shared menu motion (office-menu 150 / 110 ms)
   const contextBar = useMenuPresence(shown && selection.size > 0);
-
+  
   // ribbon, not a panel of the pen's own): it takes the context ribbon's place, its anchor and its popups' layer
   const drawRibbon = boardDrawRibbonShown({ toolsOpen, editable, shown, tool });
   // the deck's own objects (CANVAS-PPT-PORT): read once, when the board is mounted
@@ -1950,10 +2055,10 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   // the Equation tab stands at the bottom: the context bar gives way to it (CANVAS-PPT-PORT P1)
   const equationTab = useSyncExternalStore(subscribeCanvasEquationState, () => canvasEquationState().tab, () => false);
   // the context bars' menus, palettes and dialogs open in a layer of their own over the bars (which stand at 3100): portalled
-  // to <body> at the menus' own level, a menu opened upward from the ribbon was drawn under it (round 6: Rotate's Flip
+  
   // Horizontal could not be pressed)
   const [contextPopups, setContextPopups] = useState<HTMLDivElement | null>(null);
-
+  
   
   const dockPanel = useSyncExternalStore(subscribeCanvasDockPanel, canvasDockPanelOpen, () => false);
   const ribbonElements = useMemo(() => {
@@ -1962,26 +2067,40 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     const deckArt = pptObjects ? deckSmartArtOf(store, selection) : null;
     if (deckArt) return { kind: "smartart" as const, elements: [smartArtRibbonView(deckArt.group, deckArt.members)] };
     // a deck shape is formatted by the Shape Format ribbon, read as a canvas shape (CANVAS-PPT-PORT P1)
-    const elements = [...selection]
-      .map((id) => store.get(id))
-      .filter((element): element is BoardElement => Boolean(element))
-      .map((element) => (isShapeBlock(element) ? shapeView(element) : isPictureBlock(element) ? pictureView(element) : element));
-    if (!elements.length) return null;
-    // icons only: PowerPoint's Graphics Format (P3, the deck's graphic fields)
-    if (elements.every((element) => isIconBlock(element))) return { kind: "graphic" as const, elements };
-    // a deck text box: the text box ribbon (its Font and Paragraph groups read and write the deck's block, P5)
-    const kindOf = (element: BoardElement) => (isTextBlock(element) ? "text" : element.kind);
-    const kind = kindOf(elements[0]!);
-    return (kind === "text" || kind === "shape" || kind === "smartart" || kind === "ink" || kind === "image" || kind === "sticky") && elements.every((element) => kindOf(element) === kind) ? { kind, elements } : null;
+    return formattedSelection([...selection].map((id) => store.get(id)).filter((element): element is BoardElement => Boolean(element)));
     // (read again whenever the board changes: `order` is new then)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection, store, order, pptObjects]);
-
+  
+  const selectedLineEnds = useMemo(() => {
+    const lines = [...selection].map((id) => store.get(id));
+    if (!lines.length || !lines.every((line) => isConnectorBlock(line))) return undefined;
+    const values = lines.map((line) => connectorLineEnds(line));
+    const value = values.every((each) => JSON.stringify(each) === JSON.stringify(values[0])) ? (values[0] ?? null) : null;
+    
+    const kinds = lines.map((line) => shapeKindOfLine(line));
+    return {
+      value,
+      kind: kinds.every((each) => each === kinds[0]) ? (kinds[0] ?? undefined) : undefined,
+      onChange: (next: { headEnd: string; tailEnd: string }) => {
+        if (!store.editable) return;
+        const ops: BoardOp[] = [];
+        for (const id of selection) {
+          const line = store.get(id);
+          if (line && isConnectorBlock(line) && line.data.lock !== true) ops.push({ op: "patch", id, set: { data: connectorLineEndsData(line, next) } });
+        }
+        if (ops.length) store.perform(ops);
+      },
+    };
+    // (read again whenever the board changes: `order` is new then)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, store, order]);
+  
   // selection), kept there as the dock moves (the sidebar, the window resized)
   // It is placed as the dock is (the canvas's middle, moved by half the sidebar's reach) and glides the same way
   // when the sidebar opens or narrows: the same transform, the sidebar's own curve and time.
   const [barAnchor, setBarAnchor] = useState<{ left: number; offset: number; bottom: number; width: number } | null>(null);
-
+  // the dock comes after the first screen (530cd28ddde, CONTRACTS 11.2.2): a bar or ribbon opened before it -- the
   // page's first press selected something -- is placed again the moment the dock is there
   const dockPresent = useSyncExternalStore(subscribeCanvasDock, canvasDockPresent, () => false);
   useEffect(() => {
@@ -2043,7 +2162,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   const [convertLayouts, setConvertLayouts] = useState<typeof import("@/lib/presentation-convert-to-smartart") | null>(null);
   // the canvas's Selection Pane (the board's things and the windows), and a window's title bar menu (unified-z.ts)
   const [selectionPaneOpen, setSelectionPaneOpen] = useState(false);
-
+  // a window's place in the canvas's one stacking order, in its title-bar menu's lower group (CONTRACTS §11.3c; the
   // page's own commands above): Bring Forward / to Front, Send Backward / to Back, past the board's things too
   useTitlebarMenuItems({
     id: "whiteboard-stacking",
@@ -2100,7 +2219,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     return () => document.removeEventListener("contextmenu", onContextMenu, true);
   }, [editable, shown, store, toWorld]);
   // ---- sub-pages on the canvas (SUBPAGES-ON-CANVAS-DESIGN): cards kept on this device, the tree's lines ----------
-
+  
   const pageMap = useMemo(() => new SharedPageMap(store, notebookId, newElementId), [notebookId, store]);
   pageMapRef.current = pageMap;
   useEffect(() => () => pageMap.dispose(), [pageMap]);
@@ -2256,7 +2375,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     },
     [notebookId, pageInfo, pageMap, pageRect, t],
   );
-
+  
   // (its nearest ancestor there), parent to child; a card being carried by its frame where it is shown; none while
   // the Lines menu has them off, none to a page folded into its folder's card
   const publishTreeEdges = useCallback((): BoardEdge[] => {
@@ -2360,6 +2479,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   );
   useEffect(() => announceBoardFrames(), [order]);
 
+  
   // and a folder frame's title grow by 1 / zoom (2.2 at most), their boxes as they are; read off the drawn scale, set
   // on the layer's root as a variable (no render: the zoom changes by the wheel, the keys, the bar, a fit) ----------
   useEffect(() => {
@@ -2402,6 +2522,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     };
   }, [frame]);
 
+  
   // drawn with the folder's icon, name and tint; the frame folds into a folder card and opens again ----------------
   const [catalogue, setCatalogue] = useState<FolderCatalogue | null>(null);
   useEffect(() => {
@@ -2525,6 +2646,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     }
   }, [carriedByFrames, folderFrames, notebookId, store, windowActions]);
 
+  
   // folders' frames are made (one step of the board's undo), and taken away again on the notice's "Undo" --------
   const tabsArrangeRecords = useRef(new Map<string, { created: string[]; inverse: BoardOp[]; cards: string[]; frames: string[] }>());
   const applyTabsArrange = useCallback(
@@ -2743,15 +2865,22 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   const nudge = useCallback(
     (dx: number, dy: number) => {
       // a group's members go with it (a SmartArt selected by its frame alone)
-      const ids = [...new Set(selected().flatMap((id) => (store.get(id)?.kind === "group" ? membersOf(id) : [id])))].filter((id) => store.get(id)?.data.lock !== true);
-      store.perform(
-        ids.map((id) => {
-          const [x, y, w, h] = (store.get(id) as BoardElement).xywh;
-          return { op: "patch", id, set: { xywh: [x + dx, y + dy, w, h] } };
-        }),
-      );
+      
+      // page cards a frame holds, a line's free ends
+      let ids = [...new Set(selected().flatMap((id) => (store.get(id)?.kind === "group" ? membersOf(id) : [id])))];
+      ids = [...new Set(ids.flatMap((id) => smartArtItemPartners(store, id)))];
+      if (ids.some((id) => store.get(id)?.data.lock === true)) return;
+      const elements = ids.map((id) => store.get(id)).filter((element): element is BoardElement => Boolean(element));
+      const carried = carriedByFrames(elements);
+      const cards = [...carried.pages].flatMap((pageId) => {
+        const cardId = pageMapRef.current?.elementOf(pageId);
+        const card = cardId ? store.get(cardId) : undefined;
+        return card && !ids.includes(card.id) ? [card] : [];
+      });
+      const all = [...elements, ...carried.frames.filter((frameElement) => !ids.includes(frameElement.id)), ...cards];
+      if (all.length) store.perform(all.map((element) => movedOp(store, element, dx, dy)));
     },
-    [membersOf, selected, store],
+    [carriedByFrames, membersOf, selected, store],
   );
   /** The selection's things as the one order's tokens (a group stands for its members). */
   const selectionTokens = useCallback((): StackToken[] => selectionStackTokens(store, selected()), [selected, store]);
@@ -2764,7 +2893,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
         if (moved.ops.length) store.perform(moved.ops);
         restackWindows(moved.windows);
       } catch (error) {
-        // two things on one key (an older board): nothing moved -- said, never silent (round 7: Bring Forward did
+        
         // nothing and nothing said why)
         console.warn("[whiteboard] the stacking move was refused", action, error);
       }
@@ -2787,6 +2916,20 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     },
     [selected, store],
   );
+  // one note, shape or text box selected and nothing being written: a character typed is its words (the dock's letter
+  // keys leave it to the board's typing -- events.boardTakesTyping)
+  const editingNowRef = useRef<string | null>(null);
+  useEffect(() => {
+    editingNowRef.current = editing ?? null;
+  }, [editing]);
+  useEffect(
+    () =>
+      provideBoardTypingTarget(() => {
+        const ids = selected();
+        return ids.length === 1 && !editingNowRef.current && store.editable && writtenByKeys(store.get(ids[0] as string));
+      }),
+    [selected, store],
+  );
   // the dock's WordArt gallery applies its style to selected text boxes (events.applyWordArtToSelection)
   useEffect(
     () =>
@@ -2798,7 +2941,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       }),
     [selected, store],
   );
-
+  
   const arrangeSelection = useMemo(
     () => ({
       // past the canvas's windows as past the board's things (unified-z.ts)
@@ -2833,7 +2976,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     }),
     [groupSelection, selected, stackSelection, store, topOf, ungroupSelection],
   );
-
+  
   const [inkNotice, setInkNotice] = useState<string | null>(null);
   useEffect(() => setInkNotice(null), [selection]);
   const convertInk = useCallback(
@@ -2875,7 +3018,8 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   /** The context ribbon's format, each selected element its own patch (one undo step). */
   const formatEach = useCallback(
     (patch: (element: BoardElement) => Record<string, unknown>) => {
-      const ids = selected();
+      // (a group's format is its members': the group itself keeps none)
+      const ids = selected().filter((id) => !isPlainGroup(store.get(id)));
       if (ids.length)
         store.perform(
           ids.map((id) => {
@@ -2891,7 +3035,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   /** The context ribbon's format: the same data patch on every selected element, one undo step. */
   const formatSelection = useCallback(
     (patch: TextBoxPatch | ShapePatch | Record<string, unknown>) => {
-      const ids = selected();
+      const ids = selected().filter((id) => !isPlainGroup(store.get(id)));
       // writing in a text box with words selected: the format is theirs (PowerPoint's), the box's own stays
       if (editing && ids.length === 1 && ids[0] === editing && store.get(editing)?.kind === "text") {
         if (boardRichTextEditor(editing)?.format(patch as TextBoxPatch)) return;
@@ -2988,10 +3132,108 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     },
     [connectorId, store],
   );
+  
+
+  const relineSelection = useCallback(
+    (route: "straight" | "elbow" | "curve" | "next", ends?: { start: string; end: string }) => {
+      const ids = [...selectionRef.current].filter((id) => wireOf(store.get(id)) && store.get(id)?.data.lock !== true);
+      if (!ids.length || ids.length !== selectionRef.current.size || !store.editable) return false;
+      const routes = ["straight", "elbow", "curve"] as const;
+      const ops = ids.map((id) => {
+        const style = { ...(((wireOf(store.get(id)) as BoardElement).data.style ?? {}) as Record<string, unknown>) };
+        const now = style.route === "elbow" || style.route === "curve" ? style.route : "straight";
+        style.route = route === "next" ? routes[(routes.indexOf(now) + 1) % routes.length] : route;
+        // a new line type starts from its own automatic way (stated as none: a connector block merges the style)
+        style.bend = null;
+        style.sag = null;
+        style.offsets = null;
+        style.controls = null;
+        if (ends) {
+          style.start_arrow = ends.start;
+          style.end_arrow = ends.end;
+        }
+        return wirePatchFor(store, id, { style });
+      });
+      store.perform(ops);
+      return true;
+    },
+    [store],
+  );
+  // C with only lines selected: their type goes to the next (straight, elbow, curve), before the dock's C arms the tool
+  useEffect(() => {
+    if (!shown) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.key.toLowerCase() !== "c") return;
+      if (!boardOwnsKey(event.target, document.activeElement)) return;
+      if (relineSelection("next")) event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [relineSelection, shown]);
+  
+  // a group with what it holds, and the lines whose two ends are among them -- as the board's own clipboard type (and
+  // their words as plain text); a paste puts copies of them, each paste a step further down and right, one undo step
+  const clipboardElements = useCallback(() => {
+    const chosen = new Set(selected().flatMap((id) => (store.get(id)?.kind === "group" ? membersOf(id) : [id])));
+    for (const id of store.order()) {
+      const wire = wireOf(store.get(id));
+      if (!wire || chosen.has(id)) continue;
+      const end = (side: "from" | "to") => ((wire.data[side] ?? {}) as { element?: unknown }).element;
+      const from = end("from");
+      const to = end("to");
+      if (typeof from === "string" && typeof to === "string" && chosen.has(from) && chosen.has(to)) chosen.add(id);
+    }
+    return store.order().filter((id) => chosen.has(id)).map((id) => store.get(id) as BoardElement);
+  }, [membersOf, selected, store]);
+  useEffect(() => {
+    if (!shown) return undefined;
+    const owned = (event: ClipboardEvent) => !editing && boardOwnsKey(event.target, document.activeElement);
+    const copyOut = (event: ClipboardEvent, cut: boolean) => {
+      if (!owned(event) || !selectionRef.current.size) return;
+      const elements = clipboardElements();
+      if (!elements.length) return;
+      event.preventDefault();
+      boardClipboard = { elements: JSON.parse(JSON.stringify(elements)) as BoardElement[], pasted: 0 };
+      event.clipboardData?.setData(BOARD_ELEMENTS_MIME, JSON.stringify({ v: 1, elements }));
+      event.clipboardData?.setData("text/plain", elements.map((element) => boardWords(element)).filter((words) => words.trim()).join("\n"));
+      if (cut && store.editable) removeSelection();
+    };
+    const onCopy = (event: ClipboardEvent) => copyOut(event, false);
+    const onCut = (event: ClipboardEvent) => copyOut(event, true);
+    const onPaste = (event: ClipboardEvent) => {
+      if (!owned(event) || !store.editable) return;
+      let elements: BoardElement[] | null = null;
+      try {
+        const parsed = JSON.parse(event.clipboardData?.getData(BOARD_ELEMENTS_MIME) || "null") as { elements?: unknown } | null;
+        if (parsed && Array.isArray(parsed.elements)) elements = parsed.elements as BoardElement[];
+      } catch {
+        elements = null;
+      }
+      // the clipboard gave nothing of the board's (a browser that keeps only text): what was copied here last
+      if (!elements && boardClipboard && !event.clipboardData?.getData("text/plain")?.trim()) elements = boardClipboard.elements;
+      if (!elements?.length) return;
+      event.preventDefault();
+      const paste = boardClipboard ?? { elements, pasted: 0 };
+      paste.pasted += 1;
+      boardClipboard = paste;
+      let low = store.get(store.order()[store.order().length - 1] as string)?.z ?? null;
+      const { ops, ids } = pastedOps(elements, 24 * paste.pasted, () => (low = keyBetween(low, null)), newElementId);
+      store.perform(ops);
+      setSelection(new Set(ids));
+    };
+    document.addEventListener("copy", onCopy);
+    document.addEventListener("cut", onCut);
+    document.addEventListener("paste", onPaste);
+    return () => {
+      document.removeEventListener("copy", onCopy);
+      document.removeEventListener("cut", onCut);
+      document.removeEventListener("paste", onPaste);
+    };
+  }, [clipboardElements, editing, removeSelection, shown, store]);
   const duplicate = useCallback(() => {
     // a group copied with what it holds (a SmartArt whole: its group and its shapes), in the board's order, the copies
     // in a group of their own (each shape's SmartArt marker naming the new graphic); a shape copied out of a group it
-
+    
     const chosen = new Set(selected().flatMap((id) => (store.get(id)?.kind === "group" ? membersOf(id) : [id])));
     const ids = store.order().filter((id) => chosen.has(id));
     const copyOf = new Map(ids.map((id) => [id, newElementId()] as const));
@@ -3035,6 +3277,15 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       if (made) madeRef.current = null;
       if (how === "escape") setSelection(new Set([id]));
       const element = store.get(id);
+      
+      // took the presses meant for the canvas): one step of the undo with what it had; a box just made, with its making
+      if (element && isPlainTextBox(element) && !textFromRuns(runs).trim()) {
+        const ops = deletionOps(store, [id]);
+        if (made) store.performJoined(ops, id);
+        else store.perform(ops);
+        setSelection((now) => (now.has(id) ? new Set([...now].filter((each) => each !== id)) : now));
+        return;
+      }
       const before = element?.kind === "block" ? blockRuns(element) : element ? runsOf(element) : null;
       if (element && before && JSON.stringify(before) !== JSON.stringify(runs)) {
         // a deck block keeps its words in its block (CANVAS-PPT-PORT P1)
@@ -3110,7 +3361,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
         // A box with a height only (width 0: "as wide as its column" -- a database view, a block of code; resolve.ts)
         // is no shape to scale: the card takes its default width and that height. Scaled as a shape it was 0 wide
         // and NaN tall, the server refused the card (422 canvas_op_invalid) and nothing was placed -- a database's
-
+        
         const tall = box && !(box.width > 0) ? (box.height > 0 ? Math.min(box.height, CARD_MAX_SIDE) : null) : null;
         if (box && !(box.width > 0 && box.height > 0)) box = null;
         const scale = box ? Math.min(1, CARD_MAX_SIDE / Math.max(box.width, box.height)) : 1;
@@ -3200,7 +3451,18 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       release();
     };
   }, [pickObject, store]);
+  
+  // changes, at most every 250 ms (events.ts announceBoardOutline)
+  useEffect(() => {
+    const release = provideBoardOutline(() => boardOutlineOf(store));
+    const unwatch = store.subscribe(announceBoardOutline);
+    return () => {
+      unwatch();
+      release();
+    };
+  }, [store]);
 
+  
   // The press selected the board's things and left the focus where it was -- a window's editor (a spreadsheet's cell,
   // a document) -- and that window kept Delete, Backspace, the arrows and the undo. As a click on a shape in
   // PowerPoint puts the keys on the slide, the press, once let go (after the browser's own focus move), brings the
@@ -3220,7 +3482,9 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       pressed = null;
       const root = rootRef.current;
       const active = document.activeElement;
-      if (!root || selectionRef.current.size === 0 || editingRef.current) return;
+      // with nothing selected too: a press on the empty canvas (or a stroke of ink) takes the keys back from the
+      
+      if (!root || editingRef.current) return;
       if (active && (root.contains(active) || aboveHostRef.current?.contains(active))) return;
       if (focusKeepsBoardKeys(active)) return;
       root.focus({ preventScroll: true });
@@ -3268,12 +3532,33 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
         event.preventDefault();
         const step = event.shiftKey ? 10 : 1;
         nudge(key === "arrowleft" ? -step : key === "arrowright" ? step : 0, key === "arrowup" ? -step : key === "arrowdown" ? step : 0);
+      } else if (selection.size === 1 && !mod && !event.altKey && store.editable && (typedCharacter(event) || (!onButton && (key === "enter" || key === "f2"))) && writtenByKeys(store.get([...selection][0] as string))) {
+        // (a letter is never a button's key: after the "+" that made the shape, the focus rests on that "+", and the
+        
+        // focused button stay the button's)
+        // a shape, a note or a text box selected: typing writes in it, its words replaced by what is typed, and Enter or
+        // F2 writes in it as they are (PowerPoint's: a selected shape takes what is typed; Esc goes back to the shape
+        
+        const id = [...selection][0] as string;
+        flushSync(() => setEditing(id));
+        const editor = boardNode(id)?.querySelector<HTMLElement>("[contenteditable='true']");
+        if (!editor) return;
+        editor.focus();
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        if (!typedCharacter(event)) range.collapse(false);
+        const chosen = document.getSelection();
+        chosen?.removeAllRanges();
+        chosen?.addRange(range);
+        // (a character is not stopped: the browser puts it -- or an input method's composition -- into the editor that
+        // has the focus now, over the words selected)
+        if (!typedCharacter(event)) event.preventDefault();
       } else if (key === "enter" && selection.size === 1 && !onButton) {
         const only = [...selection][0] as string;
         const box = store.get(only)?.kind === "card" ? cardBoxes.get(only) : undefined;
         if (!box) return;
         event.preventDefault();
-
+        // Enter edits the card's object (CONTRACTS 11.6b): a layout object in the canvas's side panel, its window when
         // it cannot be edited beside; an object edited in place (a database view, a synced block) takes the focus there
         void box.editAside();
       } else if (key === "escape") {
@@ -3298,16 +3583,20 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [duplicate, groupSelection, nudge, pickObject, removeSelection, selection, shown, store, tool, toolsOpen, ungroupSelection]);
+  }, [boardNode, duplicate, groupSelection, nudge, pickObject, removeSelection, selection, shown, store, tool, toolsOpen, ungroupSelection]);
 
-  // a press anywhere else clears the selection
+  // a press anywhere else clears the selection -- not with Shift held (PowerPoint's: Shift and a press or a marquee adds;
+  
   useEffect(() => {
     if (selection.size === 0) return undefined;
     const onDown = (event: PointerEvent) => {
+      if (event.shiftKey) return;
       const target = event.target as Element | null;
       // (the element's own right-click menu acts on the selection)
       // (nor a press in the context ribbon's menus, pickers and palettes: they are portalled out of the ribbon)
-      if (target?.closest?.("[data-board-id],[data-whiteboard-toolbar],[data-pointer-menu-panel],[data-radix-popper-content-wrapper],[role='menu'],[role='listbox'],[role='dialog'],[data-testid='canvas-dock']")) return;
+      // (nor a selected line's own handles: drawn beside the items, a press on one cleared the line, its handles went
+      
+      if (target?.closest?.("[data-board-id],[data-wire-handle],[data-whiteboard-toolbar],[data-pointer-menu-panel],[data-radix-popper-content-wrapper],[role='menu'],[role='listbox'],[role='dialog'],[data-testid='canvas-dock']")) return;
       setSelection(new Set());
     };
     document.addEventListener("pointerdown", onDown, true);
@@ -3426,30 +3715,37 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
             onControl={beginControl}
           />
         ) : null}
-        {labelEditing && store.get(labelEditing.id) ? (
-          <input
-            className={styles.connectorLabelEditor}
-            style={{ left: labelEditing.at.x, top: labelEditing.at.y }}
-            defaultValue={String(wireOf(store.get(labelEditing.id))?.data.label ?? "")}
-            autoFocus
-            aria-label={t("mrnoteWorkspace.whiteboard.connectorLabel")}
-            data-testid="whiteboard-connector-label"
-            onPointerDown={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (event.key === "Escape") setLabelEditing(null);
-              else if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
-            }}
-            onBlur={(event) => {
-              const id = labelEditing.id;
-              const next = event.currentTarget.value.trim().slice(0, 500);
-              setLabelEditing(null);
-              const element = wireOf(store.get(id));
-              if (!element || String(element.data.label ?? "") === next) return;
-              store.perform([wirePatchFor(store, id, { label: next || null })]);
-            }}
-          />
-        ) : null}
+        {labelEditing && store.get(labelEditing.id)
+          ? (() => {
+              const editor = (
+              <input
+                className={styles.connectorLabelEditor}
+                style={{ left: labelEditing.at.x, top: labelEditing.at.y }}
+                defaultValue={String(wireOf(store.get(labelEditing.id))?.data.label ?? "")}
+                autoFocus
+                aria-label={t("mrnoteWorkspace.whiteboard.connectorLabel")}
+                data-testid="whiteboard-connector-label"
+                onPointerDown={(event) => event.stopPropagation()}
+                onKeyDown={(event) => {
+                  event.stopPropagation();
+                  if (event.key === "Escape") setLabelEditing(null);
+                  else if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
+                }}
+                onBlur={(event) => {
+                  const id = labelEditing.id;
+                  const next = event.currentTarget.value.trim().slice(0, 500);
+                  setLabelEditing(null);
+                  const element = wireOf(store.get(id));
+                  if (!element || String(element.data.label ?? "") === next) return;
+                  store.perform([wirePatchFor(store, id, { label: next || null })]);
+                }}
+              />
+              );
+              
+              // unseen under the window): the layer drawn above the windows, at the top of it
+              return aboveHost ? createPortal(<div className={styles.labelEditorAbove}>{editor}</div>, aboveHost) : editor;
+            })()
+          : null}
         {baseIds.map((id) => renderItem(id))}
         {/* pins over the cards they are stuck in (the lines themselves run under the things) */}
         <BoardPins className={styles.pins} />
@@ -3467,7 +3763,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
           onNewChild={(pageId) => void newChildPage(pageId)}
         />
       </div>
-      {/* */}
+      {/* a save the canvas's side panel could not make, shown above the board (CONTRACTS 11.6b) */}
       <CanvasSidePanelSaveHint />
       {/* editors drawn with React in the canvas's side panel (a PDF page's) are drawn through this tree */}
       <CanvasSnapshotPortals />
@@ -3475,6 +3771,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
       {toolsOpen && (tool === "pen" || tool === "eraser") && store.editable
         ? createPortal(<InkSurface store={store} notebookId={notebookId} tool={tool} color="#1f2328" pen={inkPen} eraser={toolState.eraser} inkToShape={toolState.inkToShape} toWorld={toWorld} frame={frame} topKey={topKey} />, document.body)
         : null}
+
 
       {selectionPaneOpen && shown
         ? createPortal(
@@ -3606,7 +3903,8 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
             document.body,
           )
         : null}
-      {/* */}
+      {
+}
       {contextBar.mounted || drawRibbon || pptObjects ? createPortal(<div ref={setContextPopups} className={styles.contextPopups} data-whiteboard-popups="" />, document.body) : null}
       {pptObjects && shown ? (
         <CanvasEquationLayer
@@ -3673,6 +3971,9 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
                 }
               }}
               onChangeShape={(preset) => {
+                
+                const lineType = lineTypeOfShapeKind(normalizeShapeKind(preset));
+                if (lineType && relineSelection(lineType.route, lineType)) return;
                 // Change Shape (PowerPoint's, the deck's rule): a new preset on each selected shape that can change --
                 // its words, fill and line kept, its text frame fitted to the new outline
                 void import("@/lib/presentation-shape-style-adapter").then(({ presentationCanChangeShape, presentationCanChangeToShape, presentationShapeConversionPatch }) => {
@@ -3701,6 +4002,7 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
                 });
               }}
               onConvertToSmartArt={pptObjects ? convertSelectionToSmartArt : undefined}
+              lineEnds={selectedLineEnds}
               onTextList={
                 pptObjects
                   ? (command) => {
@@ -3800,7 +4102,15 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
               grouped={[...selection].some((id) => Boolean(store.get(id)?.group_id))}
               onEditText={() => {
                 const only = ribbonElements.elements.length === 1 ? ribbonElements.elements[0] : null;
-                if (only && store.editable) setEditing(only.id);
+                if (!only || !store.editable) return;
+                // a line's words are its label, written where it is drawn and moving with it (PowerPoint keeps a
+                
+                if (wireOf(store.get(only.id))) {
+                  const at = edgeMids.current.get(only.id);
+                  if (at) setLabelEditing({ id: only.id, at });
+                  return;
+                }
+                setEditing(only.id);
               }}
               onFront={() => restack("front")}
               onBack={() => restack("back")}
@@ -3870,6 +4180,8 @@ export default function WhiteboardLayer({ notebookId }: { notebookId: string }) 
   );
 }
 
+
+ 
 interface FolderFrameView {
   name: string;
   hue: string;
@@ -3924,6 +4236,69 @@ interface BoardItemProps {
   live: LiveGeometry;
 }
 
+/** A group of things (not a SmartArt graphic's): formatted as the things it holds. */
+function isPlainGroup(element: BoardElement | undefined): boolean {
+  return element?.kind === "group" && !element.data.smartart;
+}
+
+
+
+
+
+
+
+export function formattedSelection(selected: readonly BoardElement[]): { kind: "graphic" | "text" | "shape" | "smartart" | "ink" | "image" | "sticky"; elements: BoardElement[] } | null {
+  const elements = selected
+    .filter((element) => !isPlainGroup(element))
+    .map((element) => (isShapeBlock(element) ? shapeView(element) : isPictureBlock(element) ? pictureView(element) : element));
+  if (!elements.length) return null;
+  // icons only: PowerPoint's Graphics Format (P3, the deck's graphic fields)
+  if (elements.every((element) => isIconBlock(element))) return { kind: "graphic", elements };
+  // a deck text box: the text box ribbon (its Font and Paragraph groups read and write the deck's block, P5)
+  const kindOf = (element: BoardElement) => (isTextBlock(element) ? "text" : element.kind);
+  const kind = kindOf(elements[0]!);
+  return (kind === "text" || kind === "shape" || kind === "smartart" || kind === "ink" || kind === "image" || kind === "sticky") && elements.every((element) => kindOf(element) === kind) ? { kind, elements } : null;
+}
+
+/** A key that types a character into what has the focus (not Space: Space held pans the canvas). */
+function typedCharacter(event: KeyboardEvent): boolean {
+  return event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey;
+}
+
+/** Whether a selected thing is written in from the keys: a note, a shape, a text box (not a picture, a line, an
+ *  equation, a card, a group, a locked thing) -- the things a double click writes in. */
+function writtenByKeys(element: BoardElement | undefined): boolean {
+  if (!element || element.data.lock === true) return false;
+  if (element.kind === "sticky" || element.kind === "shape" || element.kind === "text") return true;
+  if (element.kind !== "block" || isConnectorBlock(element) || isEquationBox(element)) return false;
+  return (element.data.block as { type?: unknown } | undefined)?.type !== "image";
+}
+
+const NO_MEMBERS: readonly BoardElement[] = [];
+
+/** The deck's SmartArt label fit, loaded with the deck's text drawing (the canvas's blocks bring it). */
+let labelFitScale: ((block: PresentationBlock, siblings: readonly PresentationBlock[], minScale?: number) => number | null) | null = null;
+
+/** The one scale a SmartArt label's words are drawn at with its graphic (null: not a label, or not known yet). */
+function useLabelFitScale(id: string, blocks: readonly PresentationBlock[] | undefined): number | null {
+  const [fit, setFit] = useState(() => labelFitScale);
+  useEffect(() => {
+    if (!blocks || fit) return undefined;
+    let live = true;
+    void import("@/lib/presentation/text-layout-css").then((module) => {
+      labelFitScale = module.smartArtLabelFitScale;
+      if (live) setFit(() => module.smartArtLabelFitScale);
+    });
+    return () => {
+      live = false;
+    };
+  }, [blocks, fit]);
+  return useMemo(() => {
+    const own = blocks?.find((block) => block.id === id);
+    return own && fit ? fit(own, blocks!, smartArtFitFloor(blocks!)) : null;
+  }, [blocks, fit, id]);
+}
+
 const BoardItem = memo(function BoardItem(props: BoardItemProps) {
   const { store, id } = props;
   const stored = useSyncExternalStore(
@@ -3933,6 +4308,11 @@ const BoardItem = memo(function BoardItem(props: BoardItemProps) {
   );
   // an equation box being written is drawn by the deck's editor alone (CANVAS-PPT-PORT P1)
   const equationState = useSyncExternalStore(subscribeCanvasEquationState, canvasEquationState, canvasEquationState);
+  // an empty SmartArt shape's "[Text]": drawn whenever the board is being edited, as PowerPoint's Normal view draws it
+  
+  // or on a board that cannot be edited (a public link)
+  const touring = useSyncExternalStore(subscribeCanvasFrameTour, canvasFrameTourOn, () => false);
+  const promptHidden = touring || !store.editable;
   // the revert view (CANVAS-PPT-PORT, `?board-legacy=1`): an upgraded element drawn as it was
   // (a connector block is drawn by the line layer as the wire it is, its item empty as an older wire's: P4)
   const element = useMemo(() => {
@@ -3975,6 +4355,44 @@ const BoardItem = memo(function BoardItem(props: BoardItemProps) {
   }, [element?.kind, id, store]);
   const groupOf = element?.group_id ?? null;
   const smartArtSiblings = useCallback(() => (groupOf ? smartArtMembers(store, groupOf) : []), [groupOf, store]);
+  // a SmartArt label's words are drawn at the graphic's one size: the largest at which every label's words fit its shape
+  // (PowerPoint's SmartArt autofit; the deck's smartArtLabelFitScale) -- worked out again when any label's words or box
+  
+  // was drawn at the graphic's largest size, a character a line, out of the shape)
+  const labelGroup = stored && isSmartArtLabel(stored) ? groupOf : null;
+  const graphicRef = useRef<{ key: string; members: readonly BoardElement[] }>({ key: "", members: NO_MEMBERS });
+  const graphic = useSyncExternalStore(
+    useCallback((listener: () => void) => (labelGroup ? store.subscribe(listener) : () => undefined), [labelGroup, store]),
+    () => {
+      if (!labelGroup) return NO_MEMBERS;
+      const members = smartArtMembers(store, labelGroup);
+      const key = smartArtFitKey(members);
+      if (key !== graphicRef.current.key) graphicRef.current = { key, members };
+      return graphicRef.current.members;
+    },
+    () => NO_MEMBERS,
+  );
+  const drafts = useSyncExternalStore(
+    useCallback(
+      (listener: () => void) => {
+        const offs = graphic.filter(isSmartArtLabel).map((member) => subscribeBoardRichText(member.id, listener));
+        return () => offs.forEach((off) => off());
+      },
+      [graphic],
+    ),
+    () => JSON.stringify(graphic.flatMap((member) => {
+      const writing = boardRichTextSelection(member.id);
+      return writing ? [[member.id, textFromRuns([...writing.runs])]] : [];
+    })),
+    () => "[]",
+  );
+  const t = useTranslations("console-notebooks");
+  const promptWords = promptHidden ? undefined : t("office.smartArtTextPane.placeholder");
+  const slideBlocks = useMemo(
+    () => (graphic.length ? smartArtSlideBlocks(graphic, new Map(JSON.parse(drafts) as [string, string][]), promptWords) : undefined),
+    [drafts, graphic, promptWords],
+  );
+  const labelFit = useLabelFitScale(id, slideBlocks);
   if (!element) return null;
   // the revert view: an upgraded SmartArt is drawn by its group as it was, its laid-out members not at all
   if (stored && legacyViewOn() && hiddenInLegacyView(stored, (each) => store.get(each))) return null;
@@ -3982,8 +4400,17 @@ const BoardItem = memo(function BoardItem(props: BoardItemProps) {
   const geometry = live ?? element.xywh;
   const [x, y, w, h] = geometry;
   const drawn = live ? { ...element, xywh: geometry } : element;
+  const writingLook = element.kind === "block" && props.editing ? blockWritingLook(element) : null;
+  const writingPaint = writingLook
+    ? (() => {
+        // (the size is the box's own -- the graphic's fitted one for a SmartArt label -- not the style's)
+        const { fontSize: _size, ...look } = runCss(writingLook.style);
+        void _size;
+        return writingLook.align === "center" && writingLook.middle ? look : { ...look, textAlign: writingLook.align };
+      })()
+    : undefined;
   const fill = typeof element.data.fill === "string" ? element.data.fill : undefined;
-
+  // turned about its middle (CONTRACTS 18.5b): the selection box and the handles are its own, so they turn with it
   const rotation = typeof element.data.rotation === "number" && element.data.rotation ? element.data.rotation : 0;
   const background = element.data.layer === "background";
   return (
@@ -4004,7 +4431,7 @@ const BoardItem = memo(function BoardItem(props: BoardItemProps) {
       aria-hidden={element.data.decorative === true ? true : undefined}
       // the board's backdrop: under everything, never pressed or caught (unlocked from the canvas's menu)
       data-layer={background ? "background" : undefined}
-
+      // its shadow: none, pinned paper, picked up (CONTRACTS 18.5c); none stated, the board's own
       data-shadow={(() => {
         const shadow = (element.data.style as { shadow?: unknown } | undefined)?.shadow;
         return shadow === "none" || shadow === "paper" || shadow === "lifted" ? shadow : undefined;
@@ -4046,7 +4473,13 @@ const BoardItem = memo(function BoardItem(props: BoardItemProps) {
           onNeedHeight={element.kind === "sticky" ? (height) => props.onNeedHeight(id, height) : undefined}
           size={typeof element.data.font_size === "number" ? element.data.font_size : element.kind === "sticky" ? 18 : 16}
           centered={element.kind === "shape"}
-          paint={element.kind === "shape" && typeof element.data.text_color === "string" ? { color: element.data.text_color } : undefined}
+          paint={
+            element.kind === "shape" && typeof element.data.text_color === "string"
+              ? { color: element.data.text_color }
+              : element.kind === "sticky" && element.data.bold === true
+                ? { fontWeight: 700 }
+                : undefined
+          }
         />
       ) : null}
       {element.kind === "text" ? (
@@ -4068,7 +4501,10 @@ const BoardItem = memo(function BoardItem(props: BoardItemProps) {
         <CanvasBlock
           element={props.editing && !isEquationBox(element) ? withoutWords(drawn) : drawn}
           promptSiblings={element.group_id ? smartArtSiblings : undefined}
-          promptHidden={Boolean(element.group_id) && !props.smartArtActive && !props.editing}
+          // a shape being written in shows no "[Text]" under the caret (PowerPoint takes it away as the writing starts;
+          
+          promptHidden={promptHidden || props.editing}
+          fitScale={labelFit}
         />
       ) : null}
       {element.kind === "block" && props.editing && !isEquationBox(element) ? (
@@ -4081,8 +4517,10 @@ const BoardItem = memo(function BoardItem(props: BoardItemProps) {
           onCommit={(runs, how) => props.onCommitRuns(id, runs, how)}
           onRuns={(runs) => props.onRuns(id, runs)}
           onNeedHeight={() => undefined}
-          size={blockFontPx(element)}
-          centered={(element.data.block as { type?: unknown } | undefined)?.type === "shape"}
+          size={labelFit !== null ? Math.max(1, blockFontPx(element) * labelFit) : blockFontPx(element)}
+          
+          centered={writingLook?.align === "center" && Boolean(writingLook?.middle)}
+          paint={writingPaint}
         />
       ) : null}
       {element.kind === "icon" ? <BoardIcon element={element} /> : null}
@@ -4119,15 +4557,15 @@ const BoardItem = memo(function BoardItem(props: BoardItemProps) {
           />
         </div>
       ) : null}
-      {element.kind === "ink" ? <InkArt element={drawn} /> : null}
+      {element.kind === "ink" ? <InkArt element={drawn} reach={INK_HIT_REACH_PX / Math.max(0.05, props.cropScale?.() ?? 1)} /> : null}
       {element.kind === "card" ? <BoardCard store={store} element={element} notebookId={props.notebookId} /> : null}
       {element.kind === "frame" && props.folder ? (
         <FolderFrameHead folder={props.folder} />
       ) : element.kind === "frame" ? (
         <div className={styles.frameTitle}>{String(element.data.title ?? "")}</div>
       ) : null}
-      {/* in Crop, the crop handles alone (round 6: the connector anchor stood over the right crop handle, its press began a
-          line and ended Crop) */}
+      {
+}
       {props.resizable && !props.cropping
         ? (element.kind === "card" ? (["se"] as const) : RESIZE_CORNERS).map((corner) => (
             <div
@@ -4221,6 +4659,25 @@ function FolderFrameHead({ folder }: { folder: FolderFrameView }) {
   );
 }
 
+/** A text box of its own (not a shape's words, a SmartArt's label or an equation): goes when it is left with no words. */
+function isPlainTextBox(element: BoardElement | undefined): boolean {
+  if (!element || element.group_id) return false;
+  if (element.kind === "text") return true;
+  const block = element.data.block as { type?: unknown; smartArtRole?: unknown; groupId?: unknown } | undefined;
+  return element.kind === "block" && block?.type === "text" && !block.smartArtRole && !block.groupId && !isEquationBox(element);
+}
+
+/** A text box's words as they are stored. */
+function boardWords(element: BoardElement | undefined): string {
+  if (!element) return "";
+  return textFromRuns(element.kind === "block" ? blockRuns(element) : runsOf(element));
+}
+
+
+
+
+
+
 function WireHandles(props: {
   id: string;
   labels: { end: string; segment: string; control: string };
@@ -4241,6 +4698,7 @@ function WireHandles(props: {
               data-axis={segment.axis}
               style={{ left: segment.at.x, top: segment.at.y }}
               title={props.labels.segment}
+              data-wire-handle=""
               data-testid={`whiteboard-connector-segment-${segment.index}`}
               onPointerDown={(event) => props.onSegment(event, id, segment.index, segment.axis)}
             />
@@ -4251,6 +4709,7 @@ function WireHandles(props: {
               className={edge.route === "curve" ? styles.wireControl : styles.wireTurn}
               style={{ left: control.at.x, top: control.at.y }}
               title={props.labels.control}
+              data-wire-handle=""
               data-testid={`whiteboard-connector-control-${index}`}
               onPointerDown={(event) => props.onControl(event, id, index)}
             />
@@ -4264,6 +4723,7 @@ function WireHandles(props: {
             style={{ left: at.x, top: at.y }}
             title={props.labels.end}
             data-end={which}
+            data-wire-handle=""
             data-testid={`whiteboard-connector-end-${which}`}
             onPointerDown={(event) => props.onEnd(event, id, which)}
           />
@@ -4426,6 +4886,44 @@ const DeckSmartArtTextPane = dynamic(() => import("./ppt/DeckSmartArtTextPane"),
 /** The deck's equations on the canvas (CANVAS-PPT-PORT P1), loaded with the switch on. */
 const CanvasEquationLayer = dynamic(() => import("./ppt/CanvasEquationLayer"), { ssr: false, loading: () => null });
 /** A new graphic's shapes as the whole graphic: its group and every shape of it (selected as one, PowerPoint's). */
+/** A SmartArt member with its item's other members (its shape and its words: node and label of one item); any other
+ *  element alone. */
+function smartArtItemPartners(store: BoardStore, id: string): string[] {
+  const element = store.get(id);
+  const block = element?.kind === "block" ? ((element.data.block ?? {}) as Record<string, unknown>) : null;
+  const role = block?.smartArtRole;
+  const itemId = block?.smartArtItemId;
+  if (!element || !element.group_id || (role !== "node" && role !== "label") || typeof itemId !== "string" || !itemId) return [id];
+  return smartArtMembers(store, element.group_id)
+    .filter((member) => {
+      const own = (member.data.block ?? {}) as Record<string, unknown>;
+      return member.id === id || ((own.smartArtRole === "node" || own.smartArtRole === "label") && own.smartArtItemId === itemId);
+    })
+    .map((member) => member.id);
+}
+
+/** The frames of the SmartArt graphics whose members `moved` holds, grown to take them in where they now stand. */
+function smartArtFramesAfterMove(store: BoardStore, moved: ReadonlyMap<string, XYWH>): BoardOp[] {
+  const groups = new Set<string>();
+  for (const id of moved.keys()) {
+    const element = store.get(id);
+    const group = element?.group_id ? store.get(element.group_id) : undefined;
+    if (group?.kind === "group" && group.data.smartart && !moved.has(group.id)) groups.add(group.id);
+  }
+  const ops: BoardOp[] = [];
+  for (const groupId of groups) {
+    const group = store.get(groupId)!;
+    const boxes = [group.xywh, ...smartArtMembers(store, groupId).map((member) => moved.get(member.id) ?? member.xywh)];
+    const left = Math.min(...boxes.map((box) => box[0]));
+    const top = Math.min(...boxes.map((box) => box[1]));
+    const right = Math.max(...boxes.map((box) => box[0] + box[2]));
+    const bottom = Math.max(...boxes.map((box) => box[1] + box[3]));
+    const next: XYWH = [left, top, right - left, bottom - top];
+    if (next.some((value, index) => value !== group.xywh[index])) ops.push({ op: "patch", id: groupId, set: { xywh: next } });
+  }
+  return ops;
+}
+
 function wholeGraphicIds(store: BoardStore, ids: readonly string[]): string[] {
   const out = new Set<string>();
   for (const id of ids) {
@@ -4456,12 +4954,69 @@ function wirePatchFor(store: BoardStore, id: string, patch: Record<string, unkno
   return { op: "patch", id, set: { data: patch } };
 }
 
+
+
+
+
+
+export function movedOp(store: BoardStore, element: BoardElement, dx: number, dy: number): BoardOp {
+  const xywh: XYWH = [Math.round(element.xywh[0] + dx), Math.round(element.xywh[1] + dy), element.xywh[2], element.xywh[3]];
+  const wire = wireOf(element);
+  if (!wire) return { op: "patch", id: element.id, set: { xywh } };
+  const ends: Record<string, unknown> = {};
+  for (const side of ["from", "to"] as const) {
+    const end = (wire.data[side] ?? {}) as { point?: unknown };
+    if (Array.isArray(end.point) && end.point.length >= 2) ends[side] = { ...end, point: [Math.round(Number(end.point[0]) + dx), Math.round(Number(end.point[1]) + dy)] };
+  }
+  if (!Object.keys(ends).length) return { op: "patch", id: element.id, set: { xywh } };
+  const patch = wirePatchFor(store, element.id, ends) as { op: "patch"; id: string; set: Record<string, unknown> };
+  return { ...patch, set: { ...patch.set, xywh } };
+}
+
 /** A picture's data patch as the element keeps it: a deck picture's into its block (P3), a canvas picture's as it is. */
 function pictureData(element: BoardElement, patch: Record<string, unknown>): Record<string, unknown> {
   return isPictureBlock(element) ? blockPictureData(element, patch) : patch;
 }
 
 /** A copy's data: the deck's block under the copy's own id, and never the original's upgrade record (data.legacy). */
+/** The board's own clipboard type: the things copied, whole (a paste on any board of this site puts copies of them). */
+export const BOARD_ELEMENTS_MIME = "application/x-mrai-board-elements";
+ 
+let boardClipboard: { elements: BoardElement[]; pasted: number } | null = null;
+
+/**
+ * Copies of `elements` as puts, every id they hold among each other given the copy's own (their groups, a line's two
+ * ends, a SmartArt's marker), `shift` world units down and right, the first at `z` and up.
+ */
+export function pastedOps(elements: readonly BoardElement[], shift: number, nextKey: () => string, newId: () => string): { ops: BoardOp[]; ids: string[] } {
+  const copyOf = new Map(elements.map((element) => [element.id, newId()] as const));
+  const ops: BoardOp[] = elements.map((element) => {
+    const copy = copyOf.get(element.id) as string;
+    const group = element.group_id ? (copyOf.get(element.group_id) ?? null) : null;
+    let json = JSON.stringify(copiedData(element, copy, group));
+    for (const [from, to] of copyOf) json = json.split(from).join(to);
+    const [x, y, w, h] = element.xywh;
+    return { op: "put", id: copy, kind: element.kind, xywh: [x + shift, y + shift, w, h], z: nextKey(), group_id: group, data: JSON.parse(json) as Record<string, unknown>, base_version: 0 };
+  });
+  return { ops, ids: [...copyOf.values()] };
+}
+
+
+
+
+
+function lookCopyData(element: BoardElement, copyId: string): Record<string, unknown> {
+  const data = copiedData(element, copyId);
+  if ("doc" in data) data.doc = docFromText("");
+  if (Array.isArray(data.runs)) data.runs = [];
+  if (data.block && typeof data.block === "object") {
+    const { paragraphs: _paragraphs, ...block } = data.block as Record<string, unknown>;
+    void _paragraphs;
+    data.block = { ...block, text: "", runs: [] };
+  }
+  return data;
+}
+
 function copiedData(element: BoardElement, copyId: string, groupCopy: string | null = null): Record<string, unknown> {
   const { legacy: _legacy, ...data } = JSON.parse(JSON.stringify(element.data)) as Record<string, unknown>;
   void _legacy;
@@ -4617,13 +5172,14 @@ function BoardSmartArt({ element, selectedItem = null }: { element: BoardElement
   );
 }
 
+
 /** An icon of the shared gallery (OfficeIconGalleryDialog's glyphs, loaded when the first icon is drawn). */
 function BoardIcon({ element }: { element: BoardElement }) {
   const [glyphs, setGlyphs] = useState<Readonly<Record<string, ComponentType<SVGProps<SVGSVGElement>>>> | null>(null);
   useEffect(() => {
     let live = true;
     // the gallery gives an icon its catalog id (`alarm-clock`); the glyphs are keyed by their component's name
-
+    
     void Promise.all([import("@/lib/office-icons/glyphs"), import("@/lib/office-icons/catalog")]).then(([module, catalog]) => {
       if (!live) return;
       const byName = module.OFFICE_ICON_GLYPHS as unknown as Readonly<Record<string, ComponentType<SVGProps<SVGSVGElement>>>>;

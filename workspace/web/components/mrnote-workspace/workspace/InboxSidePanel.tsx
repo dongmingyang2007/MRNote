@@ -1,5 +1,34 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
@@ -59,7 +88,7 @@ import styles from "./InboxSidePanel.module.css";
 
 export type InboxFilter = "all" | "unread" | "mentions" | "messages" | "invites" | "assigned" | "later" | "archived";
 export const INBOX_FILTERS: readonly InboxFilter[] = ["all", "unread", "mentions", "messages", "invites", "assigned", "later", "archived"];
-
+ 
 export const INBOX_PRIMARY_FILTERS: readonly InboxFilter[] = ["all", "unread", "mentions", "messages"];
 export const INBOX_MORE_FILTERS: readonly InboxFilter[] = ["invites", "assigned", "later", "archived"];
 
@@ -130,6 +159,7 @@ export function inboxMatches(entry: InboxEntry, filter: InboxFilter): boolean {
   return entry.category === filter;
 }
 
+ 
 export function groupJoins(entries: readonly InboxEntry[], joinedMany: (count: number, notebook: string) => string): InboxEntry[] {
   const out: InboxEntry[] = [];
   const byNotebook = new Map<string, number>();
@@ -204,7 +234,7 @@ function labLine(t: Say, item: LabInboxItem): string {
   }
   if (item.kind === "reminder") return t("mrnoteWorkspace.workspace.inbox.kind.reminder", { title: text("title") || item.page_title || t("common.untitled") });
   if (item.kind === "automation_paused") return t("mrnoteWorkspace.workspace.inbox.kind.paused", { automation: text("automation") });
-
+  
   if (item.kind === "automation_option_gone") return t("mrnoteWorkspace.workspace.inbox.kind.optionGone", { automation: text("automation") || t("mrnoteWorkspace.workspace.auto.title"), column: text("column"), option: text("option") });
   return t("mrnoteWorkspace.workspace.inbox.kind.automation", { automation: text("automation") || t("mrnoteWorkspace.workspace.auto.title"), message: text("message") });
 }
@@ -327,6 +357,7 @@ export function InboxSidePanel({
     return () => publishCanvasCoveredLeft(null, "inbox");
   }, [open, pinned, place.left, place.width, place.narrow]);
 
+  
   useEffect(() => {
     if (!open) return undefined;
     let live = true;
@@ -529,6 +560,7 @@ export function InboxSidePanel({
     });
   }, []);
 
+  
   // conversations as they are now, not as the list last read them (a message that came a moment ago is read too)
   const markAllRead = () => {
     setEntries((current) => current?.map((item) => ({ ...item, read: true })) ?? current);

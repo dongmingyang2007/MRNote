@@ -27,6 +27,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { measurementRange } from "@mrnote/core/web/components/console/editor/native-document/paged/measurementRange.ts";
 import { pageTextWidth } from "@mrnote/core/web/lib/text-engine/page-adapter.ts";
 import { touchedTextblockRanges } from "@mrnote/core/web/components/console/editor/native-document/touchedTextblocks.ts";
+import { carryMovedBlockDecorations, isLedgerMove, movedBlockCarryOn } from "@mrnote/core/web/components/console/editor/native-document/paged/movedBlockDecorations.ts";
 import { afterFontsReady } from "@mrnote/core/web/lib/font-face-news.ts";
 
 export const distributedLastLinesKey = new PluginKey<DecorationSet>("distributedLastLines");
@@ -240,7 +241,13 @@ export const DistributedLastLines = Extension.create({
             for (const [from, to] of changedTextblockRanges(tr)) {
               stale.push(...mapped.find(from, to));
             }
-            return stale.length ? mapped.remove(stale) : mapped;
+            const kept = stale.length ? mapped.remove(stale) : mapped;
+            // A paragraph the page ledger moved is the very node it was, its
+            // last line what it was: its spacing goes with it (the measure
+            // reads the drawn spacing back out).
+            if (!isLedgerMove(tr) || !movedBlockCarryOn()) return kept;
+            const { carried } = carryMovedBlockDecorations(tr, previous, mapped);
+            return carried.length ? kept.add(tr.doc, [...carried]) : kept;
           },
         },
         props: {

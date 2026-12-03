@@ -30,7 +30,19 @@ export const PDF_MIN_SCALE = 0.5;
 
 
 
-export const PDF_FIT_MIN_SCALE = 0.1;
+
+
+
+export const PDF_FIT_MIN_SCALE = 0.02;
+
+/**
+ * A fit's scale on the zoom grid, never above the scale that fits: the grid is
+ * a hundredth, and a thousandth below 10%, where a hundredth rounded up left a
+ * giant page 20 px taller than the view.
+ */
+function fitOnGrid(scale: number): number {
+  return scale < 0.1 ? Math.floor(scale * 1000) / 1000 : scale;
+}
 /**
  * Maximum render scale the viewer permits. Mirrors PDFViewer's MAX_SCALE.
  * 640% — the viewer anchors the scroll position across zoom changes and caps
@@ -122,7 +134,8 @@ export function clampScale(
   const lo = Number.isFinite(min) ? min : PDF_MIN_SCALE;
   const hi = Number.isFinite(max) ? max : PDF_MAX_SCALE;
   if (!Number.isFinite(value) || value <= 0) return lo;
-  return Math.min(hi, Math.max(lo, +value.toFixed(2)));
+  // A hundredth, and a thousandth below 10% (only a fit goes there).
+  return Math.min(hi, Math.max(lo, +value.toFixed(value < 0.1 ? 3 : 2)));
 }
 
 /**
@@ -147,7 +160,7 @@ export function fitWidthScale(
   }
   const usable = vw - pad;
   if (usable <= 0) return PDF_MIN_SCALE;
-  return clampScale(usable / pw, PDF_FIT_MIN_SCALE);
+  return clampScale(fitOnGrid(usable / pw), PDF_FIT_MIN_SCALE);
 }
 
 /**
@@ -192,7 +205,7 @@ export function fitPageScale(
   if (usableW <= 0 || usableH <= 0) return PDF_MIN_SCALE;
   // The whole page must fit on both axes, so take the more restrictive scale.
   const scale = Math.min(usableW / pw, usableH / ph);
-  return clampScale(scale, PDF_FIT_MIN_SCALE);
+  return clampScale(fitOnGrid(scale), PDF_FIT_MIN_SCALE);
 }
 
 // --------------------------------------------------------------------------
@@ -275,6 +288,27 @@ export function isZoomPreset(value: unknown): boolean {
     Number.isFinite(n) &&
     (ZOOM_PRESET_PERCENTS as readonly number[]).includes(Math.round(n))
   );
+}
+
+/**
+ * The reader layout a document asks to open in (/PageLayout, PDF 32000-1
+ * table 28), as Acrobat opens it: SinglePage one page at a time, OneColumn
+ * the pages stacked, TwoColumnLeft / TwoPageLeft odd pages on the left. The
+ * Right forms put the first page alone on the right; Two Pages pairs from the
+ * first page, so they are not taken (null: the reader's default stands).
+ */
+export function pdfViewModeForPageLayout(pageLayout: unknown): PdfViewMode | null {
+  switch (pageLayout) {
+    case "SinglePage":
+      return "single";
+    case "OneColumn":
+      return "continuous";
+    case "TwoColumnLeft":
+    case "TwoPageLeft":
+      return "spread";
+    default:
+      return null;
+  }
 }
 
 /** Whether a value is a recognised reader view mode. */

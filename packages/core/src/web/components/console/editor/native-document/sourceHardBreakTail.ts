@@ -41,8 +41,10 @@ function sourceSegment(node: ProseMirrorNode, anyMark = false): Segment | null {
       !Number.isSafeInteger(marker.index) || !Number.isSafeInteger(marker.count) ||
       marker.index < 0 || marker.count < 2 || marker.index >= marker.count ||
       typeof marker.nonPrintingEmptyTail !== "boolean") return null;
+  // A body paragraph's pieces, or a block content control's (`…#sdt[0]/p[1]/seg[1]`,
+  // API reading generation 480: Word breaks the page inside a control as in the body).
   const match = typeof source.sourceAnchor === "string"
-    ? /^(word\/document\.xml#p\[\d+\])(?:\/seg\[([1-9]\d*)\])?$/.exec(source.sourceAnchor) : null;
+    ? /^(word\/document\.xml#(?:sdt\[\d+\]\/)?p\[\d+\])(?:\/seg\[([1-9]\d*)\])?$/.exec(source.sourceAnchor) : null;
   if (!match || Number(match[2] ?? 0) !== marker.index ||
       (marker.index === 0 ? marker.breakBefore !== null : !["page", "column"].includes(marker.breakBefore))) return null;
   if (marker.nonPrintingEmptyTail && (marker.index !== marker.count - 1 || marker.breakBefore !== "page")) return null;

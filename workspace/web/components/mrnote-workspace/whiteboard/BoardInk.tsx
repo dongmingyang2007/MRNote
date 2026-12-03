@@ -1,12 +1,27 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { inkStrokePathData } from "@/lib/office-ink-smooth";
 import { installPenInkTouchGuard, loadDrawWithTouch, useDrawWithTouch } from "@/lib/draw-with-touch";
 import { useInkTouchShield } from "@/lib/ink-touch-shield";
 import { CANVAS_INK_HOLES, clipPathWithHoles } from "@/lib/mrnote-workspace/whiteboard/chrome";
-import { cutBoardInk, inkBounds } from "@/lib/mrnote-workspace/whiteboard/ink-erase";
+import { cutBoardInk, inkBounds, inkElementStrokes } from "@/lib/mrnote-workspace/whiteboard/ink-erase";
 import { inkToShapeOps } from "@/lib/mrnote-workspace/whiteboard/ink-convert";
 import { deckMade } from "@/lib/mrnote-workspace/whiteboard/ppt/upgrade";
 import { documentInkEraserRadiusPx, type DocumentInkEraser } from "@/lib/document-ink";
@@ -27,17 +42,38 @@ interface Stored {
   id?: string;
 }
 
-const strokesOf = (element: BoardElement): Stored[] => (Array.isArray(element.data.strokes) ? (element.data.strokes as Stored[]) : []);
+// (in the element's box: a moved or resized ink element's strokes go with it -- ink-erase's placedInkStrokes)
+const strokesOf = (element: BoardElement): Stored[] => inkElementStrokes<Stored>(element);
 const strokeId = (element: BoardElement, index: number, stroke: Stored) => stroke.id ?? `${element.id}:${index}`;
 
 const bounds = inkBounds;
 
-/** An ink element as the board draws it: its strokes, in its own box. */
-export function InkArt({ element }: { element: BoardElement }) {
+/** How far from a stroke a press still takes the ink, screen px (a pen line is a pixel or two wide). */
+export const INK_HIT_REACH_PX = 6;
+
+
+
+
+
+
+export function InkArt({ element, reach = INK_HIT_REACH_PX }: { element: BoardElement; reach?: number }) {
   const [x, y, w, h] = element.xywh;
+  const strokes = strokesOf(element);
   return (
     <svg className={styles.shapeArt} width={w} height={h} viewBox={`${x} ${y} ${w} ${h}`} aria-hidden="true">
-      {strokesOf(element).map((stroke, index) => (
+      {strokes.map((stroke, index) => (
+        <path
+          key={`hit:${strokeId(element, index, stroke)}`}
+          data-ink-hit=""
+          d={inkStrokePathData(stroke.points)}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={stroke.width + 2 * Math.max(0, reach)}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
+      {strokes.map((stroke, index) => (
         <path
           key={strokeId(element, index, stroke)}
           d={inkStrokePathData(stroke.points)}
@@ -79,7 +115,7 @@ export function InkSurface(props: InkSurfaceProps) {
   useEffect(() => {
     latest.current = props;
   });
-
+  
   // Surface Pen, pointerType "pen" -- always inks; a finger inks while Draw with Touch is on and otherwise pans the
   // canvas (the shield pans the canvas's own scroller for it), so the hand resting beside the pen marks nothing
   const drawWithTouch = useDrawWithTouch();
@@ -189,6 +225,7 @@ export function InkSurface(props: InkSurfaceProps) {
     else controller.setTool({ kind: "pen", pen: { tool: props.tool, color: props.tool === "highlighter" ? "#ffe066" : props.color, widthPt: props.tool === "highlighter" ? 14 : 2.5 } });
   }, [props.color, props.eraser, props.pen, props.tool]);
 
+  
   // surface has holes where they are, kept as they move (the pointer over the surface, the window resized)
   useEffect(() => {
     const surface = surfaceRef.current;

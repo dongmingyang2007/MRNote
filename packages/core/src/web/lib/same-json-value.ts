@@ -34,3 +34,30 @@ export function sameJsonValue(previous: unknown, next: unknown): boolean {
   const a = jsonOf(previous);
   return a !== null && a === jsonOf(next);
 }
+
+
+
+
+
+
+
+
+
+export function sameJsonData(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  if (Array.isArray(left)) {
+    const other = right as unknown[];
+    return left.length === other.length && left.every((item, index) => sameJsonData(item, other[index]));
+  }
+  const a = left as Record<string, unknown>, b = right as Record<string, unknown>;
+  let keys = 0;
+  for (const key of Object.keys(a)) {
+    if (a[key] === undefined) continue;
+    keys += 1;
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !sameJsonData(a[key], b[key])) return false;
+  }
+  for (const key of Object.keys(b)) if (b[key] !== undefined) keys -= 1;
+  return keys === 0;
+}

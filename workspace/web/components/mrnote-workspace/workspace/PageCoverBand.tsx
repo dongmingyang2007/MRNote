@@ -1,5 +1,17 @@
 "use client";
 
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import dynamic from "next/dynamic";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslations } from "next-intl";
@@ -75,6 +87,7 @@ export function PageCoverBand({ pageId, canEdit }: { readonly pageId: string; re
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const start = drag.current;
     if (!start || !height) return;
+    
     setMoving(Math.min(100, Math.max(0, start.from - ((event.clientY - start.y) / height) * 50)));
   };
   const onPointerUp = () => {

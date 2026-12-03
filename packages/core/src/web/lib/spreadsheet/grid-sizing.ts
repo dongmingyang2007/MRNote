@@ -443,6 +443,9 @@ export interface OfficeRowFont {
   readonly family?: string;
   readonly sizePt?: number;
   readonly bold?: boolean;
+  /** An italic face: its line is its own where its hinting descends another
+   * pixel (lookwin p332/p333-lw: Arial 14 bold italic 25 px, bold 24). */
+  readonly italic?: boolean;
   /** The font record's class where Windows lacks its face (excelFontRecordOf). */
   readonly record?: ExcelFontRecordClass | null;
   /** A superscript or subscript face: its line is taller (officeScriptExtra). */
@@ -489,10 +492,12 @@ export function officeScriptExtra(font: OfficeRowFont): number {
  * (office-row-parts.json, lookwin probes p44/p44d): Verdana 10 is 17 px (the
  * formula 19), Arial 11 is 19 and bold 20, Calibri 10 is 13 + 3. The API's
  * office_row_parts.json is the same table. */
-function officeRowPartsMeasured(key: string, sizePt: number, bold: boolean): readonly [number, number] | undefined {
+function officeRowPartsMeasured(key: string, sizePt: number, bold: boolean, italic = false): readonly [number, number] | undefined {
   const faces = (OFFICE_ROW_PARTS as { faces: Readonly<Record<string, Readonly<Record<string, readonly number[]>>>> }).faces;
   const size = String(Math.round(sizePt * 2) / 2);
-  const parts = (bold ? faces[`${key} bold`]?.[size] : undefined) ?? faces[key]?.[size];
+  // An italic's own line, else the upright weight's (the API's _parts_measured).
+  const parts = (italic ? faces[bold ? `${key} bold italic` : `${key} italic`]?.[size] : undefined)
+    ?? (bold ? faces[`${key} bold`]?.[size] : undefined) ?? faces[key]?.[size];
   return parts && parts.length === 2 ? [parts[0], parts[1]] : undefined;
 }
 
@@ -501,7 +506,9 @@ function officeRowPartsOf(font: OfficeRowFont | undefined): readonly [number, nu
   if (typeof size !== "number" || !Number.isFinite(size) || size <= 0 || size > 409) return undefined;
   const own = (font?.family ?? "").trim().toLowerCase();
   // Measured under the name itself first (a table name the face key aliases), then the face Excel draws it in.
-  return officeRowPartsMeasured(own, size, font?.bold === true) ?? officeRowPartsMeasured(excelWindowsFaceKey(font?.family, font?.record), size, font?.bold === true);
+  const bold = font?.bold === true;
+  const italic = font?.italic === true;
+  return officeRowPartsMeasured(own, size, bold, italic) ?? officeRowPartsMeasured(excelWindowsFaceKey(font?.family, font?.record), size, bold, italic);
 }
 
 /** Windows Excel's own row height for `family` at `sizePt` where real files
@@ -515,6 +522,82 @@ function officeRowHeightMeasured(key: string, sizePt: number): number | undefine
   if (!sizes || typeof sizes !== "object") return undefined;
   const pixels = (sizes as Readonly<Record<string, unknown>>)[String(Math.round(sizePt * 2) / 2)];
   return typeof pixels === "number" ? pixels : undefined;
+}
+
+/**
+ * The whole letters a column of stacked letters (Vertical Text) holds in a
+ * row of `rowPx` screen pixels at the face's screen line `pitch`: the row less
+ * two pixels over the line (rounded first: a row fitted to whole lines comes
+ * back from the printer's scale a hair short of them). The API's
+ * _spreadsheet_to_pdf stacked room is the same.
+ */
+export function officeStackedColumnRoom(rowPx: number, pitch: number): number {
+  if (!(pitch > 0) || !Number.isFinite(rowPx)) return 1;
+  return Math.max(1, Math.floor(Math.round(((rowPx - 2) / pitch) * 1e6) / 1e6));
+}
+
+/**
+ * The screen row Windows Excel re-fits on open to a cell of stacked letters
+ * (textRotation 255) in a row stating its height without customHeight, or
+ * undefined where there is nothing to stand (the API's _stacked_row_fit_px).
+ *
+ * A letter a line at the face's screen line `pitch`. Unwrapped, every letter
+ * stands. Wrapped, the letters fill columns of as many lines as the stated row
+ * holds (its px less 2 over the line; a column breaks at a line break and
+ * between words); the row stands the longest column while the columns fit the
+ * cell (its px less 7 over the line), else the fewest lines a column at which
+ * they do -- a cell too narrow for one column keeps the stated columns
+ * (lookwin lw173 stk; R524-X70's headers 8 of 15 in 53 px, a row of 146 px).
+ */
+export function officeStackedRowFitPx(text: string, pitch: number, wrap: boolean, statedPx: number, columnPx: number): number | undefined {
+  if (!(pitch > 0)) return undefined;
+  const shown = text.replace(/[ \u3000\n]+$/u, "");
+  if (!shown) return undefined;
+  if (!wrap) return [...shown.replace(/\n/g, "")].length * pitch + 2;
+  let room = Math.max(1, Math.floor((statedPx - 2) / pitch));
+  const across = Math.floor((columnPx - 7) / pitch);
+  let laid = officeStackedColumns(shown, room);
+  if (across > 0) {
+    const longest = Math.max(...shown.split("\n").map((part) => [...part.replace(/[ \u3000]+$/u, "")].length));
+    while (laid.length > across && room < longest) {
+      room += 1;
+      laid = officeStackedColumns(shown, room);
+    }
+  }
+  return Math.max(1, ...laid) * pitch + 2;
+}
+
+/**
+ * The letters of each column wrapped stacked letters stand in, `room` a
+ * column at most: a column breaks at a line break and between words, a word
+ * longer than a column across columns (officeStackedRowFitPx).
+ */
+export function officeStackedColumns(text: string, room: number): number[] {
+  const out: number[] = [];
+  const shown = text.replace(/[ \u3000\n]+$/u, "");
+  for (const part of shown.split("\n")) {
+    let current = -1;
+    const words: string[][] = [[]];
+    for (const letter of part.replace(/[ \u3000]+$/u, "")) {
+      if (letter === " ") words.push([]);
+      else words[words.length - 1]!.push(letter);
+    }
+    for (let word of words) {
+      while (word.length > room) {
+        if (current > 0) out.push(current);
+        out.push(room);
+        word = word.slice(room);
+        current = -1;
+      }
+      if (current >= 0 && current + 1 + word.length <= room) current += 1 + word.length;
+      else {
+        if (current >= 0) out.push(current);
+        current = word.length;
+      }
+    }
+    out.push(Math.max(current, 0));
+  }
+  return out.length ? out : [0];
 }
 
 export function officeRowHeight(

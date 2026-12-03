@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Vlastní",
  "zoom.levels": "Úrovně přiblížení",
+ "webBuild.staleTitle": "Web byl aktualizován",
+ "webBuild.reload": "Znovu načíst stránku",
  "dialog.close": "Zavřít",
  "toast.close": "Zavřít oznámení",
  "button.confirm": "OK",

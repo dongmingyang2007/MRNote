@@ -13,8 +13,10 @@ import DocumentIssueNotice, {
   type DocumentIssue,
 } from "../DocumentIssueNotice";
 import { getResource, getResourceVersions, listResources, type ResourceRead, type ResourceVersionRead } from "../../../lib/resources-sdk";
-import { NOTEBOOK_PAGES_CHANGED_EVENT } from "../../../lib/notebook-events";
-import { getPage, type PageItem } from "../../../lib/notebook-sdk";
+import { NOTEBOOK_PAGES_CHANGED_EVENT, PAGE_REMOTE_SAVED_EVENT } from "../../../lib/notebook-events";
+import { getPage, type DeckPartRoomUnsaved, type PageItem } from "../../../lib/notebook-sdk";
+import { usePartRoomsUnsaved } from "../../../lib/collab/usePartRoomsUnsaved";
+import { partRoomIssues } from "../partRoomIssues";
 import {
   isLosslessDurableNativeSaveReceipt,
   readNativeSaveReceiptSnapshot,
@@ -53,10 +55,16 @@ interface ImportedEditableStatusBarProps {
   /** Take the reader to a declined change. With it, each declined change
    * is its own row with a "Go to" action; without it they are one list. */
   onLocate?: (target: DeclinedChangeTarget) => void;
+  /** Whether the page's last write left changes of the page out of its file
+   * (a write that failed, or wrote nothing): the window says it, with a way to
+   * a file that has them. */
+  onFileWriteLost?: (lost: boolean) => void;
 }
 
 type StatusState =
-  | { kind: "loading" | "empty" | "error" }
+  | { kind: "loading" | "error" }
+  /** Nothing to say of an import; the page as read, when it was (its rooms' notes are still said). */
+  | { kind: "empty"; page?: PageItem | null }
   
 
 
@@ -121,19 +129,46 @@ export default function ImportedEditableStatusBar(
       key={JSON.stringify([props.notebookId, props.pageId])}
       pageId={props.pageId}
       notebookId={props.notebookId}
+      pageType={props.pageType}
       onLocate={props.onLocate}
+      onFileWriteLost={props.onFileWriteLost}
     />
   );
+}
+
+const readPartRoomsPage = (id: string) => getPage(id, { cache: "no-store" });
+const NO_ROOMS: readonly DeckPartRoomUnsaved[] = [];
+
+/**
+ * A Word document's rooms the server could not save into it, as the deck says
+ * its own (usePartRoomsUnsaved, partRoomIssues): a later part's refused room,
+ * with "Try saving again"; the page's own room's changes set aside, with
+ * "Restore these changes" and "Discard". Without this a document's were said
+ * to nobody.
+ */
+function documentRoomIssues(rooms: readonly DeckPartRoomUnsaved[], pageId: string, t: ReturnType<typeof useTranslations>): DocumentIssue[] {
+  return partRoomIssues(rooms, {
+    pageId,
+    t: (key, values) => t(key as never, values as never),
+    partLabel: () => t("importStatus.partRoomNotSaved"),
+    tell: (message) => { if (typeof window !== "undefined") window.alert(message); },
+    confirm: (message) => typeof window !== "undefined" && window.confirm(message),
+    formatTime: (at) => { const when = new Date(at); return Number.isNaN(when.getTime()) ? at : when.toLocaleString(); },
+  });
 }
 
 function ImportedEditableIssueScope({
   pageId,
   notebookId,
+  pageType,
   onLocate,
+  onFileWriteLost,
 }: {
   pageId: string;
   notebookId: string;
+  pageType?: string | null;
   onLocate?: (target: DeclinedChangeTarget) => void;
+  onFileWriteLost?: (lost: boolean) => void;
 }) {
   const t = useTranslations("console-notebooks");
   const [state, setState] = useState<StatusState>({ kind: "loading" });
@@ -229,7 +264,7 @@ function ImportedEditableIssueScope({
           setState(
             page && readPageImportLosses(undefined, page.content_json).length
               ? { kind: "page-only", page }
-              : { kind: "empty" },
+              : { kind: "empty", page },
           );
           return;
         }
@@ -339,6 +374,16 @@ function ImportedEditableIssueScope({
       scheduleLoad(ownSave);
     };
     window.addEventListener(NOTEBOOK_PAGES_CHANGED_EVENT, handlePagesChanged);
+    // The page saved elsewhere, or its file written by the office worker after
+    // the save (a workbook's package that failed, or wrote again after
+    // failing: workbook_package_backlog tells the page's windows): its write
+    // state is read again. Before, a failure there showed only at this
+    
+    const handleRemoteSaved = (event: Event) => {
+      const detail = (event as CustomEvent<{ pageId?: unknown }>).detail;
+      if (detail?.pageId === pageId) scheduleLoad(true);
+    };
+    window.addEventListener(PAGE_REMOTE_SAVED_EVENT, handleRemoteSaved);
     return () => {
       cancelled = true;
       request?.abort();
@@ -347,6 +392,7 @@ function ImportedEditableIssueScope({
         NOTEBOOK_PAGES_CHANGED_EVENT,
         handlePagesChanged,
       );
+      window.removeEventListener(PAGE_REMOTE_SAVED_EVENT, handleRemoteSaved);
     };
   }, [notebookId, pageId]);
 
@@ -362,6 +408,11 @@ function ImportedEditableIssueScope({
   // A partial write-back on the screen (an object or part left out of the
   // file, a save the file did not take): what the 监控 page counts as shown.
   const shownPartial = issues.some((issue) => PARTIAL_ISSUE.test(issue.key));
+  const fileWriteLost = issues.some((issue) => issue.key === "patchback");
+  useEffect(() => {
+    onFileWriteLost?.(fileWriteLost);
+    return () => onFileWriteLost?.(false);
+  }, [fileWriteLost, onFileWriteLost]);
   const shownPageType = state.kind === "ready" || state.kind === "page-only" ? state.page?.page_type : null;
   const shownReceipt =
     state.kind === "ready" || state.kind === "page-only" ? state.page?.editable_page_patchback ?? null : null;
@@ -383,7 +434,19 @@ function ImportedEditableIssueScope({
       },
     });
   }, [shownPartial, pageId, shownPageType, shownReceipt]);
-  const visibleIssues = [...issues];
+  // A deck says its own (PresentationWindow): only a document's are said here.
+  // The page as the bar read it, whatever it found of an import: a page
+  // nothing was imported into ("empty") still lists its rooms' notes, and a
+  // room set aside while the page was closed is told by nothing else on
+  // reopening.
+  const heldPage = state.kind === "ready" || state.kind === "page-only" || state.kind === "empty" ? state.page ?? null : null;
+  const documentPage = pageType === "document";
+  const partRoomsUnsaved = usePartRoomsUnsaved(
+    documentPage ? pageId : null,
+    documentPage && heldPage?.id === pageId ? heldPage.deck_part_rooms_unsaved ?? NO_ROOMS : undefined,
+    readPartRoomsPage,
+  );
+  const visibleIssues = [...issues, ...documentRoomIssues(partRoomsUnsaved, pageId, t)];
   if (
     state.kind === "error" ||
     (state.kind === "ready" && state.verificationFailed)

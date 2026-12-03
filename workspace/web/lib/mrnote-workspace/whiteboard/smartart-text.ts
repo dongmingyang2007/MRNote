@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { SmartArtTextNode } from "./events";
 
 /** A layout's sample items and their outline levels as the board's text tree (level 0 the roots). */
@@ -19,6 +22,7 @@ export function smartArtTree(items: readonly string[], levels?: readonly number[
     node.children.length ? { text: node.text, children: (node.children as { text: string; children: unknown[] }[]).map(clean) } : { text: node.text };
   return roots.map(clean);
 }
+
 
 type TextTreeNode = { text?: unknown; children?: unknown };
 export function flattenSmartArt(nodes: unknown): { items: string[]; levels: number[] } {

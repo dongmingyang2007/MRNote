@@ -1,14 +1,19 @@
-
 "use client";
 
-/**
- * The sidebar's Calendar tab above its Upcoming list: the calendar's own small
- * month (a dot under a day with something on it; a day opens the calendar
- * there) and its calendar list (the calendars, then the usage layer), as
- * components (CalendarMiniMonth, CalendarSourceToggle); the list is the same
- * choice the calendar keeps, said both ways while both are open.
- */
 
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -139,10 +144,10 @@ export function SidebarCalendarPane({ onOpenCalendar }: { readonly onOpenCalenda
       <div className={styles.monthHead}>
         <strong>{monthLabel}</strong>
         <button type="button" aria-label={t("dashboard.calendar.previous")} title={t("dashboard.calendar.previous")} onClick={() => setMonthDate((current) => shiftMonth(current, -1))}>
-          <ChevronLeft size={14} aria-hidden="true" />
+          <ChevronLeft appearance="symbol" size={14} aria-hidden="true" />
         </button>
         <button type="button" aria-label={t("dashboard.calendar.next")} title={t("dashboard.calendar.next")} onClick={() => setMonthDate((current) => shiftMonth(current, 1))}>
-          <ChevronRight size={14} aria-hidden="true" />
+          <ChevronRight appearance="symbol" size={14} aria-hidden="true" />
         </button>
       </div>
       <CalendarMiniMonth
@@ -160,7 +165,6 @@ export function SidebarCalendarPane({ onOpenCalendar }: { readonly onOpenCalenda
         {CALENDAR_SOURCE_FILTERS.filter((source) => source !== "activity").map((source) => (
           <CalendarSourceToggle key={source} source={source} active={sources.includes(source)} onToggle={toggle} />
         ))}
-        <h3>{t("dashboard.calendar.layers")}</h3>
         <CalendarSourceToggle source="activity" active={sources.includes("activity")} onToggle={toggle} />
       </div>
     </div>

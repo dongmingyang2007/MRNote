@@ -29,6 +29,10 @@
  */
 
 import {
+  normalizeOfficePictureFillTile,
+  type OfficePictureFillTile,
+} from "../office-picture-fill-options";
+import {
   fetchSmartArtSlotMedia,
   smartArtSlotMediaAddress,
   type SmartArtSlotMedia,
@@ -54,6 +58,12 @@ export interface PreservedSlotPicture {
    * ({@link officeCropToFillRect}).
    */
   readonly cropToFill?: true;
+  /**
+   * The member's picture fill TILES the picture (`a:blipFill/a:tile`, a
+   * texture; reading row 1184): drawn at its own size, scaled, aligned and
+   * mirrored as the tile says, by the shared `officePictureFillPattern`.
+   */
+  readonly tile?: OfficePictureFillTile;
 }
 
 const ZERO_RECT: SlotPictureRect = { l: 0, t: 0, r: 0, b: 0 };
@@ -88,7 +98,15 @@ export function readPreservedSlotPicture(value: unknown): PreservedSlotPicture |
   const fillRect = readRect(record.fillRect);
   const srcRect = readRect(record.srcRect);
   if (!fillRect || !srcRect) return null;
-  return { embed, fillRect, srcRect, ...(record.cropToFill === true ? { cropToFill: true as const } : {}) };
+  const tile = record.tile === undefined ? undefined : normalizeOfficePictureFillTile(record.tile);
+  if (tile === null) return null;
+  return {
+    embed,
+    fillRect,
+    srcRect,
+    ...(record.cropToFill === true ? { cropToFill: true as const } : {}),
+    ...(tile ? { tile } : {}),
+  };
 }
 
 

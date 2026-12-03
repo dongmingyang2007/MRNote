@@ -48,8 +48,11 @@ import {
   FLOAT_BOTH_SIDES_ATTR,
   FLOAT_BOTH_SIDES_MIN_STRIP_PX,
   FLOAT_SHADOW_ELEMENT_ATTR,
+  FLOAT_SHADOW_PIECE_ATTR,
   FLOAT_SHADOW_SPEC_ATTR,
   FLOAT_WRAP_DISTANCES_ATTR,
+  floatShadowCssText,
+  type FloatShadowPiece,
   type FloatShadowSpec,
   createFloatBandLineSwapPlugin,
   createFloatBothSidesWrapPlugin,
@@ -111,7 +114,56 @@ import { InkAtRest } from "./paged/inkAtRest";
 import { inkPointerArbiter } from "../../../../lib/ink-pointer-policy";
 import { SHEET_DORMANT_ATTR } from "./paged/sheetDormancy";
 import { measureOutsideEditorObservation } from "./documentLayoutStatus";
-import { COLUMN_BAND_EXCLUSION_ATTR, COLUMN_REGIONS_ATTR, FLOAT_HOST_BEFORE_ATTR, unequalColumnPlacementForBlock, type UnequalColumnPlacement } from "./paged/unequalColumnProjection";
+import { collapseUnequalColumnMargins, COLUMN_BAND_EXCLUSION_ATTR, COLUMN_REGIONS_ATTR, FLOAT_HOST_BEFORE_ATTR, onProjectedTrackSheet, PROJECTED_OVERLAY_MOVED_EVENT, REGION_BAND_HOST_NEXT_ATTR, REGION_BAND_HOST_PREVIOUS_ATTR, regionBandOverHostOff, TRACK_WRAP_ATTR, trackFloatAnchorOf, UNEQUAL_COLUMN_FLOW_ATTR, unequalColumnPlacementForBlock, type UnequalColumnPlacement } from "./paged/unequalColumnProjection";
+
+/** An overlay text box's wrapper held at a projected sheet's left edge (see applyPlacement). */
+const FLOAT_OVERLAY_LEFT_PINNED_ATTR = "data-float-overlay-left-pinned";
+
+/** `window.__docsOverlayLeftPinOff = true` (A/B): an overlay text box on a
+ * sheet of projected columns is placed from where its wrapper stands, as before. */
+function overlayLeftPinOff(): boolean {
+  return typeof window !== "undefined" &&
+    (window as Window & { __docsOverlayLeftPinOff?: boolean }).__docsOverlayLeftPinOff === true;
+}
+
+/**
+ * Give an overlay text box's wrapper its style (`overlay`; otherwise take
+ * back what this gave it) and say where its box starts on the sheet when
+ * that is known without measuring it: `null` means measure it.
+ *
+ * On a sheet of projected columns every block stands where its track puts
+ * it (`left` from the sheet's slot properties), and the projector may move
+ * an overlay's empty wrapper to another column after this pass measured it.
+ * The frame's offset was taken from where the wrapper stood: moved a column
+ * on, the frame went with it, its column's offset counted a second time over
+ * the page point it was placed at (R457-D83's "Textbox 1218", posH page
+ * 520 px: drawn at 1070 px on a 720 px sheet when its wrapper went from the
+ * margin to the second column, 6 table rows past the paper). There the
+ * wrapper is held at the sheet's left edge and the frame placed from that
+ * edge: the page point, whichever column the wrapper is in.
+ *
+ * Written only when it is not that already: cleared and set back on every
+ * pass, the cover's text box marked its sheet changed each time (the page
+ * ledger then laid the book out from its first page, every background step).
+ */
+export function holdOverlayWrapper(wrapper: HTMLElement, sheet: HTMLElement | null, overlay: boolean): number | null {
+  const hold = overlay && sheet !== null && sheet.getAttribute(UNEQUAL_COLUMN_FLOW_ATTR) === "true" && !overlayLeftPinOff();
+  if (!hold && wrapper.hasAttribute(FLOAT_OVERLAY_LEFT_PINNED_ATTR)) {
+    wrapper.removeAttribute(FLOAT_OVERLAY_LEFT_PINNED_ATTR);
+    wrapper.style.removeProperty("left");
+  }
+  if (!overlay) return null;
+  if (wrapper.style.length !== (hold ? 2 : 1) || wrapper.style.position !== "relative" || (hold && wrapper.style.left !== "0px")) {
+    wrapper.style.cssText = "";
+    wrapper.style.position = "relative";
+    if (hold) wrapper.style.left = "0px";
+  }
+  if (!hold || !sheet) return null;
+  if (!wrapper.hasAttribute(FLOAT_OVERLAY_LEFT_PINNED_ATTR)) wrapper.setAttribute(FLOAT_OVERLAY_LEFT_PINNED_ATTR, "true");
+  // Held at the sheet's left, the wrapper's box starts at its padding edge.
+  return sheet.clientLeft;
+}
+import { floatHostParagraphAnchor } from "./floatHostParagraph";
 import { TextBoxFrameChromeView, recordTextBoxFramePaint } from "./textBoxFrameChrome";
 import { requestQuietFrame } from "../../../../lib/canvas-gesture";
 
@@ -436,6 +488,26 @@ function applyPicturePlacement(
   // pass measured it again while the plans of pages 6-14 went between two
   // layouts. `window.__docsSteadyPictureDropOff = true` writes each reading
   // for pictures only, as before (A/B).
+  // A wrapped picture on a sheet whose columns the projector lays out: the
+  // projector places it from its anchor (its paragraph's column and top) and
+  // the flow there is the projector's, every block absolute in its track.
+  // Placed here too, it was given a margin from where its paragraph had stood
+  // before the projection, which the columns then read as its space before:
+  // the picture moved, the page took its blocks another way, and the next
+  // pass wrote another margin (R494-D36's author photos, 3 -> 694 px).
+  if (mode === "float" && wrapper.parentElement === sheet && onProjectedTrackSheet(wrapper)) {
+    wrapper.dataset.floatMode = "float";
+    wrapper.removeAttribute(FLOAT_BOTH_SIDES_ATTR);
+    wrapper.removeAttribute(FLOAT_SHADOW_SPEC_ATTR);
+    clearOverlayOffsets(wrapper);
+    const placed: string[] = [];
+    for (const [property, value] of [["float", "none"], ["clear", "none"], ["margin", "0px"], ["shape-outside", "none"]] as const) {
+      if (wrapper.style.getPropertyValue(property) !== value) wrapper.style.setProperty(property, value);
+      placed.push(`${property}:${value}`);
+    }
+    if (wrapper.getAttribute(PICTURE_FLOAT_CSS_ATTR) !== placed.join(";")) wrapper.setAttribute(PICTURE_FLOAT_CSS_ATTR, placed.join(";"));
+    return;
+  }
   const steadyPictureDropOff = typeof window !== "undefined" &&
     (window as Window & { __docsSteadyPictureDropOff?: boolean }).__docsSteadyPictureDropOff === true;
   const inFlowTopPx = wrapper.style.position === "relative" && !steadyPictureDropOff ? Number.parseFloat(wrapper.style.marginTop) : Number.NaN;
@@ -547,6 +619,34 @@ function applyPicturePlacement(
     // margin takes it (R89-D29: a 9pt strip left of a full-width drawing
     // set one letter a line down the page).
     const stripMinPx = floatTextStripMinPx(geometry.keepOnPage);
+    // Room for text on neither side (a picture as wide as the column or
+    // wider, R538-D09's 567 pt diagrams 44 pt into the left margin of a
+    // 453 pt column): Word keeps the picture's size and place and sets every
+    // line below it. Held to the column's width by `max-width: 100%` and
+    // floated to the side its centre leans to, it was drawn 453 pt wide,
+    // 110 pt right of its place, and the next heading ran down a strip left
+    // of it (21 pages, Word 16). Its margin box is now the column, the
+    // picture at its own size inside it.
+    // Square only: a tight or through outline may leave a line room where the
+    // box does not (R509-D22, a tight 7.1" chart: Word 39 pages, every line
+    // under it 40).
+    const wide = single && anchor.wrap.kind === "square" && !wideFloatKeepsSizeOff() ? wideFloatBox(placement, distances, geometry.marginLeftPx, contentRight, stripMinPx) : null;
+    if (wide) {
+      set("float", "left");
+      set("max-width", "none");
+      set("width", `${wide.widthPx}px`);
+      set("margin-left", `${wide.marginLeftPx}px`);
+      set("margin-right", `${wide.marginRightPx}px`);
+      set("shape-outside", "none");
+      set("shape-margin", "0px");
+      wrapper.setAttribute(WIDE_FLOAT_ATTR, "true");
+      wrapper.setAttribute(PICTURE_FLOAT_CSS_ATTR, declarations.join(";"));
+      return;
+    }
+    if (wrapper.hasAttribute(WIDE_FLOAT_ATTR)) {
+      wrapper.removeAttribute(WIDE_FLOAT_ATTR);
+      wrapper.style.removeProperty("width");
+    }
     if (side === "left") {
       // Negative into the page margin where Word draws it there (kept on
       // the paper by `keepFloatOnPage`).
@@ -566,6 +666,40 @@ function applyPicturePlacement(
     set("shape-margin", shape ? `${Math.max(distances.leftPx, distances.rightPx)}px` : "0px");
   }
   wrapper.setAttribute(PICTURE_FLOAT_CSS_ATTR, declarations.join(";"));
+}
+
+/** `window.__docsWideFloatKeepsSizeOff = true` (A/B): a square-wrapped
+ * picture with no room for text beside it is held to the column's width and
+ * floated to a side, as before. */
+const WIDE_FLOAT_ATTR = "data-float-wide";
+
+/**
+ * A square-wrapped picture with room for text on neither side (each strip
+ * beside it, its wrap distance off, narrower than Word's least text strip):
+ * floated in the flow at its own size and place, its margin box exactly the
+ * column (negative margins where it runs into the page margins), so no line
+ * stands beside it. Null when text fits on a side.
+ */
+export function wideFloatBox(
+  placement: { leftPx: number; widthPx: number },
+  distances: { leftPx: number; rightPx: number },
+  contentLeftPx: number,
+  contentRightPx: number,
+  stripMinPx: number,
+): { widthPx: number; marginLeftPx: number; marginRightPx: number } | null {
+  const leftStripPx = placement.leftPx - distances.leftPx - contentLeftPx;
+  const rightStripPx = contentRightPx - (placement.leftPx + placement.widthPx + distances.rightPx);
+  if (!(leftStripPx < stripMinPx && rightStripPx < stripMinPx)) return null;
+  if (!(placement.widthPx > contentRightPx - contentLeftPx - 2 * stripMinPx)) return null;
+  return {
+    widthPx: placement.widthPx,
+    marginLeftPx: placement.leftPx - contentLeftPx,
+    marginRightPx: contentRightPx - placement.leftPx - placement.widthPx,
+  };
+}
+
+function wideFloatKeepsSizeOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsWideFloatKeepsSizeOff?: boolean }).__docsWideFloatKeepsSizeOff === true;
 }
 
 /**
@@ -759,7 +893,7 @@ function layoutBandRuns(
   const bands = candidates.filter(
     (element) =>
       (element.matches(PICTURE_LIKE_FLOAT_SELECTOR) && element.dataset.floatMode === "band") ||
-      (element.tagName === "FIGURE" && element.getAttribute("data-float-band") === "true"),
+      (element.tagName === "FIGURE" && element.getAttribute("data-float-band") === "true" && element.dataset.bandFloat !== "true"),
   );
   const bandSet = new Set<Element>(bands);
   const isBand = (element: Element | null): element is HTMLElement =>
@@ -1097,7 +1231,7 @@ function layoutMixedBandRuns(
   const bands = candidates.filter(
     (element) =>
       (element.matches(PICTURE_LIKE_FLOAT_SELECTOR) && element.dataset.floatMode === "band") ||
-      (element.tagName === "FIGURE" && element.getAttribute("data-float-band") === "true"),
+      (element.tagName === "FIGURE" && element.getAttribute("data-float-band") === "true" && element.dataset.bandFloat !== "true"),
   );
   const starts = mixedBandRunStarts(bands, textBoxBands, hosts);
   const marked = new Set<HTMLElement>();
@@ -1320,6 +1454,391 @@ function bandHostTopPx(host: HTMLElement, scaleY: number): number {
   return host.getBoundingClientRect().top / scaleY - hostSpaceBeforePx(host);
 }
 
+/** Harness switch (`window.__docsShapeBandFloatOff = true`): a lone Top and
+ * Bottom shape stays a block the height of its drop and its shape, as before
+ * (an A/B of one build). */
+function shapeBandFloatOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsShapeBandFloatOff?: boolean }).__docsShapeBandFloatOff === true;
+}
+
+/** `window.__docsBandModeKeyOff = true` (A/B): a lone Top and Bottom shape
+ * is set as a float in every compatibility mode, as the float pass first did. */
+function bandModeKeyOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsBandModeKeyOff?: boolean }).__docsBandModeKeyOff === true;
+}
+
+/**
+ * Which lines a Top and Bottom shape anchored in a paragraph sends under its
+ * band, by the document's compatibility mode (Windows Word, synthetic probes
+ * docx-look/merged/synth/band: a 0.1 pt line in an empty exact-height
+ * paragraph between items, its band = drop + height + distB; distT does not
+ * count):
+ *
+ * - mode 15 (Word 2013 and later): only the text lines the band crosses. A
+ *   band in a paragraph's space before or after moves nothing (13.6 pt below
+ *   an 11.15 pt line: items 42.96 pt apart, as with no shape); one crossing
+ *   the next item's line sends that line under it (30 pt: +10.92 pt); one at
+ *   the paragraph's top sends its own line under it (0 pt: +0.1 pt).
+ * - mode 14 or earlier, and a file that states no mode (Word opens it in
+ *   compatibility mode): the anchor paragraph's lines go under the band
+ *   whatever they cross (13.6 pt: +13.68 pt), as the block in the flow draws.
+ *
+ * True for the first (the shape is set as a float as wide as the column,
+ * `floatShapeBandsAtTheirParagraphs`), false for the second (it stays the
+ * block before its paragraph). The page ledger reads the result off the page:
+ * a float is out of the vertical flow and the lines it pushes are its
+ * paragraph's height, so the ledger and the drawing agree by construction.
+ */
+export function topAndBottomBandCrossesOnly(wordCompatibilityMode: number | null | undefined): boolean {
+  if (bandModeKeyOff()) return true;
+  return typeof wordCompatibilityMode === "number" && wordCompatibilityMode >= 15;
+}
+
+/** A picture out of the flow or floated beside it: no block of the flow. */
+function isFloatedPicture(element: Element | null): boolean {
+  return element instanceof HTMLElement && element.matches(PICTURE_LIKE_FLOAT_SELECTOR) &&
+    (element.dataset.floatMode === "overlay" || element.dataset.floatMode === "float");
+}
+
+/**
+ * The paragraph a lone Top and Bottom shape is set at as a float, or null.
+ *
+ * Word places such a shape from its paragraph's top and moves below it only
+ * the lines its band crosses: the paragraph's lines above it, and every line
+ * it misses, stay where they are (ECMA-376 §20.4.2.20; corpus R494-D36, the
+ * IJMIT cover: a 0.1 pt rule 13.6 pt below an empty one-line paragraph, in
+ * its space after, moves nothing). As a block before or after its paragraph
+ * the band was charged its whole drop: each of the cover's six rules pushed
+ * the next item down by its drop, 20-26 pt an item, and "View Crossmark data"
+ * went over to page 2. A float as wide as the column whose shape starts at the
+ * band does what Word does: a line beside its empty top keeps the full width,
+ * a line the band crosses has no room and goes under it.
+ *
+ * Only a band standing alone next to its paragraph on a one-column page:
+ * runs of bands (`layoutBandRuns`, `layoutMixedBandRuns`), cells, column
+ * regions and headers keep their own layouts.
+ */
+function shapeBandFloatHost(
+  band: HTMLElement,
+  hosts: Map<string, HTMLElement>,
+  keepOnPage: FloatKeepOnPage,
+  onRegionSheet = false,
+): HTMLElement | null {
+  if (shapeBandFloatOff() || keepOnPage.headerFooter) return null;
+  if (!topAndBottomBandCrossesOnly(keepOnPage.wordCompatibilityMode)) return null;
+  if (!band.matches('figure[data-document-shape][data-float-band="true"]') || band.closest("td, th")) return null;
+  if (band.hasAttribute(BAND_RUN_ATTR)) return null;
+  const sheet = band.parentElement;
+  if (!sheet?.matches("article[data-page-sheet]") || sheet.hasAttribute(COLUMN_REGIONS_ATTR) !== onRegionSheet) return null;
+  if (Number.parseInt(getComputedStyle(sheet).columnCount, 10) > 1) return null;
+  const host = band.dataset.floatHostAnchor ? hosts.get(band.dataset.floatHostAnchor) : null;
+  if (!host || host.parentElement !== sheet || host.tagName !== "P") return null;
+  const isBand = (element: Element | null) =>
+    element instanceof HTMLElement &&
+    (element.matches('figure[data-float-band="true"]') || element.dataset.floatMode === "band");
+  let next = band.nextElementSibling;
+  while (isFloatedPicture(next)) next = next!.nextElementSibling;
+  let previous = band.previousElementSibling;
+  while (isFloatedPicture(previous)) previous = previous!.previousElementSibling;
+  if (isBand(next) || isBand(previous)) return null;
+  if (next !== host && previous !== host) return null;
+  // Nor a band whose paragraph stands between it and another band (a run
+  // with a paragraph between its bands, `layoutMixedBandRuns`).
+  let beyond = next === host ? host.nextElementSibling : host.previousElementSibling;
+  while (isFloatedPicture(beyond)) beyond = next === host ? beyond!.nextElementSibling : beyond!.previousElementSibling;
+  return isBand(beyond) ? null : host;
+}
+
+/** The block before a band in its sheet, floated pictures passed over. */
+function previousFlowBlock(band: HTMLElement): Element | null {
+  let previous = band.previousElementSibling;
+  while (isFloatedPicture(previous)) previous = previous!.previousElementSibling;
+  return previous;
+}
+
+/** `window.__docsBandPaintedBeforeOff = true` (A/B): the float measures its
+ * drop from above the paragraph's whole space before, as `bandHostTopPx`. */
+function bandPaintedBeforeOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsBandPaintedBeforeOff?: boolean }).__docsBandPaintedBeforeOff === true;
+}
+
+/**
+ * Where a lone Top and Bottom shape's drop is measured from: the paragraph's
+ * top above the space before it PAINTS. A space before the space after the
+ * paragraph above already covers paints nothing (Word overlaps the two), and
+ * the drop is measured from the line's own top (Windows Word, mode 15,
+ * synth/band/band4: a separator with 6 pt before under an item with 8 pt
+ * after, lines 1, 3 and 8 pt below its top each sent its line under them,
+ * +1.08, +3.12, +8.04 pt -- from above the 6 pt they would all have missed
+ * it). `bandHostTopPx` took the whole space before off, so on the IJMIT
+ * covers each rule stood 6 pt too high and missed the item line Word sends
+ * under it ("Submit your article", R491-D01: 6.7 pt).
+ */
+function bandFloatHostTopPx(host: HTMLElement, scaleY: number): number {
+  if (bandPaintedBeforeOff()) return bandHostTopPx(host, scaleY);
+  const ownBefore = hostSpaceBeforePx(host);
+  let previous = host.previousElementSibling;
+  while (previous instanceof HTMLElement && (isFloatedPicture(previous) || previous.dataset.bandFloat === "true")) {
+    previous = previous.previousElementSibling;
+  }
+  const afterAbove = previous instanceof HTMLElement ? Number.parseFloat(getComputedStyle(previous).marginBottom) || 0 : 0;
+  const painted = Math.max(0, ownBefore - Math.max(0, afterAbove));
+  return host.getBoundingClientRect().top / scaleY - painted;
+}
+
+/** Whether a band's own box is taller than its sheet's body (min height
+ * less the top and bottom padding). Read from the box as it stands, which
+ * neither the float nor its margin changes the height of. */
+function bandTallerThanBody(band: HTMLElement, host: HTMLElement | null = null): boolean {
+  const sheet = band.parentElement;
+  if (!sheet) return false;
+  const style = getComputedStyle(sheet);
+  const bodyPx = (Number.parseFloat(style.minHeight) || 0) - (Number.parseFloat(style.paddingTop) || 0) - (Number.parseFloat(style.paddingBottom) || 0);
+  if (!(bodyPx > 0)) return false;
+  const scaleY = paginationLayoutScale(band).y || 1;
+  // With the paragraph before it that it is drawn from: the two are kept on
+  // one page (ledgerAtoms `bandOfPrevious` when they are taller than the
+  // body), the band under the paragraph. Set as a float from the paragraph's
+  // top only on the sheet they share, a 696 pt figure under its 16 pt
+  // paragraph (R533-D28's Group 11, 698 pt body) was a float on one pass and
+  // a block on the next, and the pages after it went between three openings.
+  const hostPx = host && !bandPairAnyHeightOff() ? host.getBoundingClientRect().height / scaleY : 0;
+  return (band.getBoundingClientRect().height / scaleY) + hostPx > bodyPx + 0.5;
+}
+
+/** `window.__docsBandPairFloatOff = true` (A/B): only a band itself taller
+ * than the body stays a block (3e6b06b2cb6). */
+function bandPairAnyHeightOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsBandPairFloatOff?: boolean }).__docsBandPairFloatOff === true;
+}
+
+function bandWithHostOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsBandWithHostOff?: boolean }).__docsBandWithHostOff === true;
+}
+
+/** Takes back what `floatShapeBandsAtTheirParagraphs` wrote. */
+function clearShapeBandFloat(band: HTMLElement): void {
+  if (band.dataset.bandFloat !== "true") return;
+  delete band.dataset.bandFloat;
+  for (const property of ["float", "marginTop", "shapeOutside"] as const) band.style[property] = "";
+}
+
+/** Writes `value` px unless the one written is the same within the layout's rounding. */
+function setSteadyPx(band: HTMLElement, property: "marginTop", value: number): void {
+  const applied = Number.parseFloat(band.style[property]);
+  if (band.style[property].endsWith("px") && Number.isFinite(applied) && Math.abs(applied - value) <= STEADY_DROP_PX) return;
+  band.style[property] = `${Math.round(value * 64) / 64}px`;
+}
+
+/**
+ * Each lone Top and Bottom shape at its paragraph set as a float there
+ * (`shapeBandFloatHost`): its stage's top at the paragraph's top (above its
+ * space before, `bandHostTopPx`), the shape inside the stage at its drop, and
+ * the float's wrap shape starting at the shape. The paragraph's own box does
+ * not move with the float, so nothing read here feeds back into the next pass.
+ */
+export function floatShapeBandsAtTheirParagraphs(
+  candidates: readonly HTMLElement[],
+  hosts: Map<string, HTMLElement>,
+  keepOnPage: FloatKeepOnPage,
+  unobserved: (write: () => void) => void = (write) => write(),
+): void {
+  const crossable = new Set<HTMLElement>();
+  const pushes = new Map<HTMLElement, number>();
+  for (const band of candidates) {
+    if (band.tagName !== "FIGURE") continue;
+    // On a page of column regions the projector places every block: the
+    // band is told that its paragraph is the next block, and stands over it
+    // there (unequalColumnProjection REGION_BAND_HOST_NEXT_ATTR).
+    if (band.parentElement?.hasAttribute(COLUMN_REGIONS_ATTR)) {
+      clearShapeBandFloat(band);
+      const regionHost = regionBandOverHostOff() ? null : shapeBandFloatHost(band, hosts, keepOnPage, true);
+      if (regionHost && band.nextElementSibling === regionHost) {
+        if (band.getAttribute(REGION_BAND_HOST_NEXT_ATTR) !== "true") band.setAttribute(REGION_BAND_HOST_NEXT_ATTR, "true");
+      } else if (band.hasAttribute(REGION_BAND_HOST_NEXT_ATTR)) {
+        band.removeAttribute(REGION_BAND_HOST_NEXT_ATTR);
+      }
+      // Or the block before it: drawn from that paragraph's top
+      // (unequalColumnProjection REGION_BAND_HOST_PREVIOUS_ATTR).
+      if (regionHost && band.previousElementSibling === regionHost) {
+        if (band.getAttribute(REGION_BAND_HOST_PREVIOUS_ATTR) !== "true") band.setAttribute(REGION_BAND_HOST_PREVIOUS_ATTR, "true");
+      } else if (band.hasAttribute(REGION_BAND_HOST_PREVIOUS_ATTR)) {
+        band.removeAttribute(REGION_BAND_HOST_PREVIOUS_ATTR);
+      }
+      continue;
+    }
+    if (band.hasAttribute(REGION_BAND_HOST_NEXT_ATTR)) band.removeAttribute(REGION_BAND_HOST_NEXT_ATTR);
+    if (band.hasAttribute(REGION_BAND_HOST_PREVIOUS_ATTR)) band.removeAttribute(REGION_BAND_HOST_PREVIOUS_ATTR);
+    const host = shapeBandFloatHost(band, hosts, keepOnPage);
+    const shape = host ? band.querySelector<HTMLElement>(":scope > div > [data-document-shape-canvas]") : null;
+    if (!host || !shape) {
+      clearShapeBandFloat(band);
+      continue;
+    }
+    // A band taller than the page's body stays a block of the flow after its
+    // paragraph: set as a float from the paragraph's top, the paragraphs
+    // after it stood under it on the same page, past the foot, and the page
+    // planner cut them there (R533-D28: a 714 pt figure group in a 698 pt
+    // body; Word gives it and its empty paragraph the page and opens the next
+    // with the text). The planner keeps it with its paragraph
+    // (ledgerAtoms `bandOfPrevious`). `window.__docsBandWithHostOff = true`:
+    // set as a float whatever its height, as before.
+    if (!bandWithHostOff() && bandTallerThanBody(band, previousFlowBlock(band) === host ? host : null)) {
+      clearShapeBandFloat(band);
+      continue;
+    }
+    if (band.dataset.bandLift === "true") delete band.dataset.bandLift;
+    band.dataset.bandFloat = "true";
+    if (band.style.float !== "left") band.style.float = "left";
+    const scaleY = paginationLayoutScale(band).y || 1;
+    // A float's own margin moves only its box: its place in the flow is its
+    // box less that margin.
+    const appliedTop = band.style.marginTop.endsWith("px") ? Number.parseFloat(band.style.marginTop) || 0 : 0;
+    const flowTop = band.getBoundingClientRect().top / scaleY - appliedTop;
+    const hostTop = bandFloatHostTopPx(host, scaleY);
+    setSteadyPx(band, "marginTop", hostTop - flowTop);
+    // The wrap shape over the margin box (which starts at the flow place):
+    // from the shape down to the stage's foot.
+    const offsetPx = Math.max(0, Number.parseFloat(shape.style.marginTop) || 0);
+    const insetPx = Math.max(0, Math.round((hostTop + offsetPx - flowTop) * 64) / 64);
+    const shapeOutside = `inset(${insetPx}px 0px 0px)`;
+    if (band.style.shapeOutside !== shapeOutside) band.style.shapeOutside = shapeOutside;
+    if (!bandEmptyLinesOff()) {
+      // The band's shape, from what is known of it (its drop and its own
+      // box, not what a picture beside it has loaded): from the shape's top
+      // to the stage's foot (its distance below included).
+      const shapeTopPx = hostTop + offsetPx;
+      const bandBottomPx = hostTop + (band.getBoundingClientRect().height / scaleY);
+      for (const empty of emptyLinesUnderBand(band, host)) {
+        crossable.add(empty);
+        pushes.set(empty, Math.max(pushes.get(empty) ?? 0, emptyLinePushPx(empty, scaleY, shapeTopPx, bandBottomPx)));
+      }
+    }
+  }
+  // Marked by what follows the band, never by where it is drawn: a line the
+  // band then moves stays marked, and the next pass reads the same.
+  const sheets = new Set<Element>();
+  for (const band of candidates) if (band.parentElement) sheets.add(band.parentElement);
+  // The paragraphs are ProseMirror's own nodes (the bands are node views
+  // that ignore attribute writes): written under the editor's DOM observer,
+  // the mark and the push read as an edit of the paragraph, which ProseMirror
+  // drew again without them. The line stood beside the band on one pass and
+  // under it on the next, and the page after R533-D28's Group 21 opened at
+  // "roughness [40]" (Word) or a paragraph later, by turns, while typing
+  // (`unobserved`: the layout pass writes them with the observer stopped).
+  unobserved(() => {
+    for (const sheet of sheets) {
+      for (const element of Array.from(sheet.querySelectorAll<HTMLElement>(`:scope > [${BAND_EMPTY_LINE_ATTR}]`))) {
+        if (crossable.has(element)) continue;
+        element.removeAttribute(BAND_EMPTY_LINE_ATTR);
+        setEmptyLinePush(element, 0);
+      }
+    }
+    for (const element of crossable) {
+      if (element.getAttribute(BAND_EMPTY_LINE_ATTR) !== "true") element.setAttribute(BAND_EMPTY_LINE_ATTR, "true");
+      setEmptyLinePush(element, pushes.get(element) ?? 0);
+    }
+  });
+}
+
+/** `window.__docsBandEmptyLineObservedOn = true` (A/B): the empty lines'
+ * marks and pushes are written under the editor's DOM observer, as before. */
+function bandEmptyLineObservedOn(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsBandEmptyLineObservedOn?: boolean }).__docsBandEmptyLineObservedOn === true;
+}
+
+/**
+ * How far Word moves an empty paragraph's line that a Top and Bottom band
+ * crosses: to the band's foot, when the band's shape (its top to the stage's
+ * foot) and the line's own box (where it stands before this push) overlap
+ * at all; 0 otherwise. Word's rule, measured (Windows Word, mode 15,
+ * synth/band/band4-5: a line 1, 3 or 8 pt into the line moved it +1.08,
+ * +3.12, +8.04 pt). Computed, not left to CSS: an empty line asks no width,
+ * so no float moves it, and one asked the whole width was moved by any float
+ * beside it -- the logo beside R494-D36's separators, as its picture loaded
+ * or not (bp7: page 2 at 124, 140 or 163 px in three openings).
+ */
+function emptyLinePushPx(empty: HTMLElement, scaleY: number, shapeTopPx: number, bandBottomPx: number): number {
+  const rect = empty.getBoundingClientRect();
+  const style = getComputedStyle(empty);
+  const padTop = Number.parseFloat(style.paddingTop) || 0;
+  const padBottom = Number.parseFloat(style.paddingBottom) || 0;
+  const applied = Number.parseFloat(empty.dataset.bandEmptyPush ?? "") || 0;
+  const lineTop = rect.top / scaleY + padTop - applied;
+  // Its one line: the box less its padding, or the line height when that is
+  // less (a float beside it may have moved the line down inside the box).
+  // (A length only: a unitless line height reads as its factor, "1".)
+  const lineHeightPx = style.lineHeight.endsWith("px") ? Number.parseFloat(style.lineHeight) : Number.NaN;
+  const boxLinePx = rect.height / scaleY - padTop - padBottom;
+  const lineBottom = lineTop + (Number.isFinite(lineHeightPx) && lineHeightPx > 0 ? Math.min(boxLinePx, lineHeightPx) : boxLinePx);
+  if (!(lineBottom > lineTop)) return 0;
+  const crosses = shapeTopPx < lineBottom - 0.5 && bandBottomPx > lineTop + 0.5;
+  return crosses ? Math.max(0, bandBottomPx - lineTop) : 0;
+}
+
+/** The push as the paragraph's own space above its line (padding, its own
+ * space before untouched), set only when it changes by more than the steady
+ * tolerance; recorded so the next pass reads the line where it stood. */
+function setEmptyLinePush(element: HTMLElement, px: number): void {
+  const applied = Number.parseFloat(element.dataset.bandEmptyPush ?? "");
+  if (!(px > 0.25)) {
+    if (element.dataset.bandEmptyPush !== undefined) {
+      element.style.removeProperty("padding-top");
+      delete element.dataset.bandEmptyPush;
+    }
+    return;
+  }
+  if (Number.isFinite(applied) && Math.abs(applied - px) <= STEADY_DROP_PX) return;
+  const value = Math.round(px * 64) / 64;
+  element.style.paddingTop = `${value}px`;
+  element.dataset.bandEmptyPush = String(value);
+}
+
+/** On an empty paragraph a Top and Bottom float may cross (marked by
+ * structure, `emptyLinesUnderBand`); the line it crosses is moved under it
+ * by `emptyLinePushPx`. */
+export const BAND_EMPTY_LINE_ATTR = "data-band-empty-line";
+
+/** `window.__docsBandEmptyLinesOff = true` (A/B): an empty paragraph's line
+ * stays beside a Top and Bottom float that crosses it, as before. */
+function bandEmptyLinesOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsBandEmptyLinesOff?: boolean }).__docsBandEmptyLinesOff === true;
+}
+
+/**
+ * The empty paragraphs a lone Top and Bottom float may cross: its host when
+ * it is empty, and the empty paragraphs after the host up to the next one
+ * with something in it (or the next band).
+ *
+ * Word sends an empty paragraph's line under a band that crosses it, as it
+ * sends a line of words (Windows Word, mode 15, synth/band/band4 and band5:
+ * a line 1, 3 or 8 pt into an empty separator's line moved the separator
+ * +1.08, +3.12, +8.04 pt; one across the first or second of three empty
+ * lines after an item moved them +0.72 and +2.16 pt). A float pushes only
+ * the line boxes it leaves no room for, and an empty paragraph's line needs
+ * none: it stayed beside the band, and on the IJMIT covers each such line
+ * Word moved stood above Word's, 9-30 pt by "Full Terms" (R494-D36, R491-D01).
+ */
+function emptyLinesUnderBand(band: HTMLElement, host: HTMLElement): HTMLElement[] {
+  const empty = (element: Element | null): element is HTMLElement =>
+    element instanceof HTMLElement && element.tagName === "P" && !(element.textContent ?? "").trim() &&
+    !element.querySelector("img, svg, [data-float-mode], [data-document-shape]");
+  const isBand = (element: Element | null) =>
+    element instanceof HTMLElement && (element.matches('figure[data-float-band="true"]') || element.dataset.floatMode === "band");
+  const out: HTMLElement[] = [];
+  if (empty(host)) out.push(host);
+  let next = host.nextElementSibling;
+  while (next) {
+    // The band itself may follow its paragraph's pictures (R494-D36's
+    // "View Crossmark data": the paragraph, its logo, then the band).
+    if (next === band || isFloatedPicture(next)) { next = next.nextElementSibling; continue; }
+    if (isBand(next) || !empty(next)) break;
+    out.push(next);
+    next = next.nextElementSibling;
+  }
+  return out;
+}
+
 /**
  * A Top and Bottom shape set a line or more below its paragraph's top
  * follows that paragraph in the flow (the projection keeps the paragraph's
@@ -1331,6 +1850,8 @@ function bandHostTopPx(host: HTMLElement, scaleY: number): number {
  * inside its stage; the figure is pulled up by the difference.
  */
 function liftShapeBandToItsParagraphTop(band: HTMLElement, hosts: Map<string, HTMLElement>): void {
+  // A band set as a float at its paragraph keeps the margin that pass gave it.
+  if (band.dataset.bandFloat === "true") return;
   const lifted = band.dataset.bandLift === "true";
   const host = band.dataset.floatHostAnchor ? hosts.get(band.dataset.floatHostAnchor) : null;
   const shape = band.querySelector<HTMLElement>(":scope > div > [data-document-shape-canvas]");
@@ -1715,8 +2236,51 @@ function aboveFlowShadow(
 ): FloatShadowSpec | null {
   if (floatFlowMode(anchor) !== "float") return null;
   const placement = placeFloatOnPage(anchor, { ...geometry, flowTopPx });
-  if (placement.topPx - floatWrapDistancesPx(anchor).topPx >= originTopPx - 0.5) return null;
+  const distTopPx = floatWrapDistancesPx(anchor).topPx;
+  // A float standing beside its own paragraph's first line sends that line
+  // round it (Word: any overlap of the float's rectangle, its distances
+  // included, with a line's height wraps the line, synth/shadow/shadow1: 1 pt
+  // into the title's line wrapped it, edge to edge did not). Decided from the
+  // paragraph's top and its first line's height, which the shadow the
+  // decision puts into that paragraph does not move: read against where the
+  // float itself stands in the flow -- after the paragraph, a place the
+  // shadow moves -- it went one way, then the other, pass after pass
+  // (R494-D36 p2's title, the logo anchored 0.9 pt into it: origin read 67,
+  // 102, 123 px in one opening; one line or two at random, Word two).
+  if (!firstLineShadowOff()) {
+    const host = wrapper.dataset.floatHostAnchor ? hosts.get(wrapper.dataset.floatHostAnchor) : null;
+    if (host && host.closest("article[data-page-sheet]") === sheet && (host.compareDocumentPosition(wrapper) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) {
+      const firstLinePx = firstLineHeightPx(host, scale.y || 1);
+      if (firstLinePx > 0 && placement.topPx - distTopPx < flowTopPx + firstLinePx - 0.5) {
+        return pictureShadowSpec(view, wrapper, anchor, geometry, sheet, hosts, flowTopPx, scale);
+      }
+    }
+  }
+  if (placement.topPx - distTopPx >= originTopPx - 0.5) return null;
   return pictureShadowSpec(view, wrapper, anchor, geometry, sheet, hosts, flowTopPx, scale);
+}
+
+/** `window.__docsFirstLineShadowOff = true` (A/B): a float above its own
+ * flow place is told by that place alone, as before. */
+function firstLineShadowOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsFirstLineShadowOff?: boolean }).__docsFirstLineShadowOff === true;
+}
+
+/** The height of a paragraph's first line (document px): its line height when
+ * that is a length, or its first text fragment's, whichever is more; 0 when
+ * it has none. Neither moves with a shadow standing in the line. */
+function firstLineHeightPx(paragraph: HTMLElement, scaleY: number): number {
+  const style = getComputedStyle(paragraph);
+  const declared = style.lineHeight.endsWith("px") ? Number.parseFloat(style.lineHeight) || 0 : 0;
+  let fragment = 0;
+  const text = paragraph.ownerDocument.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT).nextNode();
+  if (text && (text.textContent ?? "").length > 0) {
+    const range = paragraph.ownerDocument.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, Math.min(1, (text.textContent ?? "").length));
+    fragment = (range.getBoundingClientRect().height || 0) / scaleY;
+  }
+  return Math.max(declared, fragment);
 }
 
 function pictureShadowSpec(
@@ -1839,8 +2403,238 @@ function pictureShadowSpec(
     if (wrapper.dataset.floatMode === "float") wrapper.style.display = display;
     if (crossing) found = { block: host, line: crossing };
   }
+  // On a sheet of projected columns its paragraphs stand where the projector
+  // put them, the shadow's host holding the shadow (a box of its own): the
+  // flow read here moves with the host, and the topmost paragraph the band
+  // reaches is another one on the next pass, and back (R494-D49 page 2: the
+  // shadow between the affiliation and KEYWORDS on every key, the page's
+  // opening 83+text:113 -> 83 and back). There the paragraph that holds the
+  // shadow keeps it as long as the band still reaches one of its lines.
+  // `window.__docsProjectedShadowHostOff = true` chooses afresh, as before.
+  if (found && !projectedShadowHostOff() && getComputedStyle(found.block).position === "absolute") {
+    const holder = currentShadowElement(view, wrapper)?.closest<HTMLElement>(SHADOW_TEXT_BLOCK_SELECTOR) ?? null;
+    if (holder && holder !== found.block && holder.closest("article[data-page-sheet]") === sheet &&
+        getComputedStyle(holder).position === "absolute") {
+      const crossing = naturalLinesOf(holder, sheetRect, scale).find(crosses);
+      if (crossing) found = { block: holder, line: crossing };
+    }
+  }
   if (!found) return null;
-  return shadowSpecAt(view, wrapper, anchor, geometry, sheetRect, scale, placement, band, distances, found);
+  const spec = shadowSpecAt(view, wrapper, anchor, geometry, sheetRect, scale, placement, band, distances, found);
+  return spec ? withProjectedBandPieces(view, wrapper, spec, found.block, band, sheetRect, scale) : null;
+}
+
+function projectedShadowHostOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsProjectedShadowHostOff?: boolean }).__docsProjectedShadowHostOff === true;
+}
+
+/** `window.__docsProjectedBandPiecesOff = true` (A/B): on a sheet of
+ * projected columns the shadow alone takes the band, its paragraph holding
+ * it to the band's foot, as before. */
+function projectedBandPiecesOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsProjectedBandPiecesOff?: boolean }).__docsProjectedBandPiecesOff === true;
+}
+
+const MAX_BAND_PIECES = 24;
+/** What a shadow or a piece may stand inside a paragraph, besides its text. */
+const BESIDE_TEXT_SELECTOR = `[${FLOAT_SHADOW_ELEMENT_ATTR}], [${FLOAT_SHADOW_PIECE_ATTR}], [data-float-anchor], [data-float-mode]`;
+
+const quarterUp = (value: number) => Math.ceil(value * 4 - 0.001) / 4;
+const quarter = (value: number) => Math.round(value * 4) / 4;
+
+/** A paragraph's box on the sheet (px): its border top, the insets above and
+ * below its content, its margins and its content's inline extent. */
+function sheetBoxOf(block: HTMLElement, sheetRect: DOMRect, scale: { x: number; y: number }) {
+  const style = getComputedStyle(block);
+  const rect = block.getBoundingClientRect();
+  const n = (value: string) => Number.parseFloat(value) || 0;
+  return {
+    top: (rect.top - sheetRect.top) / (scale.y || 1),
+    height: rect.height / (scale.y || 1),
+    head: n(style.paddingTop) + n(style.borderTopWidth),
+    tail: n(style.paddingBottom) + n(style.borderBottomWidth),
+    marginTop: n(style.marginTop),
+    marginBottom: n(style.marginBottom),
+    contentLeft: (rect.left - sheetRect.left) / (scale.x || 1) + n(style.paddingLeft) + n(style.borderLeftWidth),
+    contentRight: (rect.right - sheetRect.left) / (scale.x || 1) - n(style.paddingRight) - n(style.borderRightWidth),
+  };
+}
+
+/** The bottom of a paragraph's last line of text (sheet px), the floats and
+ * objects standing in it left out; null when it draws no line at all. */
+function textFootPx(block: HTMLElement, sheetRect: DOMRect, scaleY: number): number | null {
+  const beside = Array.from(block.querySelectorAll<HTMLElement>(BESIDE_TEXT_SELECTOR), (element) => element.getBoundingClientRect())
+    .filter((rect) => rect.width > 0 || rect.height > 0);
+  const inside = (rect: DOMRect) => beside.some((outer) =>
+    rect.top >= outer.top - 0.5 && rect.bottom <= outer.bottom + 0.5 && rect.left >= outer.left - 0.5 && rect.right <= outer.right + 0.5);
+  const range = block.ownerDocument.createRange();
+  range.selectNodeContents(block);
+  let foot = Number.NEGATIVE_INFINITY;
+  const take = (rect: DOMRect) => {
+    if (!(rect.height > 0) || inside(rect)) return;
+    foot = Math.max(foot, rect.bottom);
+  };
+  Array.from(range.getClientRects()).forEach(take);
+  range.detach?.();
+  // An empty paragraph's line is its break.
+  block.querySelectorAll("br").forEach((br) => take(br.getBoundingClientRect()));
+  return Number.isFinite(foot) ? (foot - sheetRect.top) / (scaleY || 1) : null;
+}
+
+function lineHeightPxOf(block: HTMLElement): number {
+  const style = getComputedStyle(block);
+  const declared = Number.parseFloat(style.lineHeight);
+  if (style.lineHeight.endsWith("px") && declared > 0) return declared;
+  return (Number.parseFloat(style.fontSize) || 16) * 1.2;
+}
+
+/**
+ * A paragraph's lines set beside a float of the band's width `fullPx` tall
+ * (the float `element`, given that style for the reading and put back):
+ * whether its text ends inside the band, the float's height that ends with
+ * the text, and the paragraph's content height so. Null when it draws no
+ * line to read.
+ */
+function linesBesideBand(
+  block: HTMLElement,
+  element: HTMLElement,
+  cssText: (heightPx: number) => string,
+  fullPx: number,
+  sheetRect: DOMRect,
+  scale: { x: number; y: number },
+): { inside: boolean; heightPx: number; contentPx: number } | null {
+  const saved = element.getAttribute("style");
+  try {
+    element.style.cssText = cssText(fullPx);
+    const box = sheetBoxOf(block, sheetRect, scale);
+    const contentTop = box.top + box.head;
+    const foot = textFootPx(block, sheetRect, scale.y);
+    // A paragraph drawing no line box to read (an empty one) stands one line tall.
+    const textPx = foot === null ? lineHeightPxOf(block) : foot - contentTop;
+    if (!(textPx > 0)) return null;
+    if (!(textPx < fullPx - 0.5)) {
+      return { inside: false, heightPx: fullPx, contentPx: box.height - box.head - box.tail };
+    }
+    // Ends with the text: every line keeps the float beside it, and the
+    // paragraph's box ends with its last line again.
+    const heightPx = Math.max(0.25, quarterUp(textPx));
+    element.style.cssText = cssText(heightPx);
+    const ended = sheetBoxOf(block, sheetRect, scale);
+    return { inside: true, heightPx, contentPx: ended.height - ended.head - ended.tail };
+  } finally {
+    if (saved === null) element.removeAttribute("style");
+    else element.setAttribute("style", saved);
+  }
+}
+
+/**
+ * On a sheet of projected columns every paragraph is a box of its own
+ * (absolutely placed by the projector), and a box holds its floats: the
+ * shadow, reaching down to the band's foot, made its paragraph as tall as
+ * the band, and the paragraphs after it went below the band (R494-D49
+ * page 2: KEYWORDS and its terms under the ABSTRACT box, where Word sets
+ * them in the strip beside it, x 451-558 pt, and the ABSTRACT's lines end
+ * at x 431 pt; Word wraps every line of the paragraphs after the anchor's
+ * that the object's Square wrap area reaches -- ECMA-376 20.4.2.17
+ * wrapSquare). So the shadow ends with its paragraph's last line, and each
+ * paragraph after it that the band still reaches takes the next piece of the
+ * band, ending with its own last line, the one the band's foot cuts ending at
+ * the foot. Where the paragraphs will stand is read from the shadow's own
+ * paragraph down, each one's lines set beside its piece (a paragraph not yet
+ * holding its piece is read as it stands, and takes the band to the foot
+ * until the next pass reads it). A block that cannot hold a piece (a table,
+ * a list, another column) ends the run, and the block before it holds the
+ * band to the foot, as before.
+ * `window.__docsProjectedBandPiecesOff = true`: the shadow alone, as before.
+ */
+function withProjectedBandPieces(
+  view: EditorView,
+  wrapper: HTMLElement,
+  spec: FloatShadowSpec,
+  host: HTMLElement,
+  band: FloatBand,
+  sheetRect: DOMRect,
+  scale: { x: number; y: number },
+): FloatShadowSpec {
+  if (projectedBandPiecesOff() || getComputedStyle(host).position !== "absolute") return spec;
+  const hostPlacement = unequalColumnPlacementForBlock(host);
+  if (!hostPlacement) return spec;
+  const shadow = currentShadowElement(view, wrapper);
+  // The shadow is read in its paragraph: the first pass draws it there.
+  if (!shadow || !host.contains(shadow)) return spec;
+  const hostBox = sheetBoxOf(host, sheetRect, scale);
+  const hostContentTop = hostBox.top + hostBox.head;
+  const hostFit = linesBesideBand(
+    host,
+    shadow,
+    (heightPx) => floatShadowCssText(spec.side, spec.widthPx, heightPx, spec.marginSidePx, spec.shapeOutside, spec.shapeMarginPx),
+    spec.heightPx,
+    sheetRect,
+    scale,
+  );
+  if (!hostFit || !hostFit.inside) return spec;
+  const pieces: FloatShadowPiece[] = [];
+  const fullPxs: number[] = [];
+  // The run so far: the last block's border foot and space after, and its
+  // full height should the run end on a block that holds no piece.
+  let foot = hostContentTop + hostFit.contentPx + hostBox.tail;
+  let spaceAfter = hostBox.marginBottom;
+  let held = true;
+  let element = host.nextElementSibling;
+  for (let steps = 0; element; element = element.nextElementSibling) {
+    if (!(element instanceof HTMLElement) || steps >= MAX_BAND_PIECES) { held = false; break; }
+    // Objects and widgets stand beside the flow.
+    if (element.matches("[data-float-anchor], [data-float-mode], .ProseMirror-widget") || element.hasAttribute(FLOAT_SHADOW_ELEMENT_ATTR)) continue;
+    steps += 1;
+    const box = sheetBoxOf(element, sheetRect, scale);
+    const top = foot + collapseUnequalColumnMargins(spaceAfter, box.marginTop);
+    const contentTop = top + box.head;
+    if (contentTop >= band.bottom - SHADOW_REACH_TOLERANCE_PX) break;
+    const placement = unequalColumnPlacementForBlock(element);
+    if (
+      !element.matches(SHADOW_TEXT_BLOCK_SELECTOR) || element.hasAttribute(TRACK_WRAP_ATTR) ||
+      getComputedStyle(element).position !== "absolute" || !placement ||
+      placement.columnIndex !== hostPlacement.columnIndex ||
+      (placement.regionColumns ?? 1) !== (hostPlacement.regionColumns ?? 1)
+    ) {
+      held = false;
+      break;
+    }
+    const left = Math.max(band.left, box.contentLeft);
+    const right = Math.min(band.right, box.contentRight);
+    const widthPx = quarter(right - left);
+    if (!(widthPx > 0.5)) {
+      // Its lines stand clear of the band (indented past it): they keep
+      // their measure and the run goes on below them (R493-D47 page 2:
+      // KEYWORDS indented to the strip beside the ABSTRACT box).
+      foot = contentTop + box.height - box.head;
+      spaceAfter = box.marginBottom;
+      continue;
+    }
+    const marginSidePx = quarter(Math.max(0, spec.side === "right" ? box.contentRight - right : left - box.contentLeft));
+    const fullPx = quarter(band.bottom - contentTop);
+    const shapeOutside = `inset(${quarter(Math.max(0, band.top - contentTop))}px 0 0 0)`;
+    const pos = view.posAtDOM(element, 0);
+    if (!(pos > 0)) { held = false; break; }
+    const own = element.querySelector<HTMLElement>(`[${FLOAT_SHADOW_PIECE_ATTR}="${spec.id}"]`);
+    const fit = own
+      ? linesBesideBand(element, own, (heightPx) => floatShadowCssText(spec.side, widthPx, heightPx, marginSidePx, shapeOutside, 0), fullPx, sheetRect, scale)
+      : null;
+    pieces.push({ pos, widthPx, heightPx: fit?.inside ? fit.heightPx : fullPx, marginSidePx, shapeOutside });
+    fullPxs.push(fullPx);
+    if (fit && !fit.inside) break;
+    // Not read yet beside its piece: it stands as tall as it is now, at least.
+    foot = contentTop + (fit ? fit.contentPx : box.height - box.head - box.tail) + box.tail;
+    spaceAfter = box.marginBottom;
+  }
+  if (!held) {
+    // The block after the run takes no piece: the run's last paragraph holds
+    // the band to its foot, and that block stands below the band, as before.
+    if (pieces.length === 0) return spec;
+    const last = pieces.length - 1;
+    pieces[last] = { ...pieces[last]!, heightPx: fullPxs[last]! };
+  }
+  return { ...spec, heightPx: hostFit.heightPx, ...(pieces.length > 0 ? { pieces } : {}) };
 }
 
 type FloatBand = { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number };
@@ -2191,35 +2985,9 @@ export function documentShapePercentAxesMoved(
   return converted ? result : null;
 }
 
-/**
- * The source anchor of the paragraph a floating object is anchored in.
- *
- * `…#p[2]/shape[0]`, `…#p[2]/group[0]`, `…#p[2]/vml[0]`, `…#p[2]/image[0]`
- * and `…#p[2]/txbxframe[1]` all hang off `…#p[2]`: Word measures a
- * `paragraph`/`line` origin from THAT paragraph, wherever the object's own
- * node ended up in the editor's block order. `vml` is the name a VML shape
- * standing on the page carries, and leaving it out gave every one of them the
- * fallback instead of its own host paragraph; `image` is an anchored picture.
- * `diagram` is a floating SmartArt the page keeps as a preserved drawing:
- * without its host a Top and Bottom diagram 0.2" below its paragraph was
- * measured from the paragraph's bottom, 12 pt below Word's place (Word
- * 16.86, wps-position-parity S04: 158.4 pt; `liftShapeBandToItsParagraphTop`).
- */
-export function floatHostParagraphAnchor(source: unknown): string | null {
-  // Moved onto another paragraph in the editor (floatReanchor): the
-  // paragraph it is anchored to now, as Word's anchor follows a moved object.
-  const moved = source && typeof source === "object" ? (source as Record<string, unknown>).hostAnchor : null;
-  if (typeof moved === "string" && /#(?:.+\/)?p\[\d+\]$/.test(moved)) return moved;
-  const anchor =
-    source && typeof source === "object"
-      ? (source as Record<string, unknown>).sourceAnchor
-      : typeof source === "string"
-        ? source
-        : null;
-  if (typeof anchor !== "string") return null;
-  const match = /^(.+#(?:.+\/)?p\[\d+\])\/(?:shape|group|vml|image|txbxframe|chart|diagram)\[\d+\]$/.exec(anchor);
-  return match ? match[1] : null;
-}
+// floatHostParagraphAnchor lives in ./floatHostParagraph (pure: the paged
+// layout reaches it without this module's editor chrome), re-exported here.
+export { floatHostParagraphAnchor };
 
 /** `…#tbl[1]/cell[12,0]/p[0]` -> the paragraph ordinal INSIDE that cell. */
 const CELL_HOST_PARAGRAPH = /\/cell\[\d+,\d+\]\/p\[(\d+)\]$/;
@@ -2720,6 +3488,24 @@ function applyShapePlacement(
     placeOverlayStage(stage, overlayStagePosition(anchor, geometry, flowTopPx, originPx));
     return;
   }
+  // A wrapped shape placed from its paragraph on a sheet whose columns the
+  // projector lays out (a page of columns, or a section of columns on a page
+  // of stacked sections): the projector places it from its anchor, as a
+  // picture there (`trackFloatAnchorOf`). A drop written here from where its
+  // paragraph stood before the projection would be read by the columns as
+  // its space before (R491-D15's author photo, a picture-filled rectangle).
+  if (wrapper.parentElement === sheet && trackFloatAnchorOf(wrapper)) {
+    wrapper.removeAttribute(FLOAT_BOTH_SIDES_ATTR);
+    wrapper.removeAttribute(FLOAT_SHADOW_SPEC_ATTR);
+    wrapper.removeAttribute(FLOAT_WRAP_DISTANCES_ATTR);
+    for (const [property, value] of [["float", "none"], ["clear", "none"], ["margin", "0px"], ["shape-outside", "none"], ["shape-margin", ""], ["position", ""], ["left", ""], ["top", ""]] as const) {
+      if (wrapper.style.getPropertyValue(property) !== value) {
+        if (value) wrapper.style.setProperty(property, value);
+        else wrapper.style.removeProperty(property);
+      }
+    }
+    return;
+  }
   // Square / Tight / Through: a real CSS float, so the browser re-wraps the
   // body around it and every later block measures its true wrapped height.
   const distances = floatWrapDistancesPx(anchor);
@@ -2948,7 +3734,19 @@ function applyPlacement(
     wrapper.style.top = "";
   }
 
-  if (mode === "overlay" || shadowed) {
+  // On a sheet of projected columns every block stands where its track puts
+  // it (`left` from the sheet's slot properties), and the projector may move
+  // an overlay's empty wrapper to another column after this pass measured
+  // it. The frame's offset was taken from where the wrapper stood: moved a
+  // column on, the frame went with it, its column's offset counted a second
+  // time over the page point it was placed at (R457-D83's "Textbox 1218",
+  // posH page 520 px: drawn at 1070 px on a 720 px sheet when its wrapper
+  // went from the margin to the second column, 6 table rows past the paper).
+  // Its wrapper is held at the sheet's left edge there, the frame placed
+  // from that edge: the page point, whichever column the wrapper is in.
+  const overlay = mode === "overlay" || shadowed;
+  if (!overlay) holdOverlayWrapper(wrapper, sheet, false);
+  if (overlay) {
     // Out of flow entirely. The wrapper keeps zero height — so the
     // paginator's block measurement and the sheet's body-extent probe both
     // skip it — and becomes the frame's containing block, so the offset below
@@ -2956,16 +3754,9 @@ function applyPlacement(
     // against whichever ancestor happens to be positioned, and the live
     // editor answers with the sheet's BORDER edge rather than its padding
     // edge: every frame then lands one page margin off.
-    // Written only when it is not that already: cleared and set back on
-    // every pass, the cover's text box marked its sheet changed each time
-    // (the page ledger then laid the book out from its first page, every
-    // background step).
-    if (wrapper.style.length !== 1 || wrapper.style.position !== "relative") {
-      wrapper.style.cssText = "";
-      wrapper.style.position = "relative";
-    }
+    const heldLeftPx = holdOverlayWrapper(wrapper, sheet, true);
     frame.style.position = "absolute";
-    frame.style.left = `${placement.leftPx - originPx.leftPx}px`;
+    frame.style.left = `${placement.leftPx - (heldLeftPx ?? originPx.leftPx)}px`;
     frame.style.top = `${placement.topPx - originPx.topPx}px`;
     frame.style.float = "";
     frame.style.shapeOutside = "";
@@ -3606,6 +4397,10 @@ function layout(view: EditorView): LayoutObjects | null {
   const stack = documentFloatingStack(view.state.doc).heights;
   layoutPictures(view, pictures, hosts, stack, keepOnPage);
   placeBandShapesAcross(bandShapes);
+  floatShapeBandsAtTheirParagraphs(objects.bandCandidates, hosts, keepOnPage, (write) => {
+    if (bandEmptyLineObservedOn()) write();
+    else measureOutsideEditorObservation(view, write);
+  });
   // Text boxes set as bands by the last pass: a run holding one is laid out
   // whole once they are placed again (layoutMixedBandRuns).
   const textBoxBandsBefore = mixedBandRunsOn() ? wrappers.filter(isTextBoxFlowBand) : [];
@@ -4194,6 +4989,27 @@ function layoutShapes(
 }
 
 const floatingTextBoxLayoutKey = new PluginKey("floatingTextBoxLayout");
+
+/** `window.__docsFloatTypingHoldAnchoredOff = true` (A/B): typing that keeps
+ * its paragraph's height holds the pass even when that paragraph anchors an
+ * object placed from one of its characters or lines, as before. */
+function typingHoldAnchoredOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsFloatTypingHoldAnchoredOff?: boolean }).__docsFloatTypingHoldAnchoredOff === true;
+}
+
+/** Whether `paragraph` is the host of a floating object placed from one of
+ * its characters (horizontal `character`) or lines (vertical `line`). */
+export function anchorsCharacterPlacedObject(view: EditorView, paragraph: ProseMirrorNode): boolean {
+  const source = paragraph.attrs?.source as Record<string, unknown> | null | undefined;
+  const key = source && typeof source.sourceAnchor === "string" ? source.sourceAnchor : null;
+  if (!key) return false;
+  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(key) : key.replace(/["\\]/g, "\\$&");
+  for (const wrapper of view.dom.querySelectorAll<HTMLElement>(`[data-float-host-anchor="${escaped}"][data-float-anchor]`)) {
+    const anchor = shapeAnchor(wrapper, wrapper.getAttribute("data-float-anchor"));
+    if (anchor && (anchor.horizontal.relativeFrom === "character" || anchor.vertical.relativeFrom === "line")) return true;
+  }
+  return false;
+}
 /** After this long with no pass, every stroke is measured once more. */
 const INK_SWEEP_AFTER_QUIET_MS = 2500;
 
@@ -4254,6 +5070,10 @@ export const FloatingTextBoxLayout = Extension.create({
               caretBlock.height === now.height && caretBlock.sheets === now.sheets;
             caretBlock = now;
             if (!same || sinceTyping >= TYPING_IDLE_MS) return false;
+            // An object placed from a character or a line of this very
+            // paragraph moves with the text typed before it: held, it stood
+            // where it was and jumped a moment after the hand paused.
+            if (!typingHoldAnchoredOff() && anchorsCharacterPlacedObject(view, $from.parent)) return false;
             if (typingTimer === null) {
               typingTimer = setTimeout(() => {
                 typingTimer = null;
@@ -4318,6 +5138,13 @@ export const FloatingTextBoxLayout = Extension.create({
             });
           };
           schedule();
+          // A projection moved an overlay's wrapper outside the editor's
+          // updates: its frame is placed again (PROJECTED_OVERLAY_MOVED_EVENT).
+          const overlayMoved = (event: Event) => {
+            const sheet = (event as CustomEvent<{ sheet?: unknown }>).detail?.sheet;
+            if (sheet instanceof Node && view.dom.contains(sheet)) schedule();
+          };
+          window.addEventListener(PROJECTED_OVERLAY_MOVED_EVENT, overlayMoved);
           // The sheet layer merges a sheet's strokes only once a pass measured
           // them where they stand (inkSheetLayer).
           setInkLayerSettler(view, {
@@ -4339,6 +5166,7 @@ export const FloatingTextBoxLayout = Extension.create({
               inkAtRestByView.delete(view);
               overhangOrder.style?.remove();
               window.removeEventListener(BAND_LAYER_DRAWN_EVENT, recutBands);
+              window.removeEventListener(PROJECTED_OVERLAY_MOVED_EVENT, overlayMoved);
               bandHoles.intruders = [];
               recutBands();
             },

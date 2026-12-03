@@ -3,7 +3,8 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-import { Fragment, Node as ProseMirrorNode, Schema, type NodeSpec } from "@tiptap/pm/model";
+import { Fragment, Mark, Node as ProseMirrorNode, Schema, type NodeSpec } from "@tiptap/pm/model";
+import { ROOM_MARKS_ATTR, atomRoomMarks, isRoomMarksCarrier } from "./atom-room-marks";
 import { reportClientError } from "../errors/report-beacon";
 import { flattenPagedDocumentForStorage } from "../../components/console/editor/native-document/paged/serialization";
 import { provisionalPageSizesForNodes } from "../../components/console/editor/native-document/paged/provisionalPages";
@@ -381,6 +382,43 @@ export function repairForCanonicalRead(schema: Schema, json: unknown): {
   return changed ? { json: result, repair, blocks } : null;
 }
 
+/**
+ * ``json`` with each inline atom that states no marks given those its
+ * ``roomMarks`` attribute carries (atom-room-marks.ts), as far as the schema
+ * and its parent allow; the attribute stays. Copy on write: a body without
+ * such an atom is returned as it came.
+ */
+export function withAtomMarksFromRoom<T>(schema: Schema, json: T): T {
+  const visit = (node: unknown): unknown => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return node;
+    const record = node as Record<string, unknown>;
+    if (!Array.isArray(record.content)) return node;
+    const parentType = typeof record.type === "string" ? schema.nodes[record.type] : undefined;
+    let changed = false;
+    const content = record.content.map((child) => {
+      let next = visit(child);
+      if (next && typeof next === "object" && !Array.isArray(next)) {
+        const atom = next as Record<string, unknown>;
+        const attrs = atom.attrs as Record<string, unknown> | undefined;
+        if (typeof atom.type === "string" && isRoomMarksCarrier(atom.type) && attrs && typeof attrs === "object" &&
+            attrs[ROOM_MARKS_ATTR] != null && !(Array.isArray(atom.marks) && atom.marks.length > 0)) {
+          let marks: readonly Mark[] = Mark.none;
+          for (const mark of atomRoomMarks(atom.type, attrs[ROOM_MARKS_ATTR]) ?? []) {
+            const type = schema.marks[mark.type];
+            if (!type || (parentType && !parentType.allowsMarkType(type))) continue;
+            try { marks = schema.markFromJSON(mark).addToSet(marks); } catch { /* not a mark of this schema */ }
+          }
+          if (marks.length) next = { ...atom, marks: marks.map((mark) => mark.toJSON()) };
+        }
+      }
+      if (next !== child) changed = true;
+      return next;
+    });
+    return changed ? { ...record, content } : node;
+  };
+  return visit(json) as T;
+}
+
 /** Whether an attribute ``type`` does not declare passes through a room this
  * client edits (a newer client's, kept for it), rather than being a known
  * leftover the read and the API's write gate both leave out: a layout flag,
@@ -408,6 +446,11 @@ export interface CanonicalReadBlock {
  * (repairForCanonicalRead), and the repair is reported, so a page with a
  * stray attribute or an unknown node still opens and edits. */
 export function parseCanonicalDocumentJson(schema: Schema, json: unknown): ProseMirrorNode {
+  // An inline atom read from the room has its marks back from its
+  // `roomMarks` (y-tiptap reads an element with none): the room's document is
+  // then the one the editor shows, and its elements still bind as they stand
+  // (marks are no part of an element's comparison).
+  json = withAtomMarksFromRoom(schema, json);
   const stated = json;
   json = withoutUndeclaredTableIdentity(schema, json);
   // Top-level blocks the identity strip changed (one for one: copy on write).

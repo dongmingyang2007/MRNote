@@ -35,7 +35,8 @@ import {
   normalizeParagraphs,
   paragraphsFromText,
 } from "./presentation-paragraphs";
-import { keptObjectCopySource } from "./presentation-object-degraded";
+import { keptObjectCopySource, pageCopySource } from "./presentation-object-degraded";
+import { presentationTextUsesPoints } from "./presentation/text-units-block";
 
 /**
  * Structural subset of the editor's richer `SlideModel` needed to duplicate a
@@ -425,6 +426,12 @@ export function duplicatePresentationSlideAt<
     const kept = keptObjectCopySource(sourceBlock, source as unknown as { source?: unknown });
     if (kept) {
       if (!setCloneField(next, "source", kept) || !setCloneField(next, "locked", true)) return null;
+    } else if (!nativeSource) {
+      // Drawn and saved as its original is (`pageCopySource`), its sizes in
+      // the unit the original states them in (points for an imported box).
+      const copied = pageCopySource(sourceBlock, source as unknown as { source?: unknown });
+      if (copied && !setCloneField(next, "source", copied)) return null;
+      if (presentationTextUsesPoints(sourceBlock as never) && !setCloneField(next, "textFontSizeUnit", "point")) return null;
     }
     // The copy is the same object for Morph (PowerPoint matches the objects of
     // a duplicated slide): name the original it came from. A native package

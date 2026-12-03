@@ -29,7 +29,7 @@ import {
   paragraphEndLineFontSize,
   renderParagraphs,
 } from "@mrnote/core/web/lib/presentation-paragraphs.ts";
-import { normalizeRuns, type TextRun } from "@mrnote/core/web/lib/presentation-point-runs.ts";
+import { normalizeDisplayRuns, type TextRun } from "@mrnote/core/web/lib/presentation-point-runs.ts";
 import type { SlideParagraphWithRuns } from "@mrnote/core/web/lib/presentation-text-buttons.ts";
 import type { PresentationFontAliases } from "@mrnote/core/web/lib/presentation-font-faces.ts";
 import { presentationFontFamilyWithAssets } from "@mrnote/core/web/lib/presentation-font-face-reads.ts";
@@ -234,6 +234,19 @@ export interface PresentationParagraphRowsInput {
   suppressFirstSpaceBefore: boolean;
   fontAliases: PresentationFontAliases;
   autofitScale: number;
+  /**
+   * The face the body's text is set in where its rows state none (a native
+   * placeholder's theme face, on the text body, not on its rows): the face
+   * the percentage-spacing lead and the last row's foot are measured on
+   * (`officePercentLeadingCss`). Without it a row stating no face was placed
+   * on Calibri's numbers, and an Arial 90 % title stood 0.068 em high
+   * (Madison, K9c).
+   */
+  bodyFontFamily?: CSSProperties["fontFamily"];
+  /** The body's size and weight for rows that state none: the size the browser's half box of the row's face is
+   * measured at (`OfficeLeadingDrawnSize`, GAP K9f). */
+  bodyFontSize?: CSSProperties["fontSize"];
+  bodyFontWeight?: CSSProperties["fontWeight"];
 }
 
 /** One row as both drawings of a body read it. */
@@ -365,6 +378,9 @@ export function planPresentationParagraphRows({
   suppressFirstSpaceBefore,
   fontAliases,
   autofitScale,
+  bodyFontFamily,
+  bodyFontSize,
+  bodyFontWeight,
 }: PresentationParagraphRowsInput): PresentationParagraphRowPlan[] {
   const rendered = renderParagraphs(paragraphs, {
     bulletChar: normalizeBlockBulletChar(bulletChar),
@@ -382,7 +398,8 @@ export function planPresentationParagraphRows({
     // until the first edit happened to promote that run style. Resolve the
     // marker from the first visible run immediately and keep editing a pure
     // text mutation.
-    const paragraphRuns = normalizeRuns(paragraphs[index]?.runs);
+    // As drawn: a run stating script faces in the pieces it draws (row 1053).
+    const paragraphRuns = normalizeDisplayRuns(paragraphs[index]?.runs);
     const firstRun = paragraphRuns?.find((run) => run.text.length > 0);
     const runCss = runStyleCss(firstRun?.style, fontSizeUnit, fontAliases, autofitScale);
     // The row takes the first run's size only when every run in it is
@@ -503,7 +520,10 @@ export function planPresentationParagraphRows({
     // and the face is its first run's: placed again on the final face.
     if (typeof rowTextStyle.lineHeight === "number") {
       delete rowTextStyle.top;
-      Object.assign(rowTextStyle, officePercentLeadingCss(rowTextStyle.lineHeight, rowTextStyle.fontFamily));
+      Object.assign(rowTextStyle, officePercentLeadingCss(rowTextStyle.lineHeight, rowTextStyle.fontFamily ?? bodyFontFamily, {
+        fontSize: rowTextStyle.fontSize ?? bodyFontSize,
+        fontWeight: rowTextStyle.fontWeight ?? bodyFontWeight,
+      }));
     }
     // A row whose glyph origin was measured against PowerPoint's own
     // (`baselineOffset`, a SmartArt label at 90 %) is placed by that
@@ -526,7 +546,10 @@ export function planPresentationParagraphRows({
     // PowerPoint leaves no percentage-spacing extra under the last line
     // (`officePercentLeadingCss`): the box's flow ends there.
     if (index === paragraphs.length - 1) {
-      const tail = officePercentLeadingTailCss(rowTextStyle.lineHeight, rowTextStyle.fontFamily);
+      const tail = officePercentLeadingTailCss(rowTextStyle.lineHeight, rowTextStyle.fontFamily ?? bodyFontFamily, {
+        fontSize: rowTextStyle.fontSize ?? bodyFontSize,
+        fontWeight: rowTextStyle.fontWeight ?? bodyFontWeight,
+      });
       // Set after any `margin` the row's style carries (a shape label's
       // `margin: 0`): assigned in the place of an earlier `marginBottom`
       // key, the shorthand after it undid it and a label drawn as rows

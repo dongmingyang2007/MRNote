@@ -4,6 +4,11 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { smoothEasingCss } from "./presentation-smooth-timing";
+import {
+  normalizePresentationTransitionSound,
+  samePresentationTransitionSound,
+  type PresentationTransitionSound,
+} from "./presentation-transitions";
 
 /**
  * Effect Options of one animation step (PowerPoint's Effect Options dialog:
@@ -33,6 +38,13 @@ import { smoothEasingCss } from "./presentation-smooth-timing";
  *    effect on the object as a whole, as without one, so the show ignores it;
  *    it is kept so the effect is written back as it was. Never beside
  *    `textUnit` (choosing By word / By letter replaces it).
+ *  - `sound`: Effect > Enhancements > Sound (GAP 1; Microsoft Support "Add
+ *    sound effects to an animation or hyperlink"): "stop-previous" ([Stop
+ *    Previous Sound], a `p:cmd type="evt" cmd="onstopaudio"` beside the
+ *    effect) or a WAV that plays as the effect starts (`p:audio` /
+ *    `p:sndTgt`), held as a transition sound is -- inline, stored beside the
+ *    deck, or a part of the deck's own package (`PresentationTransitionSound`).
+ *    Absent: [No Sound].
  *  - `flyStart`: "offSlide" -- a Fly In from the bottom, left or right
  *    written on one track from a whole slide away (PowerPoint for Mac's
  *    spelling, row 1096); absent, PowerPoint's own from just past the edge.
@@ -125,6 +137,10 @@ export const GROW_SIZE_TYPED_MAX_PCT = 9_999;
 /** The widest amount p:by holds (a 32-bit whole number). */
 const GROW_SIZE_LIMIT = 2_147_483_647;
 
+/** Effect Options > Sound: [Stop Previous Sound], or a WAV the effect plays. */
+export type EffectSound = "stop-previous" | PresentationTransitionSound;
+export const EFFECT_SOUND_STOP_PREVIOUS = "stop-previous" as const;
+
 export interface PresentationAnimationEffectSettings {
   accel?: number;
   decel?: number;
@@ -142,6 +158,8 @@ export interface PresentationAnimationEffectSettings {
   growSize?: number;
   growDirection?: EffectGrowDirection;
   flyStart?: "offSlide";
+  /** Effect Options > Sound (GAP 1). */
+  sound?: EffectSound;
   /**
    * A templated effect's text colour track as the file states its two
    * colours (Color Typewriter, row 1308), each in its own form: an sRGB
@@ -256,6 +274,11 @@ export function normalizeEffectSettings(
     out.growDirection = record.growDirection as EffectGrowDirection;
   }
   if (record.flyStart === "offSlide") out.flyStart = "offSlide";
+  if (record.sound === EFFECT_SOUND_STOP_PREVIOUS) out.sound = EFFECT_SOUND_STOP_PREVIOUS;
+  else {
+    const sound = normalizePresentationTransitionSound(record.sound);
+    if (sound) out.sound = sound;
+  }
   // A key this release does not know is dropped with the rest of the
   // malformed values; the server refuses to write it either way.
   return Object.keys(out).length > 0 ? out : undefined;
@@ -269,6 +292,15 @@ export function effectSettingsEqual(
   if (!left || !right) return false;
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
   for (const key of keys) {
+    if (key === "sound") {
+      // A sound is a value, compared by what it plays (its source and name).
+      const a = left.sound;
+      const b = right.sound;
+      if (typeof a === "string" || typeof b === "string" ? a !== b : !samePresentationTransitionSound(a, b)) {
+        return false;
+      }
+      continue;
+    }
     if (
       (left as Record<string, unknown>)[key] !== (right as Record<string, unknown>)[key]
     ) {

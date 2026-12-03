@@ -3,8 +3,10 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-import { Selection } from "@tiptap/pm/state";
+import { Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+
+import { insideEditablePreviewLayer } from "../document-import/editable-first-pages";
 
 /**
  * What is typed into a document window before its editor exists goes in when the
@@ -100,6 +102,8 @@ const CAPTURE_ATTR = "data-held-keys-capture";
 
 /** The window id of a hold started before its window exists. */
 const OPENING_WINDOW = "";
+/** The window the last hold ended in (its editor took the keys). */
+let lastHeldWindowId = "";
 
 /**
  * Starts holding the keys typed for a document handed to the app (a Word file
@@ -112,6 +116,30 @@ const OPENING_WINDOW = "";
  */
 export function holdKeysForOpeningDocument(): void {
   holdKeysWhileWindowOpens(OPENING_WINDOW);
+  // The app held what was typed between its hand-over of the document and this
+  // hold (apps/desktop src/classic/handover-keys.ts): asked now that this hold
+  // listens -- the app keeps every key from the page until the ask reaches it,
+  // and every key after it reaches this hold -- and put before what this hold
+  // has (typed earlier). Taken once: the app forgets them as it answers.
+  const bridge = typeof window === "undefined" ? null
+    : (window as Window & { mraiDesktop?: { takeHandoverKeys?: () => Promise<unknown> } }).mraiDesktop;
+  if (typeof bridge?.takeHandoverKeys !== "function") return;
+  void bridge.takeHandoverKeys().then((value) => {
+    const keys = heldKeysFrom(value);
+    if (keys && keys.length) keepKeysTypedBefore(keys);
+  }, () => undefined);
+}
+
+/** `keys`, typed before what the hold has, put in front of it (in the window it
+ * passed to by now); held again for that window when its editor took the rest. */
+function keepKeysTypedBefore(keys: readonly HeldKey[]): void {
+  if (!held) {
+    returnHeldKeysToWindow(lastHeldWindowId || null, keys);
+    return;
+  }
+  const merged: HeldKey[] = [];
+  for (const key of [...keys, ...held.keys]) heldWithCorrection(merged, { ...key });
+  held.keys = merged;
 }
 
 /** Starts holding the keys typed into window `windowId` until the editor takes them.
@@ -217,6 +245,7 @@ export function holdKeysWhileWindowOpens(windowId: string): void {
     keys: [],
     listening: true,
     stop: () => {
+      if (held?.windowId) lastHeldWindowId = held.windowId;
       clearTimeout(timer);
       doc.removeEventListener("keydown", onKey, true);
       const hadFocus = capture !== null && doc.activeElement === capture;
@@ -309,6 +338,12 @@ function keyIsTheDocuments(target: EventTarget | null, host: Element): boolean {
   // Another editable surface in the window (a comment, a field) keeps its keys;
   // the document's own editor (.ProseMirror) is the one being handed over.
   const editable = target.closest<HTMLElement>("[contenteditable='true']");
+  // An import's editable first pages over the window (LocalFilePreviewLayer,
+  // marked only while importEditableFirstPagesEnabled) take their own keys:
+  // they are handed to the page with what was typed there
+  
+  // ta-16: typed into the first pages at 6.2 s, in neither editor after).
+  if (insideEditablePreviewLayer(editable)) return false;
   return !editable || editable.classList.contains("ProseMirror");
 }
 
@@ -515,4 +550,67 @@ function moveCaretFor(view: EditorView, key: ArrowKey): void {
 
 export function viewTakesInputNow(view: EditorView): boolean {
   return !view.isDestroyed && !view.someProp("editable", (editable) => editable(view.state) === false);
+}
+
+
+
+
+
+
+
+
+
+export interface KeysAfterShellPress {
+  /** The surface took input: a kept press puts the caret there now, when the keyboard is the frame's or the page's. */
+  settle(): void;
+  stop(): void;
+}
+
+export function keysAfterShellPress(view: EditorView, editor: HeldKeysTarget): KeysAfterShellPress {
+  const doc = view.dom.ownerDocument;
+  let press: { x: number; y: number } | null = null;
+  const notePress = (event: MouseEvent) => {
+    if (event.button === 0 && !view.editable) press = { x: event.clientX, y: event.clientY };
+  };
+  const keyboardAtPress = (): boolean => {
+    if (!press || view.isDestroyed || !view.editable) return false;
+    const frame = view.dom.closest(".wm-window");
+    if (frame && !frame.classList.contains("wm-window--focused")) return false;
+    const active = doc.activeElement;
+    if (active && active !== doc.body && active !== frame) return false;
+    const at = press;
+    press = null;
+    try {
+      const hit = view.posAtCoords({ left: at.x, top: at.y });
+      if (hit) view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(hit.pos))).setMeta("addToHistory", false));
+    } catch {
+      // no place there (or none can be read): the caret where it is
+    }
+    view.focus();
+    return true;
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (!press || !view.editable) return;
+    const frame = view.dom.closest(".wm-window");
+    if (event.target !== doc.body && event.target !== frame) return;
+    const key = openingKeyOf(event);
+    if (key === null || key === "drop") return;
+    if (!keyboardAtPress()) return;
+    event.preventDefault();
+    typeHeldKeys(editor, [key]);
+  };
+  view.dom.addEventListener("mousedown", notePress, true);
+  doc.addEventListener("keydown", onKey, true);
+  let stopped = false;
+  return {
+    settle: () => {
+      if (!stopped) keyboardAtPress();
+    },
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      view.dom.removeEventListener("mousedown", notePress, true);
+      doc.removeEventListener("keydown", onKey, true);
+    },
+  };
 }

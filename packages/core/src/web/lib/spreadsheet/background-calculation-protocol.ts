@@ -133,6 +133,10 @@ export interface CalculationRuleRequest {
   readonly anchorRow: number;
   readonly anchorCol: number;
   readonly range: { readonly r1: number; readonly c1: number; readonly r2: number; readonly c2: number };
+  /** A formula with one value across a row (ruleFormulaColumnInvariant):
+   * evaluated in `range`'s one column, its answer there is the answer in
+   * every column through this one. */
+  readonly acrossTo?: number;
 }
 /** Most rule cells one calculation evaluates (larger rules are left unanswered). */
 export const MAX_CALCULATION_RULE_CELLS = 20_000;

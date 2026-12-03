@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData, apiPut } from "@/lib/api";
 
 export type RecordingStatus = "recording" | "processing" | "done" | "failed" | "stopped";
@@ -14,7 +17,7 @@ export interface TranscriptSegment {
 }
 
 export interface SummaryPoint {
-
+   
   text: string;
   cites: number[];
   assignee?: string;
@@ -54,7 +57,7 @@ export interface MeetingSummary {
   template?: string;
   transcript_source?: string;
   generated_at?: string;
-
+   
   partial?: boolean;
 }
 
@@ -94,10 +97,10 @@ export interface MeetingRecording {
   audio_available: boolean;
   /** Where the kept recording is read (its attachment), while it is kept; null once deleted. */
   audio_url?: string | null;
-
+   
   audio_delete_after?: string | null;
   can_retranscribe?: boolean;
-
+   
   coverage_gaps?: { start_ms: number; end_ms: number }[];
   is_recorder: boolean;
   can_edit: boolean;
@@ -105,6 +108,7 @@ export interface MeetingRecording {
   limits: { daily_cap_ms: number; remaining_today_ms: number; min_summary_chars: number };
 }
 
+ 
 export interface MeetingSummaryDraft {
   summary_status: SummaryStatus;
   summary_version: number;
@@ -141,14 +145,14 @@ export const meetingApi = {
   liveTicket: (id: string) => apiPost<{ ticket: string; expires_in_seconds: number }>(at(id, "/live-ticket"), {}),
   transcribe: (id: string, attachmentId: string) => apiPost<MeetingRecording>(at(id, "/transcribe"), { attachment_id: attachmentId, privacy_acknowledged: true }),
   finish: (id: string) => apiPost<MeetingRecording>(at(id, "/finish"), {}),
-
+   
   unlinked: (pageId: string) =>
     apiGet<{ recordings: { id: string; status: string; source: string; started_at: string | null; audio_ms: number; live_ms: number }[] }>(
       `/api/v1/mrnote-workspace/meetings?page_id=${encodeURIComponent(pageId)}`,
     ).then((answer) => answer.recordings),
-
+   
   retry: (id: string) => apiPost<MeetingRecording>(at(id, "/retry"), {}),
-
+   
   retranscribe: (id: string) => apiPost<MeetingRecording>(at(id, "/retranscribe"), {}),
   speakers: (id: string, speakers: Record<string, { name: string; user_id?: string } | null>) => apiPatch<MeetingRecording>(at(id, "/speakers"), { speakers }),
   summaryDraft: (id: string, since: number, signal?: AbortSignal) =>
@@ -185,6 +189,7 @@ export const meetingApi = {
   },
 };
 
+ 
 
 export const MEETING_UPLOAD_ACCEPT = ".aac,.m4a,.mp3,.wav,.mp4,.mov,.webm,audio/aac,audio/mp4,audio/x-m4a,audio/mpeg,audio/wav,audio/x-wav,video/mp4,video/quicktime,video/webm";
 

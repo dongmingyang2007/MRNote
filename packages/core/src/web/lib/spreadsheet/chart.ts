@@ -128,6 +128,12 @@ import {
  *    series) and Open-High-Low-Close (4 series) Excel variants. xlsx export via
  *    openpyxl's classic StockChart is not yet wired — deferred.
  */
+/** The chart types whose record states a point's own paint (`sliceStyles`):
+ * a pie's slices, a column or bar chart's single columns. */
+export const SPREADSHEET_POINT_PAINT_TYPES: ReadonlySet<string> = new Set([
+  "pie", "doughnut", "column", "bar", "stacked-column", "stacked-bar",
+]);
+
 export type SpreadsheetChartType =
   | "column"
   | "bar"
@@ -644,7 +650,12 @@ export type SpreadsheetChart = {
   nativeChartLineBlocker?: string;
   /** Imported line width that cannot be rendered or rebuilt safely. */
   nativeChartLineWidthBlocker?: string;
-  /** Explicit pie/doughnut data-point paint indexed by native point order. */
+  /**
+   * Explicit data-point paint (Format Data Point, the point's `c:dPt`) by
+   * native point order: a pie/doughnut's slices, or single columns of a
+   * column / bar chart (clustered, stacked, 100% stacked) -- the row's
+   * `seriesIndex` names the series, absent is the first.
+   */
   sliceStyles?: readonly PresentationChartSliceStyle[];
   seriesInColumns?: boolean;
   /**
@@ -1779,7 +1790,7 @@ export function normalizeChart(raw: unknown): SpreadsheetChart | null {
       .slice(0, 200);
   }
   const sliceStyles = normalizePresentationChartSliceStyles(r.sliceStyles);
-  if (sliceStyles && (out.type === "pie" || out.type === "doughnut")) {
+  if (sliceStyles && SPREADSHEET_POINT_PAINT_TYPES.has(out.type)) {
     out.sliceStyles = sliceStyles;
   }
   // Default series-in-columns ON (Excel's default for a tall range); only an
@@ -2177,6 +2188,50 @@ const CHART_A1_RANGE_RE = /^(?:(?:'((?:[^']|'')+)'|([^'!]+))!)?\$?([A-Za-z]{1,3}
 export interface ParsedChartRefRange {
   sheetName?: string;
   range: ChartSourceRange;
+}
+
+const CHART_SERIES_RECTANGLE_KEYS = ["title", "categories", "values", "xValues", "bubbleSizes"] as const;
+
+/** The rectangle one sheet's series references bound (0-based), or null. */
+export function chartSeriesRefsRectangle(refs: readonly unknown[]): { r1: number; c1: number; r2: number; c2: number } | null {
+  let sheetName: string | undefined;
+  let rect: { r1: number; c1: number; r2: number; c2: number } | undefined;
+  for (const ref of refs) {
+    if (!ref || typeof ref !== "object") return null;
+    for (const key of CHART_SERIES_RECTANGLE_KEYS) {
+      const formula = (ref as Record<string, unknown>)[key];
+      if (typeof formula !== "string" || !formula) continue;
+      const parsed = parseChartRefRange(formula);
+      if (!parsed?.sheetName) return null;
+      if (sheetName !== undefined && sheetName.toLowerCase() !== parsed.sheetName.toLowerCase()) return null;
+      sheetName = parsed.sheetName;
+      const { r1, c1, r2, c2 } = parsed.range;
+      rect = rect
+        ? { r1: Math.min(rect.r1, r1), c1: Math.min(rect.c1, c1), r2: Math.max(rect.r2, r2), c2: Math.max(rect.c2, c2) }
+        : { r1, c1, r2, c2 };
+    }
+  }
+  return rect ?? null;
+}
+
+
+
+
+
+
+
+export function chartBindingRangeFollowingRefs<B extends Record<string, unknown>>(
+  binding: B,
+  before: readonly unknown[],
+  after: readonly unknown[],
+): B {
+  const range = binding.range as { r1?: unknown; c1?: unknown; r2?: unknown; c2?: unknown } | undefined;
+  if (!range || typeof range !== "object") return binding;
+  const was = chartSeriesRefsRectangle(before);
+  const now = chartSeriesRefsRectangle(after);
+  if (!was || !now || range.r1 !== was.r1 || range.c1 !== was.c1 || range.r2 !== was.r2 || range.c2 !== was.c2) return binding;
+  if (was.r1 === now.r1 && was.c1 === now.c1 && was.r2 === now.r2 && was.c2 === now.c2) return binding;
+  return { ...binding, range: { ...range, ...now } };
 }
 
 export function parseChartRefRange(value: string | undefined): ParsedChartRefRange | null {
@@ -2615,9 +2670,18 @@ export function multiLevelCategoriesForChartRef(
   for (let level = 0; level < depth; level += 1) {
     const values = line(level);
     if (!values) return null;
+    // A line of the area that holds nothing is no level: Excel builds the
+    // axis from the lines that hold labels, one level from a single such line
+    // (it caches that line's labels as a plain c:strRef). The corpus, 172
+    // multi-line category areas Excel wrote: an empty inner or outer line was
+    // never a level (R457-X12: A2:C9 with B and C empty is labelled by A, where
+    // the innermost line read as the labels numbered the points 1..8 after any
+    // edit of the sheet).
+    if (values.every((value) => value.trim() === "")) continue;
     lines.push(values);
   }
-  return { labels: lines[depth - 1]!, levels: lines.slice(0, depth - 1) };
+  if (lines.length === 0) return null;
+  return { labels: lines[lines.length - 1]!, levels: lines.slice(0, lines.length - 1) };
 }
 
 /** Whether a range-bound chart's first row of rows (`buildChartSeries`) names
@@ -2697,7 +2761,7 @@ export function chartCategoryLevelsFromRefs(
   if (chartType === "scatter" || chartType === "bubble" || chartType === "treemap" || chartType === "sunburst") return undefined;
   const refs = normalizeChartSeriesRefs(rawRefs);
   const multi = refs ? multiLevelCategoriesForChartRef(refs[0]?.categories, sheetName, displayCells, workbook?.display) : null;
-  return multi ? multi.levels : undefined;
+  return multi && multi.levels.length > 0 ? multi.levels : undefined;
 }
 
 /** Joins a hierarchy chart row's level path inside its one category label. */
@@ -2808,10 +2872,17 @@ export function buildChartXYSeriesFromRefs(
       series.push({ name: ref.titleText ?? `Series ${seriesIndex + 1}`, points: [] });
       continue;
     }
-    const readY = valuesForChartRef(ref.values, sheetName, valueCells, workbook?.value);
+    const wholeY = valuesForChartRef(ref.values, sheetName, valueCells, workbook?.value);
     const wholeX = allImplicit
       ? null
       : valuesForChartRef(ref.xValues, sheetName, valueCells, workbook?.value);
+    // Fewer X cells than Y cells: a Y cell past the last X cell has no X and
+    // no point. R505-X36's influenza series states 65 years (B3:B67) for 66
+    // values (C3:C68, the last its "Total:" row); Excel plots the 65 over an
+    // axis of years, 1830-1900, where a point placed by its index would have
+    // taken the axis down to 0. Refused here, the chart printed "cannot
+    // verify the chart's source data".
+    const readY = wholeX && wholeY && wholeX.length < wholeY.length ? wholeY.slice(0, wholeX.length) : wholeY;
     // More X cells than Y cells: the points are the Y cells', each at its X, as
     // Excel draws R12-X06's pH chart (a series of 896 values against 1,442 X cells
     // stops short of the others).

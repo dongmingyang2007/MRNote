@@ -1,4 +1,4 @@
-
+ 
 
 .tree {
   display: block;
@@ -7,7 +7,7 @@
 .row {
   position: relative;
   display: flex;
-  
+   
   height: 50px;
   align-items: center;
   gap: 12px;
@@ -28,7 +28,7 @@
   background: color-mix(in srgb, var(--console-text-primary) 5%, transparent);
 }
 
-
+ 
 .row[data-enter="change"] {
   overflow: hidden;
   animation: rowUnfold var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
@@ -144,7 +144,7 @@
   height: 28px;
 }
 
-
+ 
 .toggle {
   position: absolute;
   z-index: 1;
@@ -171,7 +171,7 @@
   transition: opacity var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1));
 }
 
-
+ 
 .row:hover .toggle,
 .row:focus-visible .toggle,
 .lead:has(.toggle:focus-visible) .toggle {
@@ -220,7 +220,7 @@
 
 /* a page open in a window or tab: a small accent dot, as its thumbnail stands on the rail */
 
-
+ 
 .actions {
   display: none;
   flex: none;
@@ -270,7 +270,7 @@
   color: var(--console-text-primary);
 }
 
-
+ 
 .trail {
   display: grid;
   flex: none;

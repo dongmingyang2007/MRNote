@@ -1,10 +1,15 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 export const OFFICE_HOME_SHOW_EVENT = "mr-office-home-show";
 
 export interface OfficeHomeShowDetail {
   readonly view?: string;
 }
+
+
 
 export const OFFICE_HOME_HIDE_EVENT = "mr-office-home-hide";
 
@@ -35,10 +40,10 @@ export function showOfficeHome(view?: string): void {
   window.dispatchEvent(new CustomEvent<OfficeHomeShowDetail>(OFFICE_HOME_SHOW_EVENT, { detail: { view } }));
 }
 
-/**
- * Whether the notebook's home page is the one in front (the tabs' 首页 tab active, or the canvas's home
- * card shown), told by the canvas for the sidebar's 首页 row. Only the lab reports it (MRNOTE_WORKSPACE_ENABLED).
- */
+
+
+
+
 let officeHomeIsShown = false;
 const homeShownListeners = new Set<() => void>();
 
@@ -94,7 +99,7 @@ export function detachQuickFindHost(): void {
  * prompt takes it (`takeAskedQuestion`), and announced to a prompt already open.
  */
 export const ASK_AI_EVENT = "mrai:mrnote-workspace:ask-ai";
-
+/** The canvas AI's board is done: the canvas fits its view to the whole board, gliding there (CONTRACTS 18.4). */
 export const CANVAS_AI_FIT_EVENT = "mrai:mrnote-workspace:canvas-ai-fit";
 
 export function fitCanvasToBoard(notebookId: string): void {
@@ -145,6 +150,11 @@ export function takeNewAiChat(notebookId: string): boolean {
   newChatFor = null;
   return true;
 }
+
+
+
+
+
 
 export const LINKED_WINDOW_OPEN_EVENT = "mr-linked-window-open";
 let linkedWindowOpen = false;

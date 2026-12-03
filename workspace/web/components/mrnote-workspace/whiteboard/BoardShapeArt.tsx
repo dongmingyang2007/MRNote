@@ -1,5 +1,16 @@
 "use client";
 
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { newShapeData, type BoardElement } from "@/lib/mrnote-workspace/whiteboard/model";
 import { shapeEffectCss, shapeGradient } from "@/lib/mrnote-workspace/whiteboard/shape-format";
 import type { ShapeKind } from "@/lib/presentation-shapes";

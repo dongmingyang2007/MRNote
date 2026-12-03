@@ -444,6 +444,11 @@ interface SpreadsheetAssignMacroDialogProps {
   /** Record…: record a new macro of the typed name and assign it. */
   readonly onRecord: (name: string) => void;
   readonly onCancel: () => void;
+  
+
+  readonly databaseButtons?: readonly { reference: string; label: string; table: string }[];
+  /** OK with a database button chosen: its reference. */
+  readonly onAssignReference?: (reference: string) => void;
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
@@ -464,14 +469,19 @@ export function SpreadsheetAssignMacroDialog({
   onRecord,
   onCancel,
   returnFocusRef,
+  databaseButtons,
+  onAssignReference,
 }: SpreadsheetAssignMacroDialogProps) {
   const t = useTranslations("console-notebooks");
+  const buttons = databaseButtons ?? [];
+  const initialButton = buttons.find((button) => button.reference === initialName.trim()) ?? null;
+  const [buttonId, setButtonId] = useState<string | null>(initialButton?.reference ?? null);
   const initial =
     entries.find((entry) => entry.label.toLowerCase() === initialName.toLowerCase()) ??
     entries.find((entry) => entry.macro.name.toLowerCase() === initialName.toLowerCase()) ??
     null;
   const [selectedId, setSelectedId] = useState<string | null>(initial?.id ?? null);
-  const [nameText, setNameText] = useState(initial?.label ?? initialName);
+  const [nameText, setNameText] = useState(initialButton?.label ?? initial?.label ?? initialName);
   const nameRef = useRef<HTMLInputElement>(null);
   const typed = nameText.trim().toLowerCase();
   const match =
@@ -479,7 +489,8 @@ export function SpreadsheetAssignMacroDialog({
     entries.find((entry) => entry.label.toLowerCase() === typed) ??
     entries.find((entry) => entry.macro.name.toLowerCase() === typed) ??
     null;
-  const missing = typed !== "" && match === null;
+  const button = buttons.find((item) => item.reference === buttonId && item.label.toLowerCase() === typed) ?? null;
+  const missing = typed !== "" && match === null && button === null;
   const recordable = typed !== "" && isValidMacroName(nameText.trim()) && match === null;
   return (
     <OfficeDialogShell
@@ -491,7 +502,8 @@ export function SpreadsheetAssignMacroDialog({
       defaultActionDisabled={missing}
       onDefaultAction={() => {
         if (missing) return;
-        onAssign(match);
+        if (button && !match && onAssignReference) onAssignReference(button.reference);
+        else onAssign(match);
       }}
       onCancel={onCancel}
       initialFocusRef={nameRef}
@@ -523,6 +535,7 @@ export function SpreadsheetAssignMacroDialog({
               (entry) => entry.label.toLowerCase() === value || entry.macro.name.toLowerCase() === value,
             );
             setSelectedId(hit?.id ?? null);
+            setButtonId(hit ? null : buttons.find((item) => item.label.toLowerCase() === value)?.reference ?? null);
           }}
           data-testid="spreadsheet-assign-macro-name"
         />
@@ -551,6 +564,7 @@ export function SpreadsheetAssignMacroDialog({
               className={`${parts.listItem} flex w-full items-center text-left`}
               onClick={() => {
                 setSelectedId(entry.id);
+                setButtonId(null);
                 setNameText(entry.label);
               }}
               onDoubleClick={() => onAssign(entry)}
@@ -562,6 +576,33 @@ export function SpreadsheetAssignMacroDialog({
           ))
         )}
       </div>
+      {buttons.length > 0 && onAssignReference ? (
+        <div className={parts.field} data-testid="spreadsheet-assign-macro-buttons">
+          <span className={parts.label}>{t("spreadsheet.assignMacro.databaseButtons")}</span>
+          <div className={`${parts.list} max-h-32 overflow-auto`} role="listbox" aria-label={t("spreadsheet.assignMacro.databaseButtons")}>
+            {buttons.map((item) => (
+              <button
+                key={item.reference}
+                type="button"
+                role="option"
+                aria-selected={item.reference === buttonId}
+                data-selected={item.reference === buttonId ? "true" : undefined}
+                className={`${parts.listItem} flex w-full items-center gap-2 text-left`}
+                onClick={() => {
+                  setButtonId(item.reference);
+                  setSelectedId(null);
+                  setNameText(item.label);
+                }}
+                onDoubleClick={() => onAssignReference(item.reference)}
+                data-testid="spreadsheet-assign-macro-button"
+              >
+                <span className="truncate">{item.label}</span>
+                {item.table ? <span className={`${parts.hint} ml-auto shrink-0`}>{item.table}</span> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <label className={parts.field}>
         <span className={parts.label}>{t("spreadsheet.macroDialog.macrosIn")}</span>
         <select

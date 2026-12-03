@@ -90,7 +90,12 @@ export function formulaHoldsCachedResult(formula: string): boolean {
   const code = formula.replace(STRING_LITERAL, '""').replace(QUOTED_SHEET, "''").replace(BRACKET_TEXT, "[]");
   if (BINDS_NAMES.test(code)) return false;
   let unknown = false;
-  for (const match of code.matchAll(/(^|[^\w.!$'\]])([A-Za-z_][\w.]*)\s*\(/g)) {
+  // The call's "(" is looked ahead at, not consumed: a call opening right
+  // after another's "(" -- Google Sheets' IFERROR(__xludf.DUMMYFUNCTION(..),
+  // 67.28) -- needs it as its own boundary. Consumed, the unknown function
+  // was never seen, the engine calculated IFERROR's fallback and a save
+  // wrote it over the file's value (xlsx-rounds R525-X04, Geocoding F19).
+  for (const match of code.matchAll(/(^|[^\w.!$'\]])([A-Za-z_][\w.]*)(?=\s*\()/g)) {
     const name = match[2]!.replace(/^(?:_xlfn\.|_xlws\.)+/i, "").toUpperCase();
     if (name === "IMAGE") return false;
     if (!isKnownFunction(name)) unknown = true;

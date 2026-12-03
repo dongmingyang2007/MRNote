@@ -65,7 +65,11 @@ export type PdfNativeTextQueuedDraft = Readonly<{
 
 
 
-  typedAhead?: Readonly<{ text: string; caretMove: "start" | "end" | null; line: (value: string) => boolean }>;
+  typedAhead?: Readonly<{ text: string; caretMove: "start" | "end" | null; line: (value: string) => boolean;
+    /** Where in the line's words they go, when that is known (a pause's
+     * caret): the reopened box's own caret is put by a point, read on the
+     * line's box as it stood -- a new text box's first letter. */
+    at?: number }>;
   /** The formats pressed in the line and not written, as its editor recorded
    * them (lib/pdf/native-text-typing-drafts, in JSON): put back into the
    * reopened box once the words are in it, before it is finished. */
@@ -252,6 +256,11 @@ function carriedOnto(current: string, carry: PdfNativeTextQueuedDraft, at: reado
 export function applyPdfNativeTextQueuedDraft(input: HTMLTextAreaElement, carry: PdfNativeTextQueuedDraft): boolean {
   if (carry.typedAhead) {
     if (!carry.typedAhead.line(input.value)) return false;
+    const at = carry.typedAhead.at;
+    if (at !== undefined && carry.typedAhead.caretMove === null && Number.isInteger(at) && at >= 0) {
+      const caret = Math.min(at, input.value.length);
+      input.setSelectionRange(caret, caret);
+    }
     insertPdfNativeTextTypeAhead(input, carry.typedAhead.text, carry.typedAhead.caretMove);
     return true;
   }

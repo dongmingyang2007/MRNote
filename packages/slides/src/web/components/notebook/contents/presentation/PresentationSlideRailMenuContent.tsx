@@ -61,6 +61,7 @@ import type { PresentationCommandAdapter, PresentationSlideVisibilityCommandAdap
 import type { LayoutDefinition } from "@mrnote/core/web/lib/presentation-layouts.ts";
 import type { ResolvedPresentationFeatureCommand } from "@mrnote/core/web/components/notebook/contents/ribbon/commandRegistry.ts";
 import type { JSX } from "react/jsx-runtime";
+import type { PointerContextMenuAction, PointerContextMenuEntry } from "@mrnote/core/web/components/ui/PointerContextMenu.tsx";
 
 /** The window bindings this tab reads, passed through unchanged. */
 export interface PresentationSlideRailMenuContentCtl {
@@ -106,6 +107,12 @@ export interface PresentationSlideRailMenuContentCtl {
   slideRailMenuCanCopyLink: boolean;
   contextMenuNewCommentShortcut: string;
   slideRailMenuIcon: (node: ReactNode) => JSX.Element;
+  
+
+
+
+
+  labSlideEntries?: readonly PointerContextMenuEntry[];
 }
 
 export function PresentationSlideRailMenuContent({ ctl }: { ctl: PresentationSlideRailMenuContentCtl }) {
@@ -151,7 +158,11 @@ export function PresentationSlideRailMenuContent({ ctl }: { ctl: PresentationSli
     slideRailMenuCanCopyLink,
     contextMenuNewCommentShortcut,
     slideRailMenuIcon,
+    labSlideEntries,
   } = ctl;
+  const labActions = (labSlideEntries ?? []).filter(
+    (entry): entry is PointerContextMenuAction => !("separator" in entry) && !("iconRow" in entry),
+  );
   return (
               <DropdownMenuContent
                 align="start"
@@ -527,6 +538,30 @@ export function PresentationSlideRailMenuContent({ ctl }: { ctl: PresentationSli
                         {contextMenuNewCommentShortcut}
                       </DropdownMenuShortcut>
                     </DropdownMenuItem>
+                    {labActions.length > 0 ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        {labActions.map((entry) => (
+                          <DropdownMenuItem
+                            key={entry.id}
+                            disabled={entry.disabled}
+                            data-testid={entry.testId}
+                            onSelect={() => {
+                              // the slide pressed is the one the command runs on
+                              if (
+                                slideRailMenuAfterSlideId &&
+                                selectSlideForRailCommand(slideRailMenuAfterSlideId) !== null
+                              ) {
+                                entry.onSelect();
+                              }
+                            }}
+                          >
+                            {slideRailMenuIcon(entry.icon ?? null)}
+                            <span>{entry.label}</span>
+                          </DropdownMenuItem>
+                        ))}
+                      </>
+                    ) : null}
                   </>
                 )}
               </DropdownMenuContent>

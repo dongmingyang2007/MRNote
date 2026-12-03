@@ -75,16 +75,26 @@ export function documentChartPlanInputs(
   nativeLook?: ChartNativeLook;
   themeAccents: string[];
   linkedValueNumberFormat?: string;
+  /** The chart's own drawing (`source.chartUserShapes`, readings 516/517): the
+   * V2 attrs a host hands the engine carry no source, so it rides beside them. */
+  chartUserShapes?: unknown[];
 } {
   const theme = documentThemeColorsForExport(documentAttrs) as Record<string, string>;
   const nodeAttrs = chartNodeAttrs as Readonly<Record<string, unknown>>;
-  const source = nodeAttrs.source as { nativeLook?: unknown; partName?: unknown; legacyChartLine?: unknown } | null | undefined;
+  const source = nodeAttrs.source as
+    | { nativeLook?: unknown; partName?: unknown; legacyChartLine?: unknown; chartUserShapes?: unknown }
+    | null
+    | undefined;
+  const chartUserShapes = Array.isArray(source?.chartUserShapes) && source.chartUserShapes.length > 0
+    ? source.chartUserShapes
+    : undefined;
   return {
     nativeLook: normalizeChartNativeLook(source?.nativeLook) ?? wordBuiltInChartLook(source, nodeAttrs.format),
     themeAccents: [1, 2, 3, 4, 5, 6].map((index) => theme[`accent${index}`]),
     linkedValueNumberFormat: documentChartWorkbookValueNumberFormat(
       (nodeAttrs.documentChart as { workbook?: unknown } | null | undefined)?.workbook,
     ),
+    ...(chartUserShapes ? { chartUserShapes } : {}),
   };
 }
 

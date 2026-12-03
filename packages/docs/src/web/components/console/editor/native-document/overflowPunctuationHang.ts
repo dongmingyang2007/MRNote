@@ -34,6 +34,8 @@ import { INLINE_FORMULA_TYPESET_EVENT, PAGED_BULK_FILL_ATTR } from "@mrnote/core
 import { releaseFreshRange } from "@mrnote/core/web/components/console/editor/native-document/paged/measurementRange.ts";
 import { mergedRanges, touchedTextblockRanges } from "@mrnote/core/web/components/console/editor/native-document/touchedTextblocks.ts";
 import { blockDomLocator, type BlockDomLocator } from "@mrnote/core/web/components/console/editor/native-document/blockDomLocator.ts";
+import { isImeCompositionActive, onImeCompositionSettled } from "@mrnote/core/web/components/console/editor/native-document/imeCompositionGuard.ts";
+import { carryMovedBlockDecorations, isLedgerMove, movedBlockCarryOn } from "@mrnote/core/web/components/console/editor/native-document/paged/movedBlockDecorations.ts";
 
 const overflowPunctuationHangKey = new PluginKey<HangState>("overflowPunctuationHang");
 const META = "overflowPunctuationHang";
@@ -331,6 +333,14 @@ interface HangMeta {
   ranges: Array<[number, number]> | "all";
 }
 
+/** `window.__docsHangKeptWhileMeasuredOff = true` (A/B): a changed
+ * paragraph's hangs are taken off at the change and measured back from its
+ * natural lines, and a composition's measure waits for the next change, as
+ * before. */
+function hangKeptWhileMeasuredOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsHangKeptWhileMeasuredOff?: boolean }).__docsHangKeptWhileMeasuredOff === true;
+}
+
 export const OverflowPunctuationHang = Extension.create({
   name: "overflowPunctuationHang",
   addProseMirrorPlugins() {
@@ -354,10 +364,23 @@ export const OverflowPunctuationHang = Extension.create({
             // effective overflow punctuation among them): it is measured
             // whole after the last chunk.
             if (tr.getMeta(BULK_FILL_CHUNK_META) === true) return { set: previous.set.map(tr.mapping, tr.doc), dirty: "all" };
-            // A changed paragraph is measured again on its natural lines.
             const changed = changedTextblocks(tr);
-            let set = previous.set.map(tr.mapping, tr.doc);
-            for (const [from, to] of changed) set = set.remove(set.find(from, to));
+            const mapped = previous.set.map(tr.mapping, tr.doc);
+            let set = mapped;
+            if (hangKeptWhileMeasuredOff()) {
+              // A changed paragraph is measured again on its natural lines.
+              for (const [from, to] of changed) set = set.remove(set.find(from, to));
+            } else if (isLedgerMove(tr) && movedBlockCarryOn()) {
+              // A paragraph the page ledger moved hangs what it hung.
+              set = carryMovedBlockDecorations(tr, previous.set, mapped).set;
+            }
+            // A changed paragraph keeps the hangs that map until it is
+            // measured (measureBlock keeps a hanging mark only while it still
+            // ends its line past the edge): taken off, the mark went down with
+            // the character before it, the rest of the paragraph a character
+            // on until the measure put it back -- each key in a justified
+            // paragraph ending a line on a stop, and every paragraph a page
+            // move carried.
             const dirty =
               previous.dirty === "all"
                 ? "all"
@@ -395,6 +418,11 @@ export const OverflowPunctuationHang = Extension.create({
             }
             const state = overflowPunctuationHangKey.getState(view.state);
             if (!state) return;
+            // A composition owns the DOM: the guard refuses the measure's
+            // transaction (imeCompositionGuard's filterTransaction), and
+            // nothing measured it again until the next change. Measured once
+            // the composition settles (below).
+            if (!hangKeptWhileMeasuredOff() && isImeCompositionActive(view)) return;
             // Still filling: the last chunk's update measures.
             if (view.dom.hasAttribute(PAGED_BULK_FILL_ATTR)) return;
             // The ranges at the head of `dirty` a measure that changed nothing
@@ -554,6 +582,7 @@ export const OverflowPunctuationHang = Extension.create({
             }
           };
           view.dom.addEventListener(INLINE_FORMULA_TYPESET_EVENT, onTypeset);
+          const stopImeSettled = onImeCompositionSettled(view, () => schedule());
           schedule();
           return {
             update(updated, previousState) {
@@ -572,6 +601,7 @@ export const OverflowPunctuationHang = Extension.create({
             },
             destroy() {
               observer?.disconnect();
+              stopImeSettled();
               view.dom.removeEventListener(INLINE_FORMULA_TYPESET_EVENT, onTypeset);
               if (frame !== null) win.cancelAnimationFrame(frame);
               if (waitTimer !== null) win.clearTimeout(waitTimer);

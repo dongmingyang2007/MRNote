@@ -710,7 +710,20 @@ export function slideWithNotes<S extends PresentationButtonSlide>(slide: S, draf
   // The same notes once trimmed (a draft written after its pause and
   // committed again on blur): the slide itself, no second step.
   if (trimmed === current || next === current) return slide;
-  if (next) return { ...slide, notes: next };
+  if (next) {
+    // Notes typed on a page Notes Layout took the notes body off (GAP 15 commit 3b): the body comes back, where
+    // the notes master has it -- else the words would have no place on the notes page to be saved in.
+    const layout = (slide as { notesLayout?: unknown }).notesLayout;
+    if (layout && typeof layout === "object" && (layout as Record<string, unknown>).body === null) {
+      const { body: _off, ...rest } = layout as Record<string, unknown>;
+      void _off;
+      const kept = { ...slide, notes: next } as S & { notesLayout?: unknown };
+      if (Object.keys(rest).length) kept.notesLayout = rest;
+      else delete kept.notesLayout;
+      return kept;
+    }
+    return { ...slide, notes: next };
+  }
   const cleared = { ...slide };
   delete cleared.notes;
   return cleared;

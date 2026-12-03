@@ -48,9 +48,13 @@ import {
 } from "../lib/collab/collab-provider";
 import {
   applyJsonDelta,
+  type AmbiguousTextChoice,
   type AmbiguousTextWrite,
   collaborativeTextAnchor,
   collaborativeTextAt,
+  collaborativeTextContainerAt,
+  encodeFormatting,
+  textContainersAlike,
   collaborativeTextChanges,
   collaborativeTextEditsFor,
   composeCollaborativeTextChanges,
@@ -162,7 +166,9 @@ export function coeditTrace(event: string, detail: Record<string, unknown>): voi
 /** The last text a key was noted in, in any room (`coeditTrace`). */
 let coeditTracedPath: readonly string[] | undefined;
 export function coeditTraceDoc(event: string, doc: unknown, detail: Record<string, unknown> = {}): void {
-  coeditTrace(event, { ...detail, text: coeditTail(doc, coeditTracedPath) });
+  // A deck's first text too, when no key has named a text yet (a session that starts before any typing).
+  const first = (doc as { slides?: Array<{ blocks?: Array<{ text?: unknown }> }> } | null)?.slides?.[0]?.blocks?.[0]?.text;
+  coeditTrace(event, { ...detail, text: coeditTail(doc, coeditTracedPath), ...(typeof first === "string" ? { first: first.slice(-40) } : {}) });
 }
 
 /** The last characters of the text at `path` (the last traced one) of a
@@ -283,6 +289,8 @@ export interface PageContentSyncOptions {
 }
 
 export interface PageContentSyncController {
+  /** A rebuilt session has waited longer than ROOM_REPLAY_WAIT_MS for its room's replay: this window's edits are kept here, not sent. */
+  roomReplayLate?: boolean;
   mode: WorkbookShardedSyncMode;
   presence: WorkbookPresenceController | null;
   /** The page room's presence, while a room is bound (live ink goes out in it). */
@@ -486,6 +494,8 @@ export function mergePageDocumentDelta(
   current: PageContentDocument,
   next: PageContentDocument,
   previous: PageContentDocument,
+  /** A text whose two changes cannot be merged without a guess: by default this side's words are written whole. */
+  options?: { onAmbiguousText?: (write: AmbiguousTextWrite) => AmbiguousTextChoice },
 ): PageContentDocument {
   const doc = new Y.Doc();
   const root = doc.getMap<unknown>(ROOT_KEY);
@@ -494,7 +504,7 @@ export function mergePageDocumentDelta(
     // A text whose two changes cannot be merged without a guess keeps this
     // side's words whole (TRIAGE 47): the merge is what a window shows or
     // sends; the room it is written into later refuses it as a conflict.
-    doc.transact(() => applyJsonDelta(root, next, previous, { onAmbiguousText: () => "mine" }));
+    doc.transact(() => applyJsonDelta(root, next, previous, { onAmbiguousText: options?.onAmbiguousText ?? (() => "mine") }));
     return yToJson(root) as PageContentDocument;
   } finally {
     doc.destroy();
@@ -517,7 +527,45 @@ export function canApplyPageMaintenanceDelta(
 
 type LegacyContentController = Pick<PageContentSyncController,
   "history" | "flushContent" | "roomUnavailable" | "applyMaintenanceDelta" | "causal" | "awareness" | "noteTextEdit" |
-  "textEditsWaiting" | "anchorTextCaret" | "stateVectorBase64" | "clientId" | "applyOwnServerUpdate">;
+  "textEditsWaiting" | "anchorTextCaret" | "stateVectorBase64" | "clientId" | "applyOwnServerUpdate" | "roomReplayLate">;
+
+/** What a session's room had handed the editor, carried to the session rebuilt after it (an access change). */
+interface CarriedRoomBase {
+  pageId: string;
+  content: PageContentDocument;
+  /** The highest content version this window knew saved when it was taken. */
+  version: number | null;
+  /** The room's last persisted update this window was told of then (`durableUpdates().sequence`). */
+  roomSequence: number | null;
+  /** When it was taken (`performance.now()`): only where neither side names a version. */
+  at: number;
+}
+
+/** The base a session leaves to the next one: its own, with the most an earlier session of the page knew of its
+ * saved version and persisted room updates kept (a read-only session in between hears of none). */
+export function carriedRoomBase(before: CarriedRoomBase | null, next: CarriedRoomBase): CarriedRoomBase {
+  if (!before || before.pageId !== next.pageId) return next;
+  const most = (left: number | null, right: number | null) => left === null ? right : right === null ? left : Math.max(left, right);
+  return { ...next, version: most(next.version, before.version), roomSequence: most(next.roomSequence, before.roomSequence) };
+}
+
+/** How long a rebuilt session waits for its room's replay before it says so (it still never publishes before it). */
+export const ROOM_REPLAY_WAIT_MS = 5_000;
+
+/**
+ * Whether the durable page a rebuilt session starts from is older than what
+ * the session before it had: by version first -- the carried base knew a
+ * later saved version, or the same one with updates the room had persisted
+ * past it -- and by when each was taken only where a version is missing.
+ */
+export function durableIsBehind(carried: Pick<CarriedRoomBase, "version" | "roomSequence" | "at">, durableVersion: number | null,
+  durableSeenAt: number): boolean {
+  if (carried.version !== null && durableVersion !== null) {
+    if (carried.version !== durableVersion) return carried.version > durableVersion;
+    return (carried.roomSequence ?? 0) > 0;
+  }
+  return carried.at > durableSeenAt;
+}
 
 function useLegacyPageContentSync({
   pageId,
@@ -534,6 +582,7 @@ function useLegacyPageContentSync({
   onCausalSourceRefused,
   onTextMergeRefused,
   sourceScopeKey = "",
+  contentVersion = null,
 }: PageContentSyncOptions): LegacyContentController {
   const [localOrigin] = useState(() => Symbol("mrn-page-json-local"));
   const [controller, setController] = useState<LegacyContentController & { binding: string }>({ binding: "" });
@@ -623,7 +672,11 @@ function useLegacyPageContentSync({
    * whatever differs from this at the first adoption is the member's own
    * unpublished work, not a stale copy of the room.
    */
-  const adoptionBaseRef = useRef<{ pageId: string; content: PageContentDocument } | null>(null);
+  const adoptionBaseRef = useRef<CarriedRoomBase | null>(null);
+  /** The highest content version of the page this window has known saved (the page's, the durable page's). */
+  const knownVersionRef = useRef<{ pageId: string | null | undefined; version: number | null }>({ pageId: undefined, version: null });
+  /** When the durable page this hook has now was handed to it (`performance.now()`). */
+  const durableSeenRef = useRef<{ page: PageItem | null | undefined; at: number }>({ page: undefined, at: 0 });
   /** Room readiness: nothing is adopted or published before this. */
   const readyRef = useRef(false);
   const onRemoteRef = useRef(onRemoteContent);
@@ -697,13 +750,18 @@ function useLegacyPageContentSync({
   const textMergeRefusedRef = useRef(onTextMergeRefused);
   textMergeRefusedRef.current = onTextMergeRefused;
   useLayoutEffect(() => {
+    if (durableSeenRef.current.page !== durablePage) durableSeenRef.current = { page: durablePage, at: performance.now() };
+    if (knownVersionRef.current.pageId !== pageId) knownVersionRef.current = { pageId, version: null };
+    for (const version of [contentVersion, durablePage?.id === pageId ? durablePage?.content_version : null]) {
+      if (typeof version === "number" && version > (knownVersionRef.current.version ?? 0)) knownVersionRef.current.version = version;
+    }
     durablePageRef.current = durablePage;
     recoveredCausalDraftRef.current = recoveredCausalDraft;
     causalScopeRef.current = isCausalScopeCurrent;
     activateCausalRef.current = activateCausal;
     causalReconnectRef.current = onCausalReconnect;
     causalSourceRefusedRef.current = onCausalSourceRefused;
-  }, [durablePage, recoveredCausalDraft, isCausalScopeCurrent, activateCausal, onCausalReconnect, onCausalSourceRefused]);
+  }, [contentVersion, durablePage, pageId, recoveredCausalDraft, isCausalScopeCurrent, activateCausal, onCausalReconnect, onCausalSourceRefused]);
   const causalReadyRef = useRef(false);
   /** The body of a durable page whose checkpoint is being merged into the room. */
   const pendingAdoptionRef = useRef<PageContentDocument | null>(null);
@@ -719,6 +777,9 @@ function useLegacyPageContentSync({
   const authorityBinding = `${pageId ?? ""}:${authority.bindingKey}:${migratedEpoch}:${causalModel}:${sourceScopeKey}`;
   const bindingRef = useRef(authorityBinding);
   useLayoutEffect(() => { bindingRef.current = authorityBinding; }, [authorityBinding]);
+  /** A rebuilt session waits for its room's replay before its first publication (`holdForReplay`). */
+  const replayHeldRef = useRef(false);
+  const [replayLate, setReplayLate] = useState(false);
   const authorityCanPublishRef = useRef(authority.canPublish);
   useLayoutEffect(() => { authorityCanPublishRef.current = authority.canPublish; }, [authority.canPublish]);
   const authorityHoldsLocalEditsRef = useRef(authority.holdsLocalEdits);
@@ -738,7 +799,7 @@ function useLegacyPageContentSync({
   const publishLocalContent = useCallback(() => {
     // An edit note is for the content queued with it: one publication only
     // (kept while nothing can be published: the keys still wait).
-    if (!active || !readyRef.current || !canPublish()) return;
+    if (!active || !readyRef.current || !canPublish() || replayHeldRef.current) return;
     let notedEdits = pendingTextEditsRef.current;
     if (notedEdits.length > 0) pendingTextEditsRef.current = [];
     const session = sessionRef.current;
@@ -811,7 +872,8 @@ function useLegacyPageContentSync({
       
       const textEdits = collaborativeTextEditsFor(root, notedEdits.map(({ container: _container, ...edit }) => edit));
       if (coeditTraceOn()) coeditTrace("publish", { local: coeditTail(local, tracedPathRef.current), base: coeditTail(baseline, tracedPathRef.current),
-        current: coeditTail(current, tracedPathRef.current), noted: notedEdits.length });
+        current: coeditTail(current, tracedPathRef.current), noted: notedEdits.length,
+        firsts: [baseline, local, yToJson(root)].map((doc) => (doc as { slides?: Array<{ blocks?: Array<{ text?: unknown }> }> } | null)?.slides?.[0]?.blocks?.[0]?.text ?? null) });
       const undrawn = undrawnGuardRef.current ?? undefined;
       if (undrawn) undrawn.keptCount = 0;
       const ownFrom = Y.getState(session.ydoc.store, session.ydoc.clientID);
@@ -955,6 +1017,20 @@ function useLegacyPageContentSync({
     let causalFailureCause: PageYjsFailureCause = "session_changed";
     const modelStatus = createPageCausalModelStatus(pageId);
     let networkReady = false;
+    let replayTimer: ReturnType<typeof setTimeout> | null = null;
+    const holdForReplay = () => {
+      replayHeldRef.current = true;
+      if (replayTimer !== null) clearTimeout(replayTimer);
+      // Past the wait it is said (the edits stay here and on the device); it is still not sent before the replay.
+      replayTimer = setTimeout(() => { replayTimer = null; if (!disposed && replayHeldRef.current) setReplayLate(true); }, ROOM_REPLAY_WAIT_MS);
+    };
+    const releaseReplayHold = () => {
+      if (replayTimer !== null) clearTimeout(replayTimer);
+      replayTimer = null;
+      if (!replayHeldRef.current) return;
+      replayHeldRef.current = false;
+      setReplayLate(false);
+    };
     let bootstrapStarted = false;
     let bootstrapping: Promise<boolean> | null = null;
     causalReadyRef.current = false;
@@ -1082,7 +1158,21 @@ function useLegacyPageContentSync({
       const baseline = baselineRef.current;
       if (!baseline) return "no-baseline";
       const write = textKeys.write(session.ydoc, localOrigin, { ...edit, container });
-      if (!("value" in write)) return write.outcome;
+      if (!("value" in write)) {
+        if (coeditTraceOn()) {
+          const held = collaborativeTextContainerAt(root, edit.path.slice(0, -1));
+          coeditTrace("key-unwritten", { outcome: write.outcome, why: "why" in write ? write.why ?? null : null,
+            base: edit.base.slice(-160), at: [edit.start, edit.end, edit.base.length], insert: edit.insert,
+            room: typeof held?.text === "string" ? held.text.slice(-160) : null,
+            previous: Object.keys(container.previous).filter((key) => key === "runs" || key === "paragraphs" || key === "text"),
+            next: Object.keys(container.next).filter((key) => key === "runs" || key === "paragraphs" || key === "text"),
+            held: held ? Object.keys(held).filter((key) => key === "runs" || key === "paragraphs" || key === "text") : null,
+            kinds: [held ? encodeFormatting(held)?.kind ?? null : null, encodeFormatting(container.previous)?.kind ?? null,
+              encodeFormatting(container.next)?.kind ?? null],
+            alike: held ? textContainersAlike(held, container.previous) : null });
+        }
+        return write.outcome;
+      }
       const containerPath = edit.path.slice(0, -1);
       const { value } = write;
       baselineRef.current = withJsonValueAt(baseline, containerPath, value) as PageContentDocument;
@@ -1403,7 +1493,8 @@ function useLegacyPageContentSync({
       const loaded = durablePageRef.current;
       const loadedContent = loaded?.id === pageId ? loaded.content_json : null;
       adoptionBaseRef.current = loadedContent && typeof loadedContent === "object" && !Array.isArray(loadedContent)
-        ? { pageId, content: loadedContent as PageContentDocument } : null;
+        ? { pageId, content: loadedContent as PageContentDocument, version: loaded?.content_version ?? null, roomSequence: null,
+            at: durableSeenRef.current.at } : null;
     }
 
     // Peers' updates that came while the window was still busy with the last
@@ -1420,6 +1511,9 @@ function useLegacyPageContentSync({
     }) => {
       if (disposed || sessionRef.current !== session || bindingRef.current !== authorityBinding ||
           !(causalScopeRef.current?.() ?? true)) return;
+      // A room not replayed yet is older than what the editor shows: handed over, it took the
+      // member's own saved words off the screen until the replay brought them back.
+      if (replayHeldRef.current) return;
       // Any delivery hands over what the room holds now: peers' changes held
       // for the next one go with it (their deltas first), not after it.
       if (heldRemoteChanges) {
@@ -1489,6 +1583,7 @@ function useLegacyPageContentSync({
         ...mergedShared,
       };
       baselineRef.current = roomBaseline;
+      if (coeditTraceOn()) coeditTraceDoc("baseline-room", roomBaseline);
       baselineIsOwnAtRef.current = null;
       const alreadyDelivered = Boolean(
         lastDelivery && jsonEquals(merged, lastDelivery.projection),
@@ -1756,6 +1851,7 @@ function useLegacyPageContentSync({
         applyJsonDelta(root, shared, {});
       }, INITIAL_ORIGIN);
       baselineRef.current = { ...local };
+      if (coeditTraceOn()) coeditTraceDoc("baseline-seed", local);
       lastDeliveryRef.current = { source: local, projection: local };
       deliveryIsOwnRef.current = false;
       return true;
@@ -1781,7 +1877,25 @@ function useLegacyPageContentSync({
         const recovery = recoveredCausalDraftRef.current;
         // While verification awaits crypto, input is held against the exact
         // loaded generation. It must not be diffed against the stale room.
-        baselineRef.current = recovery?.content ?? durable.content_json as PageContentDocument;
+        // A session rebuilt in this window (an access change) whose durable
+        // page is older than what the last session's room had handed the
+        // editor measures the editor against that instead, and publishes only
+        // once the room has replayed what it keeps: measured against the older
+        // page, the words this member had typed and the room had kept went in
+        
+        // the page refused meanwhile, given back).
+        const carried = adoptionBaseRef.current?.pageId === pageId ? adoptionBaseRef.current : null;
+        const staleDurable = !recovery && carried !== null &&
+          durableIsBehind(carried, durable.content_version ?? null, durableSeenRef.current.at) &&
+          !jsonEquals(stripPrivate(carried.content, privateKeysRef.current),
+            stripPrivate(durable.content_json as PageContentDocument, privateKeysRef.current));
+        if (staleDurable && session.network && !networkReady) holdForReplay();
+        baselineRef.current = recovery?.content ?? (staleDurable ? carried!.content : durable.content_json as PageContentDocument);
+        if (coeditTraceOn()) {
+          coeditTraceDoc("baseline-durable", baselineRef.current, { recovery: Boolean(recovery), version: durable.content_version ?? null,
+            carried: carried ? [carried.version, carried.roomSequence] : null, staleDurable, held: replayHeldRef.current,
+            room: (yToJson(root) as { slides?: Array<{ blocks?: Array<{ text?: unknown }> }> }).slides?.[0]?.blocks?.[0]?.text ?? null });
+        }
         baselineIsOwnAtRef.current = null;
         bootstrapping = (async () => {
           let source = durable;
@@ -1842,9 +1956,13 @@ function useLegacyPageContentSync({
     const onNetworkReady = () => {
       networkReady = true;
       onReady();
+      // The room has replayed what it keeps: measured against the carried base now, then handed over.
+      const held = replayHeldRef.current;
+      releaseReplayHold();
       if (!disposed && readyRef.current && causalReadyRef.current) {
         session.provider?.seedDurablePageState?.();
         publishLocalContent();
+        if (held) deliver(undefined, { force: true });
       }
     };
     // An exact durable checkpoint is enough for local editing and HTTP saves.
@@ -1855,6 +1973,11 @@ function useLegacyPageContentSync({
         // No room (guest / offline / refused ticket): stay local-only. The
         // editor keeps working; nothing is published and nothing is adopted.
         if (!causalReadyRef.current) readyRef.current = false;
+        // No replay is coming: the edits go into this window's document as they would have.
+        if (replayHeldRef.current) {
+          releaseReplayHold();
+          publishLocalContent();
+        }
       });
     } else {
       onNetworkReady();
@@ -1871,9 +1994,12 @@ function useLegacyPageContentSync({
         }
       });
     };
-    const unsubscribeWritable = session.provider?.subscribeWritable?.(
-      retryHeldLocalContent,
-    );
+    const unsubscribeWritable = session.provider?.subscribeWritable?.((writable) => {
+      retryHeldLocalContent();
+      // Write access given back (or the page's content lock gone) while this
+      // window stayed open: custody refused meanwhile goes on.
+      if (writable) custodyPump?.resume();
+    });
     let connected = network?.connected ?? false;
     const unsubscribeConnection = network?.subscribeConnection?.((next) => {
       const reconnected = next && !connected;
@@ -1884,6 +2010,7 @@ function useLegacyPageContentSync({
 
     return () => {
       disposed = true;
+      releaseReplayHold();
       writeTextEditNowRef.current = null;
       settleStaleTextViewsRef.current = null;
       textKeys.destroy();
@@ -1919,7 +2046,13 @@ function useLegacyPageContentSync({
       rootRef.current = null;
       // A rebuilt session (an access change) adopts its room afresh: what the
       // editor holds beyond this projection is its unpublished work.
-      if (baselineRef.current) adoptionBaseRef.current = { pageId, content: baselineRef.current };
+      if (baselineRef.current) {
+        // What an earlier session knew stays known: a read-only session in between (it makes no update, so it
+        
+        adoptionBaseRef.current = carriedRoomBase(adoptionBaseRef.current, {
+          pageId, content: baselineRef.current, version: knownVersionRef.current.pageId === pageId ? knownVersionRef.current.version : null,
+          roomSequence: session.provider?.durableUpdates?.().sequence ?? null, at: performance.now() });
+      }
       baselineRef.current = null;
       baselineIsOwnAtRef.current = null;
       lastDeliveryRef.current = null;
@@ -1953,6 +2086,7 @@ function useLegacyPageContentSync({
     clientId: current ? controller.clientId : undefined,
     applyOwnServerUpdate: current ? controller.applyOwnServerUpdate : undefined,
     causal: controller.causal,
+    roomReplayLate: replayLate,
     noteTextEdit,
     textEditsWaiting,
     anchorTextCaret,

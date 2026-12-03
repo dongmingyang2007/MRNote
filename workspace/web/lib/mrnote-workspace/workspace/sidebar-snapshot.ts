@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { personalWorkspaceId } from "@/lib/api";
 
 /** One drawn row: k = h heading | p page | r row | m "more"; y / h where it stood and how tall; d its
@@ -20,6 +23,13 @@ export interface SidebarSnapshotRow {
   readonly i?: string;
   readonly x?: 1;
 }
+
+
+
+
+
+
+
 
 export const SIDEBAR_SNAPSHOT_VERSION = 9;
 

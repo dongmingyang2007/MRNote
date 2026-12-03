@@ -9,9 +9,31 @@ import os from "node:os";
 import path from "node:path";
 import { app } from "electron";
 
+import { guardChildPipes, setProcessGuardLog } from "./process-guards";
+import { quitUnderWay } from "../quit-state";
 import { startVibeChecker, type VibeCheckerLaunch } from "./vibe-checker";
+import { READY_MS, startCheckerFront, type CheckerChild } from "./vibe-checker-front";
 
 export const CHECKER_PROCESS_FLAG = "--mrai-vibe-checker-process";
+
+
+
+
+
+
+let stdoutGuarded = false;
+function logLine(line: string): void {
+  if (!stdoutGuarded) {
+    stdoutGuarded = true;
+    process.stdout.on("error", () => undefined);
+  }
+  if (!process.stdout.writable) return;
+  try {
+    process.stdout.write(`${line}\n`);
+  } catch {
+    /* closed */
+  }
+}
 
 /** shared-runtime-browser.mjs NETWORK_LOCKDOWN_ARGS, for this whole process. */
 export const CHECKER_PROCESS_SWITCHES: ReadonlyArray<readonly [string, string]> = Object.freeze([
@@ -56,6 +78,11 @@ export function runVibeCheckerProcess(): void {
   const port = Number(process.env[ENV.port]);
   const token = process.env[ENV.token] ?? "";
   void app.whenReady().then(async () => {
+    try {
+      setProcessGuardLog(path.join(app.getPath("logs"), "window-checker-errors.log"));
+    } catch {
+      // No logs folder: kept in memory (bounded); never a dialog.
+    }
     const started =
       Number.isInteger(port) && port > 0 && /^[a-f0-9]{64}$/.test(token)
         ? await startVibeChecker({ vibePort: port, vibeToken: token }, process.env[ENV.runtime] || null, process.env[ENV.pyodide] || null)
@@ -69,29 +96,38 @@ export function runVibeCheckerProcess(): void {
 }
 
 /**
- * Starts the checker process for this launch (the shell's side), and starts
- * it again if it ends while the app runs (at most once a minute). Returns
- * the function that ends it.
+ * The checker for this launch, started when it is needed (./vibe-checker-front.ts): the shell holds
+ * the launch's checker port, starts this process on the first check or prewarm with a port and
+ * token of its own, passes each check on, and ends it after five minutes without one. Returns the
+ * function that ends it and closes the port.
  */
 export function startVibeCheckerProcess(
   launch: VibeCheckerLaunch,
   runtimeDir: string | null,
   pyodideDir: string | null,
+  hooks: {
+    /** Told each process as it starts (the launch's record of what it started: ./service-leftovers.ts). */
+    readonly onStart?: (child: ChildProcess) => void;
+    /** Ends a process and what it started (else a SIGTERM to it alone). */
+    readonly endTree?: (child: ChildProcess) => void;
+  } = {},
 ): () => void {
-  let child: ChildProcess | null = null;
-  let stopped = false;
-  let lastStart = 0;
-  const start = () => {
-    if (stopped || !runtimeDir) return;
-    lastStart = Date.now();
+  if (!runtimeDir) {
+    console.error("[classic] window checker: no closure in this build");
+    return () => undefined;
+  }
+  const spawnChild = (port: number, token: string): CheckerChild => {
+    // Not under a quit (an installer ending what runs from the app's folder, the
+    // services' stop on its way): a checker started then would outlive the app.
+    if (quitUnderWay()) throw new Error("quit-under-way");
     const keep = ["PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "APPDATA", "LOCALAPPDATA"];
     // Linux: Chromium needs the display server even for a window never shown.
     if (process.platform === "linux") keep.push("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE");
     const env: NodeJS.ProcessEnv = {};
     for (const key of keep) if (process.env[key]) env[key] = process.env[key];
     Object.assign(env, {
-      [ENV.port]: String(launch.vibePort),
-      [ENV.token]: launch.vibeToken,
+      [ENV.port]: String(port),
+      [ENV.token]: token,
       [ENV.runtime]: runtimeDir,
       [ENV.pyodide]: pyodideDir ?? "",
       [ENV.parent]: String(process.pid),
@@ -104,24 +140,63 @@ export function startVibeCheckerProcess(
     // that where the system gives no user namespace), this app's own second
     // Electron must be too, or it aborts on the SUID helper it cannot use.
     if (process.platform === "linux" && app.commandLine.hasSwitch("no-sandbox")) args.push("--no-sandbox");
-    const started = spawn(process.execPath, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-    child = started;
-    const forward = (chunk: Buffer) => {
-      for (const line of chunk.toString("utf8").split("\n")) if (line.trim()) console.log(`[vibe-checker] ${line.slice(0, 500)}`);
-    };
-    started.stdout?.on("data", forward);
-    started.stderr?.on("data", forward);
-    started.on("exit", (code, signal) => {
-      if (child === started) child = null;
-      if (stopped) return;
-      console.error(`[classic] window checker process ended (${code ?? signal})`);
-      setTimeout(start, Math.max(0, 60_000 - (Date.now() - lastStart))).unref();
+    const started: ChildProcess = spawn(process.execPath, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    hooks.onStart?.(started);
+    // Its pipes may close under a quit, as may this process's own stdout
+    // (./process-guards.ts): a forward that cannot be written is dropped.
+    guardChildPipes(started, "window checker");
+    let ended = false;
+    const endedPromise = new Promise<void>((resolve) => {
+      started.once("exit", (code, signal) => {
+        ended = true;
+        logLine(`[classic] window checker process ended (${code ?? signal})`);
+        resolve();
+      });
+      started.once("error", () => {
+        ended = true;
+        resolve();
+      });
     });
+    const ready = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("start-timeout")), READY_MS);
+      timer.unref?.();
+      const forward = (chunk: Buffer) => {
+        for (const line of chunk.toString("utf8").split("\n")) {
+          if (!line.trim()) continue;
+          logLine(`[vibe-checker] ${line.slice(0, 500)}`);
+          if (line.includes(`mrai-vibe-checker ready on 127.0.0.1:${port}`)) {
+            clearTimeout(timer);
+            resolve();
+          }
+        }
+      };
+      started.stdout?.on("data", forward);
+      started.stderr?.on("data", forward);
+      void endedPromise.then(() => {
+        clearTimeout(timer);
+        reject(new Error("ended-before-ready"));
+      });
+    });
+    ready.catch(() => undefined);
+    return {
+      ready,
+      ended: endedPromise,
+      hasEnded: () => ended,
+      signal: (name) => {
+        try {
+          // SIGTERM ends it with what it started (its Chromium's processes; on Windows the whole tree) when the
+          // launch gives a way to (./service-leftovers.ts); SIGINT first and SIGKILL last go to it alone.
+          if (name === "SIGTERM" && hooks.endTree) hooks.endTree(started);
+          else started.kill(name);
+        } catch {
+          /* already gone */
+        }
+      },
+    };
   };
-  start();
+  const front = startCheckerFront({ port: launch.vibePort, token: launch.vibeToken, spawnChild, log: logLine });
+  void front.listening;
   return () => {
-    stopped = true;
-    child?.kill();
-    child = null;
+    void front.stop();
   };
 }

@@ -4,6 +4,11 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 const MAX_INLINE_IMAGE_BYTES = 2_000_000;
+/** The longest `data:image/...;base64,` source whose picture is within
+ * `MAX_INLINE_IMAGE_BYTES`: its bytes as base64, after a header of up to 256
+ * characters. A bound on the source's characters below it refuses pictures
+ * this check itself admits (2,000,000 characters are 1.46 MB of picture). */
+export const MAX_INLINE_IMAGE_SOURCE_CHARS = 256 + Math.ceil(MAX_INLINE_IMAGE_BYTES / 3) * 4;
 const DATA_IMAGE_URL_RE = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/is;
 
 const SAFE_INLINE_SVG_ELEMENTS = new Set([

@@ -17,6 +17,7 @@
 
 import presentationChrome from "@mrnote/core/web/lib/presentation/presentation-window-shell.module.css";
 import { PresentationSlideView } from "./PresentationSlideView";
+import { toast } from "@mrnote/core/web/hooks/use-toast.ts";
 import { PresentationEngineLinkSurfaceContext, PresentationTextEngineSurfaceContext } from "./PresentationEngineTextBody";
 import { textEngineEnabled } from "@mrnote/core/web/lib/text-engine/flags.ts";
 import {
@@ -95,7 +96,7 @@ export function PresentationReadingViewLayer({ ctl }: { ctl: PresentationReading
                       deckIndex={activeIndex}
                       now={deckDateNow}
                       testIdPrefix="presentation-reading"
-                      placement={presentationHeaderFooterPlacement(activeSlide, masters)}
+                      placement={presentationHeaderFooterPlacement(activeSlide, masters, theme)}
                     />
                   }
                   slideIds={new Set(slides.map((slide) => slide.id))}
@@ -109,6 +110,10 @@ export function PresentationReadingViewLayer({ ctl }: { ctl: PresentationReading
                     const index = relative
                       ? shownSlideActionIndex(relative, current, live.length, (at) => isSlideHidden(live[at]))
                       : live.findIndex((slide) => slide.id === slideId);
+                    // A slide the import has not read yet: its place, said so.
+                    if (index >= 0 && live[index]?.importPending) {
+                      toast({ title: t("presentation.deckParts.notReadYet") });
+                    }
                     if (index >= 0 && index !== current) {
                       activeIndexRef.current = index;
                       setActiveIndex(index);

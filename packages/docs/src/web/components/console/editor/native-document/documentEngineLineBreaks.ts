@@ -70,6 +70,8 @@ import { docsBlockLineRule, noteEngineBlockLines, noteEngineHeadLines, noteEngin
 import { normalizeWordCompatibilityMode } from "@mrnote/core/web/components/console/editor/native-document/documentOverflowPunctuation.ts";
 import { wordSetsIdeographsAsLetters, wordEastAsianLineRulesApply } from "@mrnote/core/web/components/console/editor/native-document/wordFarEastDefaults.ts";
 import { touchedTextblockRanges } from "@mrnote/core/web/components/console/editor/native-document/touchedTextblocks.ts";
+import { typingMeasuredAtOnce } from "@mrnote/core/web/components/console/editor/native-document/typingMeasureAtOnce.ts";
+import { carryMovedBlockDecorations, isLedgerMove, movedBlockCarryOn } from "@mrnote/core/web/components/console/editor/native-document/paged/movedBlockDecorations.ts";
 import { isImeCompositionActive, onImeCompositionSettled } from "@mrnote/core/web/components/console/editor/native-document/imeCompositionGuard.ts";
 import { DOCUMENT_ENGINE_FACES_WAITING, DOCUMENT_ENGINE_LINES_PENDING, LAYOUT_METRICS_FLUSH_EVENT, layoutMetricsFlushDeadline, noteLayoutMetricsFlushPartial, writeDocumentLayoutStatus } from "@mrnote/core/web/components/console/editor/native-document/documentLayoutStatus.ts";
 import { projectionFontReach, sheetRangesOf } from "@mrnote/core/web/components/console/editor/native-document/projectionFontNews.ts";
@@ -80,6 +82,19 @@ import { fastRangeMappingOn, mapDecorationsFast, mapRangesFast, mergeRanges, rem
 import { ENGINE_WORD_EXTRA_VAR } from "./balancedSpaces";
 import { textEngineAnswerEpoch, textEngineEpoch } from "@mrnote/core/web/lib/text-engine/measure.ts";
 import { msSinceTyping, TYPING_IDLE_MS } from "@mrnote/core/web/lib/typing-session.ts";
+
+
+/**
+ * Whether the paragraph audit hook (`window.__mraiDocsLineAudit`) is put on
+ * the window: always in a development build; in a production build only when
+ * a probe asks first -- `window.__mraiDocsLineAuditOn = true` (an init script)
+ * or localStorage `mrai.debug.docsLineAudit` = "1".
+ */
+export function docsLineAuditRequested(win: Window): boolean {
+  if (process.env.NODE_ENV !== "production") return true;
+  if ((win as Window & { __mraiDocsLineAuditOn?: boolean }).__mraiDocsLineAuditOn === true) return true;
+  try { return win.localStorage.getItem("mrai.debug.docsLineAudit") === "1"; } catch { return false; }
+}
 
 export const documentEngineLineBreaksKey = new PluginKey<EngineLinesState>("documentEngineLineBreaks");
 const META = "documentEngineLineBreaks";
@@ -120,6 +135,9 @@ const WIDTH_WATCH_MAX_BLOCKS = 4000;
 
 
 const TYPING_PAUSE_MS = 2 * TYPING_IDLE_MS;
+/** Two key frames in a row measured at the key (keyFrame) that took longer
+ * than this hold the rest of the run of typing to the pause. */
+const KEY_FRAME_SLOW_MS = 120;
 const CJK = /[぀-ヿ㐀-鿿가-힯＀-￯]/;
 
 /** Whether `transaction` publishes the engine's line corrections only. */
@@ -197,6 +215,10 @@ interface EngineLinesState {
   /** Paragraphs the browser still broke elsewhere after their correction:
    * measured again, lines forced, a few rounds at most. */
   retry: Array<[number, number]>;
+  /** The paragraphs edits touched since they were last measured (mapped):
+   * what a key typed is, apart from ranges left dirty for other reasons
+   * (sheets past the measure horizon), for typingMeasuredAtOnce. */
+  typed?: Array<[number, number]>;
 }
 
 interface EngineLinesMeta {
@@ -354,26 +376,50 @@ function engineJoinedRows(
   copy: HTMLElement,
 ): readonly EngineRowStart[] | null | undefined {
   if (!textEngineOn("docs")) return null;
-  // A float narrows lines the engine fills whole; hyphenation needs the block's own pass.
+  // A float narrows lines the engine fills whole.
   const floats: DocsFloatCache = new Map();
   if (docsParagraphBesideFloat(head.dom, floats) || docsParagraphBesideFloat(tail.dom, floats)) return undefined;
-  if (!docsHyphenationOff() && copy.getAttribute("data-auto-hyphenation") === "true" &&
-      normalizeAutoHyphenation((view.state.doc.attrs as Record<string, unknown>).autoHyphenation)) return undefined;
-  const paragraph = readDocsParagraph(copy);
+  // A paragraph the document hyphenates is read with its hyphenation points,
+  // as the block's own pass reads it (engineHyphenation): its two pieces set
+  // as one break where that pass will break them. Given up before ("cannot
+  // say"), every seam of such a paragraph was cut before its head's last row
+  // and taken back a pass later (R404-D02 page 1, most keys at the seam).
+  // `window.__docsJoinedHyphenationOff = true` gives up, as before.
+  const hyphenates = !docsHyphenationOff() && copy.getAttribute("data-auto-hyphenation") === "true" &&
+    normalizeAutoHyphenation((view.state.doc.attrs as Record<string, unknown>).autoHyphenation);
+  if (hyphenates && joinedHyphenationOff(view)) return undefined;
+  const paragraph = hyphenates ? engineHyphenation(view, copy, readDocsParagraph(copy)) : readDocsParagraph(copy);
   if (paragraph.pending) return undefined;
   if (paragraph.unsupported || !paragraph.pieces.length) return null;
   // (The East Asian rules go by the piece that holds East Asian text.)
   const rules = rulesFor(view, CJK.test(head.node.textContent) || !CJK.test(tail.node.textContent) ? head.node : tail.node);
   const starts = normalizeStarts(paragraph, docsEngineLineStarts(paragraph, rules));
   const rows: EngineRowStart[] = [];
-  for (const start of starts) {
-    const piece = paragraph.pieces[start];
+  const boxesOpen = !joinedMarkersOff(view);
+  for (const [index, start] of starts.entries()) {
+    // A row that opens with a box (a numbered paragraph's number) starts, for
+    // the reading, at its first text: the box has no text node to point at.
+    // Given up instead, every seam of a numbered paragraph was cut before its
+    
+    // `window.__docsJoinedMarkersOff = true` gives up, as before.
+    let at = start;
+    const end = index + 1 < starts.length ? starts[index + 1] : paragraph.pieces.length;
+    while (boxesOpen && at < end - 1 && paragraph.pieces[at]?.kind === "box" && !paragraph.pieces[at]?.node) at += 1;
+    const piece = paragraph.pieces[at];
     if (!piece?.node || piece.offset === undefined) return undefined;
     rows.push({ node: piece.node, offset: piece.offset });
   }
   return rows;
 }
 setEngineJoinedRows(engineJoinedRows);
+
+function joinedMarkersOff(view: EditorView): boolean {
+  return (view.dom.ownerDocument.defaultView as (Window & { __docsJoinedMarkersOff?: boolean }) | null)?.__docsJoinedMarkersOff === true;
+}
+
+function joinedHyphenationOff(view: EditorView): boolean {
+  return (view.dom.ownerDocument.defaultView as (Window & { __docsJoinedHyphenationOff?: boolean }) | null)?.__docsJoinedHyphenationOff === true;
+}
 
 /**
  * Whether an edit waiting for its lines is in a paragraph cut across pages
@@ -957,24 +1003,32 @@ export const DocumentEngineLineBreaks = Extension.create({
               let set = previous.set;
               set = withoutMeasuredSpans(set, meta.ranges);
               const added = decorationsFor(tr.doc, meta.spans);
-              return { set: added.length ? set.add(tr.doc, added) : set, dirty: meta.dirty, retry: meta.retry };
+              const typed = previous.typed?.filter(([from, to]) => !meta.ranges.some(([a, b]) => a <= from && to <= b));
+              return { set: added.length ? set.add(tr.doc, added) : set, dirty: meta.dirty, retry: meta.retry, ...(typed?.length ? { typed } : {}) };
             }
             if (!tr.docChanged) return previous;
             if (tr.getMeta("addToHistory") !== false) retireSeededLines();
             // An edited paragraph keeps its mapped corrections until it is
             // measured again: no frame of browser lines in between.
             const changed = touchedTextblockRanges(tr);
+            // A block the page ledger moved keeps its corrections at its new
+            // place (carryMovedBlockDecorations): it is still measured again,
+            // but is not drawn on the browser's lines meanwhile -- that wait is
+            // the typing pause when the typing pushed it over a page seam.
+            const carry = (set: DecorationSet) =>
+              isLedgerMove(tr) && movedBlockCarryOn() ? carryMovedBlockDecorations(tr, previous.set, set).set : set;
             // At the cost of what the transaction touches (fastRangeMapping).
             if (fastRangeMappingOn()) {
               return {
-                set: mapDecorationsFast(previous.set, tr),
+                set: carry(mapDecorationsFast(previous.set, tr)),
                 dirty: previous.dirty === "all" ? "all" : mapRangesFast(previous.dirty, tr, changed),
                 retry: previous.retry.length ? mapRangesFast(previous.retry, tr, [], false) : previous.retry,
+                typed: mapRangesFast(previous.typed ?? [], tr, changed).slice(-8),
               };
             }
-            const set = previous.set.map(tr.mapping, tr.doc);
+            const set = carry(previous.set.map(tr.mapping, tr.doc));
             const dirty = previous.dirty === "all" ? "all" : [...mapRanges(previous.dirty, tr), ...changed];
-            return { set, dirty, retry: mapRanges(previous.retry, tr) };
+            return { set, dirty, retry: mapRanges(previous.retry, tr), typed: [...mapRanges(previous.typed ?? [], tr), ...changed].slice(-8) };
           },
         },
         props: {
@@ -983,12 +1037,19 @@ export const DocumentEngineLineBreaks = Extension.create({
         view(view) {
           const win = view.dom.ownerDocument.defaultView;
           if (!win || !textEngineOn("docs")) return {};
-          // Probes compare a paragraph's engine lines with the drawn ones.
-          (win as unknown as Record<string, unknown>).__mraiDocsLineAudit = (element: HTMLElement) => {
-            const pos = view.posAtDOM(element, 0) - 1;
-            const node = view.state.doc.nodeAt(pos);
-            return node ? auditDocsParagraph(element, rulesFor(view, node), true, (paragraph) => engineHyphenation(view, element, paragraph)) : null;
-          };
+          // Probes compare a paragraph's engine lines with the drawn ones. A
+          // debugging hook only: in a development build, or when a probe asks
+          // for it (docsLineAuditRequested). It holds this view, so it leaves
+          // with it -- left on the window it kept the last closed document's
+          
+          const audit = docsLineAuditRequested(win)
+            ? (element: HTMLElement) => {
+                const pos = view.posAtDOM(element, 0) - 1;
+                const node = view.state.doc.nodeAt(pos);
+                return node ? auditDocsParagraph(element, rulesFor(view, node), true, (paragraph) => engineHyphenation(view, element, paragraph)) : null;
+              }
+            : null;
+          if (audit) (win as unknown as Record<string, unknown>).__mraiDocsLineAudit = audit;
           // The cancel of the frame asked for (requestQuietFrame: a canvas
           // gesture in progress puts the next slice after it).
           let frame: (() => void) | null = null;
@@ -1040,6 +1101,17 @@ export const DocumentEngineLineBreaks = Extension.create({
           // good ("동/일한" where the engine squeezes "동일한").
           // `window.__docsEnginePendingAnywhereOff = true`: horizon only, as before.
           const waitingForFaces = new Set<ProseMirrorNode>();
+          // The engine's epochs when the oldest of those paragraphs was read
+          // (null: none waiting). The face watch waits past these, not past
+          // the epochs at the end of the pass: a pass of frames read a slice
+          // pending, the faces answered before its next frame, and a watch
+          // begun at its end took the answered epoch for the one to wait past
+          // -- no change came after it, and the pages were held the whole
+          // FACE_HOLD_MS, those paragraphs left on the browser's lines
+          
+          let waitingEpochs: { epoch: string; answer: string } | null = null;
+          /** The epochs the current pass reads at (taken as it starts). */
+          let readEpochs = { epoch: "", answer: "" };
           let facesLanded = false;
           const pendingAnywhereOff = () =>
             (win as Window & { __docsEnginePendingAnywhereOff?: boolean }).__docsEnginePendingAnywhereOff === true;
@@ -1109,9 +1181,20 @@ export const DocumentEngineLineBreaks = Extension.create({
           // been painted: typing never waits for it (iPad, Safari), unless
           // the page ledger asks for the lines first.
           let typingTimer: number | null = null;
+          // The key frames of this run of typing cost too much (keyFrame):
+          // held to the pause until the typing pauses.
+          let keyFrameSlow = false;
+          let keyFramesSlowInRow = 0;
+          let lastKeyAt = 0;
+          // A paragraph typed in, in Chromium, is measured at the key
+          // (typingMeasuredAtOnce), in the frame after it.
+          const typingAtOnce = () => {
+            const state = documentEngineLineBreaksKey.getState(view.state);
+            return !keyFrameSlow && Boolean(state) && state!.dirty !== "all" && typingMeasuredAtOnce(win, state!.typed ?? []);
+          };
           const typingHolds = () =>
             (win as Window & { __docsEngineLinesPerKey?: boolean }).__docsEngineLinesPerKey !== true && msSinceTyping() < TYPING_PAUSE_MS &&
-            !editAtPageSeam(view);
+            !editAtPageSeam(view) && !typingAtOnce();
           /** Measure the edits once the typing has paused: nothing pending meanwhile. */
           const afterTyping = () => {
             if (typingTimer !== null) return;
@@ -1127,6 +1210,101 @@ export const DocumentEngineLineBreaks = Extension.create({
             const go = () => { idle = null; schedule(); };
             const request = (win as Window & { requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number }).requestIdleCallback;
             idle = request ? request.call(win, go, { timeout: 150 }) : win.setTimeout(go, 32);
+          };
+          // A key in a paragraph measured at once is measured in the frame
+          // that paints the key: a frame registered while the key's
+          // transaction is dispatched runs before that frame's paint, so the
+          // key and the paragraph's corrected lines appear together. Measured
+          // two frames after it (schedule), the key was painted on the mapped
+          // corrections first and the words after the caret moved a frame or
+          // a pass later (R425-D02's 22-line justified paragraph: 48 of its
+          // last characters changed line 0.3-0.4 s after the last key, when
+          // the page ledger's pass asked for the lines). Only when nothing
+          // else waits to be read (a pass under way, a full reading, retries,
+          // fonts, widths): those go the usual way.
+          // `window.__docsTypingKeyFrameOff = true`: two frames after (as before).
+          const keyFrameOff = () => (win as Window & { __docsTypingKeyFrameOff?: boolean }).__docsTypingKeyFrameOff === true;
+          /** The paragraphs typed in, measured now and their corrections
+           * dispatched; whatever else is dirty is left as it was. Whether all
+           * were read (none waiting for a face). */
+          const measureTypedNow = (): boolean => {
+            const first = documentEngineLineBreaksKey.getState(view.state);
+            if (!first || first.dirty === "all" || !first.typed?.length || isImeCompositionActive(view)) return false;
+            readEpochs = { epoch: textEngineEpoch(), answer: textEngineAnswerEpoch() };
+            let ranges: ReadonlyArray<readonly [number, number]> = first.typed;
+            let all = true;
+            // The paragraph's retry rounds too, in the same frame.
+            for (let round = 0; round <= MAX_ROUNDS && ranges.length; round += 1) {
+              const state = documentEngineLineBreaksKey.getState(view.state);
+              if (!state || state.dirty === "all") break;
+              const doc = view.state.doc;
+              const blocks: Array<{ node: ProseMirrorNode; pos: number }> = [];
+              const seen = new Set<number>();
+              for (const [from, to] of ranges) {
+                doc.nodesBetween(Math.max(0, from), Math.min(doc.content.size, to), (node, pos) => {
+                  if (!node.isTextblock) return true;
+                  if (!seen.has(pos) && node.content.size) { seen.add(pos); blocks.push({ node, pos }); }
+                  return false;
+                });
+              }
+              const floats: DocsFloatCache = new Map();
+              const cache = { lines: lineCache, news: familyNews(view.dom.ownerDocument), stats: cacheStats() };
+              const spans: Span[] = [];
+              const measured: Array<[number, number]> = [];
+              const retry: Array<[number, number]> = [];
+              for (const { node, pos } of blocks) {
+                const done = round === 0 ? 0 : (rounds.get(pos) ?? 0);
+                const result = measureBlock(view, node, pos, done, floats, cache);
+                if (result === undefined) { all = false; continue; }
+                const element = view.nodeDOM(pos);
+                if (element instanceof HTMLElement && element.isConnected) readWidth.set(node, element.getBoundingClientRect().width);
+                measured.push([pos, pos + node.nodeSize]);
+                if (!result) continue;
+                spans.push(...result.spans);
+                if (!result.agrees && done < MAX_ROUNDS && result.spans.length) { rounds.set(pos, done + 1); retry.push([pos, pos + node.nodeSize]); }
+                else if (result.agrees) rounds.delete(pos);
+              }
+              if (!measured.length) break;
+              const inside = ([from, to]: readonly [number, number]) => measured.some(([a, b]) => a <= from && to <= b);
+              const tr = view.state.tr.setMeta(META, {
+                spans, ranges: measured, retry: [...state.retry.filter((range) => !inside(range)), ...retry],
+                dirty: state.dirty.filter((range) => !inside(range)),
+              } satisfies EngineLinesMeta).setMeta("addToHistory", false);
+              if (takeEngineDeclinedNews()) tr.setMeta("justifiedSpaceShrinkRemeasure", true);
+              view.dispatch(tr);
+              ranges = retry;
+            }
+            return all;
+          };
+          let keyFrameAsked: (() => void) | null = null;
+          const keyFrame = () => {
+            if (keyFrameOff() || !view.dom.isConnected || isImeCompositionActive(view)) {
+              schedule();
+              return;
+            }
+            if (keyFrameAsked) return;
+            keyFrameAsked = requestQuietFrame(win, () => {
+              keyFrameAsked = null;
+              if (!view.dom.isConnected || firstLayoutHoldsFaces(view.dom, schedule, "engine-lines")) return;
+              const started = performance.now();
+              measureTypedNow();
+              // What the key's frame cost from here on (the corrections, the
+              // page ledger's pass on them, layout and paint): a frame of the
+              // next one's start. Two past KEY_FRAME_SLOW_MS: the rest of this run
+              // of typing waits for the pause as before -- on R493-D16 (frames
+              // and projected columns) each corrected key's pass took the key
+              // 290-580 ms against 40 ms held.
+              win.requestAnimationFrame(() => {
+                keyFramesSlowInRow = performance.now() - started > KEY_FRAME_SLOW_MS ? keyFramesSlowInRow + 1 : 0;
+                if (keyFramesSlowInRow >= 2) keyFrameSlow = true;
+              });
+              // What else is dirty waits for the pause, as typing's edits do.
+              const state = documentEngineLineBreaksKey.getState(view.state);
+              if (state && (state.dirty === "all" || state.dirty.length || state.retry.length)) {
+                if (typingHolds()) afterTyping();
+                else scheduleAfterPaint();
+              }
+            });
           };
           /** Blocks to measure now: the dirty ones (or all) on the sheets
            * within the page ledger's measure horizon, then the retries; the
@@ -1194,6 +1372,7 @@ export const DocumentEngineLineBreaks = Extension.create({
               }
               takenWaiting.push(...waitingForFaces);
               waitingForFaces.clear();
+              waitingEpochs = null;
             }
             return { doc, blocks, all, later, takenSheets, takenMoved, takenWaiting, dirty: state.dirty === "all" || state.dirty.length > 0 || state.retry.length > 0 || fromFonts.length > 0 || takenMoved.length > 0 };
           };
@@ -1203,6 +1382,7 @@ export const DocumentEngineLineBreaks = Extension.create({
            * and the rest goes on as a pass of frames does, or with the next
            * flush, which reads on from where this one stopped. */
           const pass = (sync: boolean, deadline: number | null = null, flushEvent?: Event) => {
+            readEpochs = { epoch: textEngineEpoch(), answer: textEngineAnswerEpoch() };
             if (!view.dom.isConnected) {
               markPending(false);
               waitUntilAttached();
@@ -1266,6 +1446,7 @@ export const DocumentEngineLineBreaks = Extension.create({
                   if (!result) {
                     if (result === undefined) {
                       facesPending = true;
+                      waitingEpochs ??= readEpochs;
                       waitingForFaces.add(node);
                     }
                     continue;
@@ -1294,6 +1475,8 @@ export const DocumentEngineLineBreaks = Extension.create({
                 // The paragraphs it took from those waiting for faces are
                 // read by whatever reads next (the flush that cut it short).
                 if (takenWaiting.length) {
+                  // (Read by whatever reads next: facesLanded below.)
+                  if (takenWaiting.length) waitingEpochs ??= readEpochs;
                   for (const node of takenWaiting) waitingForFaces.add(node);
                   facesLanded = true;
                 }
@@ -1357,8 +1540,8 @@ export const DocumentEngineLineBreaks = Extension.create({
           // document again each time, the first page held all the while).
           const facesOnce = () => coldFirstLayout(win)?.fontsOnce === true && !pendingAnywhereOff();
           const watchFaces = () => {
-            facesEpoch = textEngineEpoch();
-            facesAnswerEpoch = textEngineAnswerEpoch();
+            facesEpoch = waitingEpochs?.epoch ?? textEngineEpoch();
+            facesAnswerEpoch = waitingEpochs?.answer ?? textEngineAnswerEpoch();
             if (facesWatch !== null) return;
             facesWatchUntil = performance.now() + FACE_WATCH_MS;
             const once = facesOnce();
@@ -1534,7 +1717,11 @@ export const DocumentEngineLineBreaks = Extension.create({
               // would see lines pending after every flush and never lay
               // pages out.
               if (updated.state.doc !== previousState.doc) {
+                const now = performance.now();
+                if (now - lastKeyAt > TYPING_PAUSE_MS) { keyFrameSlow = false; keyFramesSlowInRow = 0; }
+                lastKeyAt = now;
                 if (typingHolds()) afterTyping();
+                else if (msSinceTyping() < TYPING_PAUSE_MS && typingAtOnce()) keyFrame();
                 else scheduleAfterPaint();
               }
               // ...and the tabs the tab layout sized anew (bandTabLayout): the
@@ -1557,11 +1744,16 @@ export const DocumentEngineLineBreaks = Extension.create({
               view.dom.removeEventListener(LAYOUT_METRICS_FLUSH_EVENT, onFlush);
               view.dom.ownerDocument.fonts?.removeEventListener?.("loadingdone", onFonts);
               cancelScheduled();
+              if (keyFrameAsked) keyFrameAsked();
               if (waitTimer !== null) win.clearTimeout(waitTimer);
               if (facesWatch !== null) win.clearTimeout(facesWatch);
               if (typingTimer !== null) win.clearTimeout(typingTimer);
               if (widthTimer !== null) win.clearTimeout(widthTimer);
-              markPending(false);
+              // The flag cleared without the view: ProseMirror has stopped its
+              // observer by now, and must not have it started again.
+              writeDocumentLayoutStatus(view.dom, DOCUMENT_ENGINE_LINES_PENDING, null);
+              const hooks = win as unknown as Record<string, unknown>;
+              if (audit && hooks.__mraiDocsLineAudit === audit) delete hooks.__mraiDocsLineAudit;
             },
           };
         },

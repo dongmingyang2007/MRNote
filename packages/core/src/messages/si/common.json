@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "අභිරුචි",
  "zoom.levels": "විශාලන මට්ටම්",
+ "webBuild.staleTitle": "අඩවිය යාවත්කාලීන කර ඇත",
+ "webBuild.reload": "පිටුව නැවත පූරණය කරන්න",
  "dialog.close": "වසන්න",
  "toast.close": "දැනුම්දීම වසන්න",
  "button.confirm": "හරි",

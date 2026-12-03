@@ -48,6 +48,14 @@ import {
   isTouchLikePointer,
 } from "@mrnote/core/web/lib/pointer-capability.ts";
 import { apiGet } from "@mrnote/core/web/lib/api.ts";
+import {
+  EMBED_WEB_PICTURE_EVENT,
+  WEB_PICTURE_PLACEHOLDER_SRC,
+  isWebPictureAddress,
+  onWebPictureStates,
+  webPictureState,
+  type EmbedWebPictureDetail,
+} from "@mrnote/core/web/lib/document-web-pictures.ts";
 import { officeDrawingSelectionStyles } from "@mrnote/core/web/components/office-ribbon/OfficeDrawingSelection.tsx";
 import chromeStyles from "./ImageSelectionChrome.module.css";
 import { documentViewScale } from "@mrnote/core/web/components/console/editor/native-document/documentObjectResize.ts";
@@ -159,6 +167,17 @@ export interface ImageRuntimeStatusLabels {
   readonly followLink: string;
   /** The caption of a picture an AI run is still drawing on a live draft. */
   readonly drawing?: string;
+  /** A picture the document names by a web address (lib/document-web-pictures). */
+  readonly webPicture?: {
+    /** Its button: fetch it and keep it in the document. */
+    readonly embed: string;
+    /** While it is being fetched. */
+    readonly embedding: string;
+    /** Before it has been fetched. */
+    readonly notEmbedded: string;
+    /** When the fetch failed. */
+    readonly failed: string;
+  };
 }
 
 /** The eight resize handles. Corners are aspect-locked; edges resize one axis. */
@@ -1012,6 +1031,70 @@ export function createImageResizeNodeView(
   runtimeStatus.style.cssText =
     "position:absolute;left:50%;top:50%;z-index:2;max-width:calc(100% - 16px);transform:translate(-50%,-50%);border-radius:6px;background:rgba(15,23,42,.82);color:#fff;padding:4px 8px;font-size:12px;line-height:1.35;text-align:center;pointer-events:none;";
   wrapper.appendChild(runtimeStatus);
+  // A picture the document names by a web address: its placeholder says so,
+  // with the button that fetches it into the document (one edit, undoable).
+  // The address itself is never loaded here (the page's CSP refuses it, and
+  // the reader's browser would call the site on every opening).
+  const webBar = document.createElement("span");
+  webBar.className = "note-editor-web-picture";
+  webBar.dataset.testid = "web-picture-bar";
+  webBar.contentEditable = "false";
+  webBar.hidden = true;
+  webBar.style.cssText =
+    "position:absolute;left:50%;top:50%;z-index:3;display:none;flex-direction:column;align-items:center;gap:6px;max-width:calc(100% - 12px);transform:translate(-50%,-50%);border-radius:6px;background:rgba(255,255,255,.94);box-shadow:0 0 0 1px rgba(15,23,42,.14);color:#1f2937;padding:6px 10px;font-size:12px;line-height:1.35;text-align:center;";
+  const webBarText = document.createElement("span");
+  webBarText.dataset.testid = "web-picture-status";
+  const webBarButton = document.createElement("button");
+  webBarButton.type = "button";
+  webBarButton.dataset.testid = "web-picture-embed";
+  webBarButton.style.cssText =
+    "font:inherit;border:1px solid #c4c4c4;border-radius:4px;background:#fff;color:#111827;padding:2px 10px;cursor:pointer;";
+  webBar.append(webBarText, webBarButton);
+  wrapper.appendChild(webBar);
+  let webAddress: string | null = null;
+  const syncWebBar = () => {
+    if (!webAddress || !labels.webPicture) {
+      // `hidden` alone does not hide it: its own `display` (inline, for the
+      // column) wins over the attribute's -- an empty bar, or a picture's
+      
+      webBar.hidden = true;
+      webBar.style.display = "none";
+      return;
+    }
+    const state = webPictureState(editor, webAddress);
+    webBarText.textContent =
+      state === "pending"
+        ? labels.webPicture.embedding
+        : state === "failed"
+          ? labels.webPicture.failed
+          : labels.webPicture.notEmbedded;
+    webBar.setAttribute("role", state === "failed" ? "alert" : "status");
+    webBarButton.textContent = labels.webPicture.embed;
+    webBarButton.hidden = state === "pending" || !editor.isEditable;
+    // A flat or small frame shows the button alone (its words as its tip),
+    // unless there is nothing else to show.
+    const frameHeight = Number(currentNode.attrs.height);
+    const compact = Number.isFinite(frameHeight) && frameHeight > 0 && frameHeight < 96 && !webBarButton.hidden;
+    webBarText.hidden = compact;
+    webBarButton.title = compact ? webBarText.textContent ?? "" : "";
+    webBar.style.padding = compact ? "2px" : "6px 10px";
+    webBar.hidden = false;
+    webBar.style.display = "flex";
+  };
+  const stopWebStates = onWebPictureStates(editor, syncWebBar);
+  const holdPointer = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  webBarButton.addEventListener("pointerdown", holdPointer);
+  webBarButton.addEventListener("mousedown", holdPointer);
+  webBarButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!webAddress || !editor.isEditable) return;
+    const detail: EmbedWebPictureDetail = { address: webAddress, pos: typeof getPos === "function" ? getPos() : undefined };
+    wrapper.dispatchEvent(new CustomEvent(EMBED_WEB_PICTURE_EVENT, { bubbles: true, detail }));
+  });
   let currentNode = node;
   let destroyed = false;
   let attachmentRequestGeneration = 0;
@@ -1233,6 +1316,24 @@ export function createImageResizeNodeView(
   // blank or asks another page for it (corpus R281-D10: seven cell pictures).
   let stopWaitingForHome: (() => void) | null = null;
   const applyImageSource = (attrs: Record<string, unknown>) => {
+    const ownAttachment = typeof attrs.attachment_id === "string" && attrs.attachment_id.trim() !== "";
+    webAddress = !ownAttachment && isWebPictureAddress(attrs.src) ? String(attrs.src) : null;
+    wrapper.toggleAttribute("data-web-picture", webAddress !== null);
+    syncWebBar();
+    if (webAddress) {
+      stopWaitingForHome?.();
+      stopWaitingForHome = null;
+      attachmentRequestController?.abort();
+      attachmentRequestController = null;
+      currentAttachmentId = null;
+      resolvedAttachmentUrl = null;
+      attachmentRequestGeneration += 1;
+      wrapper.removeAttribute("data-attachment-image-loading");
+      wrapper.removeAttribute("data-attachment-image-error");
+      clearRuntimeStatus();
+      if (img.getAttribute("src") !== WEB_PICTURE_PLACEHOLDER_SRC) img.setAttribute("src", WEB_PICTURE_PLACEHOLDER_SRC);
+      return;
+    }
     // A picture of an imported Word document is named by its digest; it is
     // drawn from the stored file (`document-picture-references`), fetched
     // when it nears the viewport: a document of hundreds of photographs does
@@ -2616,6 +2717,8 @@ export function createImageResizeNodeView(
     },
     // The drag mutates wrapper/img styles live; PM must not re-parse those.
     ignoreMutation: () => true,
+    // The web picture's button is the picture's own control, not the page's.
+    stopEvent: (event: Event) => event.target instanceof Node && webBar.contains(event.target),
     selectNode: () => {
       wrapper.classList.add("is-selected");
       syncSelectionChromeBox();
@@ -2629,6 +2732,7 @@ export function createImageResizeNodeView(
     // in-flight window mousemove/mouseup so they can't fire onMove/onUp later.
     destroy: () => {
       destroyed = true;
+      stopWebStates();
       stopWaitingForHome?.();
       stopWaitingForHome = null;
       unregisterLiveTarget();

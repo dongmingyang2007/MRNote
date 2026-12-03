@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiGet, apiPatch } from "@/lib/api";
 
 const LOCAL_KEY = "mrai.mrnote-workspace.hints.seen";
@@ -57,6 +61,8 @@ export function onHintSeen(listener: (id: string) => void): () => void {
   return () => seenListeners.delete(listener);
 }
 
+/** Take the one on-screen slot for this copy of a hint (`owner`: the copy's own token). False: a hint -- another one,
+ * or this one in another window -- is already showing. */
 export function claimHintSlot(id: string, owner: object): boolean {
   if (showing && showing.owner !== owner) return false;
   showing = { id, owner };

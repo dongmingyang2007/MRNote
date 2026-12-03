@@ -23,7 +23,7 @@ import type { SpreadsheetChartBinding } from "./spreadsheet/chart";
 import { normalizeChartNativeLook, type ChartNativeLook } from "./office-chart-native-look";
 import { parseDataQueryState, type DataQueryState } from "./spreadsheet/data-queries";
 import type { ChartBlockAttrsV2 } from "../components/console/editor/extensions/chartBlockShared";
-import { isValidInlineImageSource } from "./inline-image-source";
+import { isValidInlineImageSource, MAX_INLINE_IMAGE_SOURCE_CHARS } from "./inline-image-source";
 import { isOfficeProvenanceRecord } from "./office-object-provenance";
 import { normalizeOfficeShapeGradient, normalizeOfficeShapeShadow, type OfficeShapeGradient, type OfficeShapeShadow } from "./office-shape-paint";
 import { isNativeScene3d, isNativeShape3d, isSmartArtScene3d, isSmartArtShape3d, isSmartArtStyleId, isSmartArtTextShape3d, type SmartArtScene3d, type SmartArtShape3d, type SmartArtStyleId, type SmartArtTextShape3d } from "./office-smartart/styles-model";
@@ -270,6 +270,11 @@ export const spreadsheetCellSchema = z
     // the flat value unchanged; the grid styles each run. Validated + collapsed
     // (flat-equivalent → dropped) at read via normalizeCellRuns. Bounded count.
     runs: z.array(spreadsheetCellRunSchema).max(MAX_CELL_RUNS).optional(),
+    // The face of an empty run ending an imported cell's rich text (reading
+    // row 1166), where Windows Excel stands the text's end when it fits the
+    // row; validated at read (cellEndRunStyle). No save reads it: the run
+    // stays in the file as it was.
+    endRunStyle: z.record(z.unknown()).optional(),
     kind: z.enum(["text", "number"]).optional(),
     // An imported string whose characters read as TRUE, #N/A or a number
     // (SpreadsheetML t="s"/inlineStr): it stays a string (live audit B312).
@@ -571,13 +576,28 @@ export const officeObjectProvenanceSchema = z
     message: "A provenance record names no package part",
   });
 
+// A sheet's floating picture held in the page itself (not a stored picture's
+// token) reads up to the picture bytes the inline check admits. Bound at
+// 2,000,000 characters, a 1.5 MB picture failed the schema, was set aside on
+// load and drew nowhere, on the grid or printed (R515-X03's Sensor_codes,
+// image1.png 5058 x 1050 at A62: 2,062,102 characters, missing from the
+// editor's print where Windows Excel prints it on page 2). Saves still carry
+// it back as the file had it.
+const spreadsheetPictureSourceSchema = z
+  .string()
+  .min(1)
+  .max(MAX_INLINE_IMAGE_SOURCE_CHARS)
+  .refine(isValidInlineImageSource, {
+    message: "Invalid inline image data URL",
+  });
+
 export const spreadsheetImageObjectSchema = z
   .object({
     id: z.string().min(1),
     type: z.literal("image"),
     // The inline source first: a malformed data URL reports why it is
     // refused, not the token pattern it does not match either.
-    src: z.union([imageSourceSchema, pictureObjectTokenSchema]),
+    src: z.union([spreadsheetPictureSourceSchema, pictureObjectTokenSchema]),
     alt: z.string().optional(),
     caption: z.string().optional(),
     hidden: z.boolean().optional(),
@@ -763,10 +783,17 @@ export const spreadsheetChartSeriesGradientStyleSchema = z
   .refine(
     (items) => new Set(items.map((item) => item.seriesIndex)).size === items.length,
   );
+/**
+ * A data point's own paint (Format Data Point, the point's `c:dPt`): a pie's
+ * slice, or one column of a column / bar chart's series. `seriesIndex` names
+ * the series (1..), absent is the first, as the shared model's row states it
+ * (`PresentationChartSliceStyle`). One row per series and point.
+ */
 export const spreadsheetChartSliceStyleSchema = z
   .array(
     z
       .object({
+        seriesIndex: z.number().int().min(1).max(MAX_CHART_SERIES - 1).optional(),
         pointIndex: z.number().int().min(0).max(MAX_CHART_POINTS_PER_SERIES - 1),
         fill: spreadsheetChartPaintSchema.optional(),
         outline: spreadsheetChartPaintSchema.optional(),
@@ -780,7 +807,7 @@ export const spreadsheetChartSliceStyleSchema = z
   .max(MAX_CHART_POINTS_PER_SERIES)
   .refine(
     (items) =>
-      new Set(items.map((item) => item.pointIndex)).size === items.length,
+      new Set(items.map((item) => `${item.seriesIndex ?? 0}:${item.pointIndex}`)).size === items.length,
   );
 
 export const spreadsheetChartLineSeriesStyleSchema = z
@@ -2063,6 +2090,9 @@ export const spreadsheetSheetSchema = z
       )
       .optional(),
     autoFilterRef: spreadsheetSortRefSchema.optional(),
+    // The file's AutoFilter filters by a criterion the page holds no copy of
+    // (reading 1196): Filter off shows the rows it hid (filter-buttons).
+    autoFilterUnreadCriteria: z.literal(true).optional(),
     // The package's Excel `Database` range (_xlnm.Database), carried so a
     // row/column insert or delete moves it; never shown or edited.
     databaseRef: spreadsheetSortRefSchema.optional(),
@@ -3213,7 +3243,7 @@ export const spreadsheetSheetSchema = z
         z
           .object({
             id: z.string().min(1).max(200),
-            name: z.string().min(1).max(200),
+            name: z.string().min(1).max(255),
             range: z
               .object({
                 r1: z.number().int().min(0).max(MAX_GRID_ROWS),
@@ -3517,6 +3547,8 @@ export const spreadsheetSheetSchema = z
               )
               .optional(),
             arrayCalculatedColumns: z.record(z.literal(true)).optional(),
+            // Body rows' identities, row metadata (CONTRACTS §12.1.2); normalizeDataTable aligns them.
+            rowIds: z.array(z.string().min(1).max(128).nullable()).max(1_048_576).optional(),
           })
           .passthrough(),
       )

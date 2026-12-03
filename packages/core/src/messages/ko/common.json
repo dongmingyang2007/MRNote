@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "사용자 지정",
  "zoom.levels": "확대/축소 수준",
+ "webBuild.staleTitle": "사이트가 업데이트되었습니다",
+ "webBuild.reload": "페이지 새로고침",
  "dialog.close": "닫기",
  "toast.close": "알림 닫기",
  "button.confirm": "확인",

@@ -153,8 +153,8 @@ const CONTROL_CHARS_RE = /[\x00-\x1f\x7f-\x9f]/g;
 /**
  * Sanitize arbitrary footer input into a safe, single-line plain string.
  *
- * Drops control characters (including newlines / tabs), collapses runs of
- * whitespace to a single space, trims, and clamps the length. Literal angle
+ * Turns each control character (newlines / tabs included) into a space, trims
+ * the ends, and clamps the length; spaces inside stay as written. Literal angle
  * brackets / quotes are preserved verbatim — React escapes them when rendering
  * the overlay and the PPTX exporter writes them into a text run — so only bytes
  * that could actually break the DOM or the package are removed.
@@ -164,9 +164,13 @@ const CONTROL_CHARS_RE = /[\x00-\x1f\x7f-\x9f]/g;
  */
 export function sanitizeFooterText(value: unknown): string {
   if (typeof value !== "string") return "";
+  // Its spaces as written: PowerPoint keeps two spaces in a footer, and a run
+  // of them collapsed made a slide's own footer ("VOLUNTEER  at") read as
+  // the deck's, so its override went and every save rewrote the slide's
+  
+  // the ends are trimmed.
   return value
     .replace(CONTROL_CHARS_RE, " ")
-    .replace(/\s+/g, " ")
     .trim()
     .slice(0, MAX_PRESENTATION_FOOTER_LENGTH);
 }
@@ -360,16 +364,35 @@ export function normalizeDateField(raw: unknown): DeckDateField | undefined {
  * `now` is injected (not read from `Date.now()` internally) so the formatting is
  * deterministic under test; the component passes `new Date()`.
  */
+/**
+ * The Intl locale a viewer's app locale formats dates in (`messages/<locale>`): a bare language takes the region
+ * its users most often mean (`en` US English, `zh` simplified Chinese), a tag Intl does not know is no locale.
+ */
+export function viewerDateLocale(appLocale: string | undefined): string | undefined {
+  if (!appLocale) return undefined;
+  const tag = ({ en: "en-US", zh: "zh-CN", no: "nb-NO" } as Record<string, string>)[appLocale] ?? appLocale;
+  try {
+    return Intl.DateTimeFormat.supportedLocalesOf([tag]).length ? tag : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function formatDeckDate(
   field: DeckDateField | undefined,
   now: Date = new Date(),
+  /**
+   * The viewer's locale (BCP 47), for a field that states none: PowerPoint formats an automatic date in the
+   * machine's locale (truth notes-handout-pdf: datetime1 27/11/2026 on an en-GB machine). Absent: en-US, as before.
+   */
+  viewerLocale?: string,
 ): string {
   if (!field) return "";
   if (field.mode === "fixed") return field.text ?? "";
   // AUTO: a stable, locale-aware calendar date (no time-of-day, matching
   // PowerPoint's default auto-date). Guard against an invalid Date.
   if (Number.isNaN(now.getTime())) return "";
-  const locale = field.locale ?? "en-US";
+  const locale = field.locale ?? viewerDateLocale(viewerLocale) ?? "en-US";
   const format = field.format ?? "datetime1";
   const pattern = powerPointDatePattern(format, locale, now);
   if (pattern !== null) return pattern;

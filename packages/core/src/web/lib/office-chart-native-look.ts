@@ -549,7 +549,11 @@ export function normalizeChartNativeLookBuiltInStyle(raw: unknown): ChartNativeL
   if (Array.isArray(raw.slots) && raw.slots.length <= 255 && raw.slots.every((slot) => Number.isInteger(slot) && finite(slot, 0, 254))) {
     result.slots = (raw.slots as number[]).slice();
   }
-  return result.fill || result.line || result.shadow || result.effect3d || result.seriesLine || result.seriesLineWidth || result.axisLine
+  // A style 1 or 3-8 part naming its style only in Office 2010's choice
+  // (reading 1193) states its number alone: the series' colours are the
+  // style's column (`excelBuiltInChartStyleColors`, lookwin p184c).
+  const colourColumn = result.style <= 8 && result.style !== 2;
+  return result.fill || result.line || result.shadow || result.effect3d || result.seriesLine || result.seriesLineWidth || result.axisLine || colourColumn
     ? result
     : undefined;
 }

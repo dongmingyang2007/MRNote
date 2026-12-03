@@ -53,5 +53,25 @@ export function slidesAwaitingPackageWrite(local: readonly unknown[], saved: rea
   return pending;
 }
 
+
+
+
+
+
+
+
+
+
+
+export function draftAwaitsPackageWrite(
+  draft: { content_json?: unknown } | null | undefined,
+  saved: { content_json?: unknown } | null | undefined,
+): boolean {
+  const local = (draft?.content_json as { slides?: unknown } | null | undefined)?.slides;
+  if (!Array.isArray(local)) return false;
+  const held = (saved?.content_json as { slides?: unknown } | null | undefined)?.slides;
+  return slidesAwaitingPackageWrite(local, Array.isArray(held) ? held : null).length > 0;
+}
+
 /** How long such a save runs before the editor says it is still writing. */
 export const PACKAGE_WRITE_NOTICE_AFTER_MS = 5_000;

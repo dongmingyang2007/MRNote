@@ -4,6 +4,7 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { PX_PER_PT } from "../office-units";
+import { spreadsheetFileFaceName } from "./file-face-name";
 import type { CSSProperties } from "react";
 import { officePrimaryFontFamily } from "../../components/office-ribbon/officeTypographyCatalog";
 import { officeFaceName } from "../office-fonts/face-names";
@@ -43,6 +44,10 @@ export interface NativeGridFont {
    * measured in GDI's pick for it (excelFontRecordOf; reading
    * xlsxFontRecordClass). */
   record?: ExcelFontRecordClass;
+  /** A theme-bound record's Hebrew or Arabic charset (177, 178; reading
+   * xlsxThemeFontScriptCharset): a Western UI draws the sheet in that
+   * script's face (nativeGridFontForLocale). */
+  scriptCharset?: number;
 }
 export interface NativeEditProfile { dpi: 72 | 96; digitWidth: number }
 export interface NativeColumnWidth { width: number; pixels: number; profile?: NativeEditProfile }
@@ -98,7 +103,8 @@ export function normalizeNativeGrid(value: unknown): NativeGrid | undefined {
     ...(typeof value.font.bodyFamily === "string" ? { bodyFamily: value.font.bodyFamily } : {}),
     ...(value.font.themeRole === "major" || value.font.themeRole === "minor" ? { themeRole: value.font.themeRole } : {}),
     ...(value.font.bold === true ? { bold: true } : {}), ...(value.font.italic === true ? { italic: true } : {}),
-    ...(excelFontRecordOf(value.font.record) ? { record: excelFontRecordOf(value.font.record) } : {}) },
+    ...(excelFontRecordOf(value.font.record) ? { record: excelFontRecordOf(value.font.record) } : {}),
+    ...(value.font.scriptCharset === 177 || value.font.scriptCharset === 178 ? { scriptCharset: value.font.scriptCharset } : {}) },
     ...(metricsFont ? { metricsFont } : {}),
     columns, baseColumnWidth: value.baseColumnWidth, defaultPixels: value.defaultPixels,
     ...(typeof value.sourceThemeFontId === "string" && value.sourceThemeFontId.length <= 100 ? { sourceThemeFontId: value.sourceThemeFontId } : {}),
@@ -450,7 +456,7 @@ function buildSpreadsheetFontStack(family: string | undefined): string {
   // ("Arial, Helvetica, sans-serif"): its first family is the face. Read
   // whole, the stack was one unknown name drawn in the serif fallback (user
   // audit S-006).
-  const named = family?.split(",")[0]?.replace(/["'\\;{}()<>]/g, "").trim().slice(0, 200);
+  const named = typeof family === "string" ? spreadsheetFileFaceName(family.split(",")[0] ?? "") : undefined;
   // A name Windows Excel lacks or aliases is drawn in its pick whatever this
   // browser has: Carlito, Helvetica Neue and "Calibri (Body)" in Arial,
   // Helvetica in Arial, Times in Times New Roman (lookwin faces probe; the
@@ -468,11 +474,13 @@ function buildSpreadsheetFontStack(family: string | undefined): string {
     // A face nothing here draws: Windows Excel draws a font record it lacks
     // in Arial (one that states no class, as most do), Han and kana in
     // Microsoft YaHei and Hangul in Malgun Gothic, bold and italic alike
-    // (lookwin faces probe, 542 faces). Keep the requested family first so a
+    // (lookwin faces probe, 542 faces), Ethiopic in Ebrima (its spaces and
+    // digits in Arial: lookwin p158, R516-X36's Amharic and Tigrinya; the
+    // server's east_asian_face). Keep the requested family first so a
     // face that arrives later still wins.
     ensureOfficeFontFaces("Arial");
     const arial = officeFontSubstitutes("Arial").map((name) => `"${name}", `).join("");
-    return servedStack(`"${face}", "Arial", ${arial}${officeComplexScaleStack(face)}${officeRegionalLettersStack()}"Microsoft YaHei", "Malgun Gothic", "Mangal", "Tahoma", sans-serif`);
+    return servedStack(`"${face}", "Arial", ${arial}${officeComplexScaleStack(face)}${officeRegionalLettersStack()}"Microsoft YaHei", "Malgun Gothic", "Ebrima", "Mangal", "Tahoma", sans-serif`);
   }
   ensureOfficeFontFaces(face);
   // A face Windows Excel prints lighter than the catalog's cut of its
@@ -517,7 +525,7 @@ function buildSpreadsheetFontStack(family: string | undefined): string {
   // Regional indicators as Excel's letters (office-regional-letters.ts),
   // ahead of every stand-in and fallback that would draw a flag or a box.
   const regional = officeRegionalLettersStack();
-  return servedStack(`${face ? `${cut ? `"${cut.alias}", ` : hangul ? `"${hangul}", ` : ""}"${face}", ${complex}${regional}${substitutes}${scriptSerif}${hanSerif}` : ""}"Calibri","Microsoft YaHei", "Malgun Gothic", "Mangal", "Tahoma", "PingFang SC", sans-serif`);
+  return servedStack(`${face ? `${cut ? `"${cut.alias}", ` : hangul ? `"${hangul}", ` : ""}"${face}", ${complex}${regional}${substitutes}${scriptSerif}${hanSerif}` : ""}"Calibri","Microsoft YaHei", "Malgun Gothic", "Ebrima", "Mangal", "Tahoma", "PingFang SC", sans-serif`);
 }
 
 /** The system faces a stack's Han and kana fall to when its own faces lack them. */

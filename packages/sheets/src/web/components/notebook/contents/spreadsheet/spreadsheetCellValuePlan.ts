@@ -755,14 +755,16 @@ export function planSpreadsheetCellValue(
     // Excel formats the cell of an entered =HYPERLINK(...) as a link: its
     // friendly name "is displayed in blue and is underlined" (Microsoft
     // Support, "HYPERLINK function"). The formula's text was a link one could
-    // not tell from plain text (live audit S-138). Only the colour and the
-    // underline the cell has not set itself are added.
+    // not tell from plain text (live audit S-138). It takes the Hyperlink
+    // cell style, whose font replaces the cell's whole font, as an inserted
+    
+    // bold red Arial cell reads back Calibri, u, theme 10).
     if (context.entry && context.hyperlinkColor && HYPERLINK_ENTRY_RE.test(committedValue)) {
       const key = `${row}:${col}`;
       const cell = nextSheet.cells[key];
       if (cell) {
         const style = withHyperlinkCellStyle(cell.style, context.hyperlinkColor);
-        if (style.color !== cell.style?.color || style.underline !== cell.style?.underline) {
+        if (JSON.stringify(style) !== JSON.stringify(cell.style ?? {})) {
           nextSheet = { ...nextSheet, cells: { ...nextSheet.cells, [key]: { ...cell, style } } };
         }
       }

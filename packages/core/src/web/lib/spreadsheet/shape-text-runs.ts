@@ -18,7 +18,7 @@
  * The words are now also `textRuns`, in the SAME run model, normaliser and
  * field a Docs shape uses (`lib/document-shape-text-runs`, edited in the
  * shared `OfficeShapeTextField`), restricted to what the workbook's `a:rPr`
- * writers state: `b`, `i`, `u`, `strike`, `sz`, the solid fill, the
+ * writers state: `b`, `i`, `u`, `strike`, `sz`, `baseline`, the solid fill, the
  * typefaces and the WordArt paint (`a:ln`, fill, effects). A run's field
  * overrides the shape's own; a field a run leaves out is the shape's. Runs
  * are kept only while they spell exactly the shape's `text`. Sizes are CSS
@@ -42,6 +42,10 @@ export const SPREADSHEET_SHAPE_RUN_STYLE_KEYS = [
   "underline",
   "underlineStyle",
   "strike",
+  // Raised or lowered characters (`a:rPr@baseline`, reading row 1178): drawn
+  // at two thirds of the run's size, as Excel draws them (`cellTextRunCss`).
+  "superscript",
+  "subscript",
   "color",
   "fontSize",
   "fontFamily",

@@ -51,6 +51,8 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { endProcessTree } from "./service-leftovers";
+
 export const LIBREOFFICE_VERSION = "26.2.6";
 /** The build of that release (the archive names its folder by it). */
 export const LIBREOFFICE_BUILD = "26.2.6.3";
@@ -395,7 +397,7 @@ export const runProgram: Runner = (command, args, options = {}) =>
     child.stderr?.on("data", keep);
     const stop = () => {
       try {
-        if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true });
+        if (process.platform === "win32") endProcessTree({ pid: child.pid as number });
         else process.kill(-(child.pid as number), "SIGKILL");
       } catch {
         child.kill("SIGKILL");

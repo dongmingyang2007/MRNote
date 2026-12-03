@@ -31,6 +31,8 @@ export interface ClipShapeStroke {
   outset?: number;
   /** A rectangle's rounded corners (`cornerRadius`), design px. */
   radius?: number;
+  /** The line's opacity, 0..1 (a layout placeholder's line with an alpha, K9p); opaque when absent. */
+  opacity?: number;
 }
 
 
@@ -167,6 +169,7 @@ export function PresentationClipShapeFrame({
         <OfficePictureLinePath
           d={lineD}
           color={visibleStroke.color}
+          {...(visibleStroke.opacity !== undefined ? { opacity: visibleStroke.opacity } : {})}
           width={visibleStroke.width}
           compound={visibleStroke.compound}
           join={visibleStroke.join}

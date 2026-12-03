@@ -315,6 +315,9 @@ export interface DeckPartsSnapshot {
   readonly pendingSlides: number;
   readonly failedParts: readonly number[];
   readonly reimportNeeded: readonly number[];
+  /** The deck's file never finished uploading (its page made from the first
+   * slides): its import's job, for the same file chosen again. */
+  readonly sourceMissing: { readonly jobId: string } | null;
   /** Later parts with changes not saved yet. */
   readonly unsavedParts: readonly number[];
   /** Later parts whose change the server refused (kept until changed). */
@@ -331,6 +334,7 @@ const INACTIVE_SNAPSHOT: DeckPartsSnapshot = {
   pendingSlides: 0,
   failedParts: [],
   reimportNeeded: [],
+  sourceMissing: null,
   unsavedParts: [],
   refusedParts: [],
   version: 0,
@@ -588,6 +592,7 @@ export class DeckPartsSession<S extends DeckSlideLike> {
         pendingSlides,
         failedParts: statuses.flatMap((status, index) => (status === "failed" ? [index] : [])),
         reimportNeeded: [...(marker.reimportNeeded ?? [])],
+        sourceMissing: marker.sourceMissing ? { jobId: marker.sourceMissing.jobId } : null,
         unsavedParts: [...this.drafts.keys()].sort((a, b) => a - b),
         refusedParts: [...this.refused.keys()].sort((a, b) => a - b),
         version: this.versionValue,
@@ -1255,6 +1260,7 @@ export class DeckPartsSession<S extends DeckSlideLike> {
       count: marker.count,
       order,
       ...(marker.reimportNeeded && marker.reimportNeeded.length > 0 ? { reimportNeeded: [...marker.reimportNeeded] } : {}),
+      ...(marker.sourceMissing ? { sourceMissing: { jobId: marker.sourceMissing.jobId } } : {}),
     };
     // A deleted body slide is saved as the server holds it: its pictures
     // and receipts are the server's body's.

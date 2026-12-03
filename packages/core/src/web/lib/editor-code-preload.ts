@@ -12,6 +12,8 @@
  * load leaves the window to load it as it always did.
  */
 
+import { preloadPageWindowParts, readFontFacesWhenIdle } from "./document-window-preload";
+
 export type PreloadedEditorKind = "pdf" | "docx" | "xlsx" | "pptx";
 
 const started = new Set<PreloadedEditorKind>();
@@ -20,6 +22,7 @@ export function preloadPageEditorCode(kind: PreloadedEditorKind): void {
   // Not under a test runner: a unit test of an import would compile the editor.
   if (typeof window === "undefined" || process.env.NODE_ENV === "test" || started.has(kind)) return;
   started.add(kind);
+  preloadPageWindowParts(kind === "xlsx" ? "spreadsheet" : kind === "pptx" ? "presentation" : kind === "pdf" ? "pdf" : "document");
   const load = kind === "xlsx"
     ? () => import("@mrnote/sheets/web/components/notebook/contents/SpreadsheetWindow.tsx")
     : kind === "pptx"
@@ -27,7 +30,13 @@ export function preloadPageEditorCode(kind: PreloadedEditorKind): void {
       : kind === "pdf"
         ? () => import("@mrnote/pdf/web/components/notebook/contents/PdfPageWindow.tsx")
         : () => import("../components/notebook/contents/NoteWindow");
-  void load().catch(() => {
+  void load().then(() => {
+    // A Word import's window is here seconds before its page: the page's
+    // @font-face rules are read meanwhile, not by its first layout pass
+    // (document-window-preload `preloadDocumentWindow`; same switch).
+    if (kind === "docx" &&
+      (globalThis as { __docsFaceIndexAheadOff?: boolean }).__docsFaceIndexAheadOff !== true) readFontFacesWhenIdle();
+  }).catch(() => {
     started.delete(kind);
   });
 }

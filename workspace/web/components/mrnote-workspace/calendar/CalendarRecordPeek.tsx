@@ -1,5 +1,15 @@
 "use client";
 
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import dynamic from "next/dynamic";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -19,6 +29,7 @@ export default function CalendarRecordPeek({ databaseId, recordId, mode, onMode,
   databaseId: string; recordId: string; mode: CalendarPeekMode; onMode(mode: CalendarPeekMode): void; onClose(): void;
   /** The calendar's own Delete / Duplicate of the event (the row), with its undo notice. */
   onDelete?(): void; onDuplicate?(): void;
+   
   moveTargets?: readonly { id: string; title: string; color?: string }[]; onMove?(databaseId: string): void;
 }) {
   const t = useDbT();
@@ -49,7 +60,7 @@ export default function CalendarRecordPeek({ databaseId, recordId, mode, onMode,
       onMode={(next) => onMode(next === "canvas_window" ? "side_peek" : next)} onClose={onClose} onStep={() => undefined} onPageMade={() => undefined} onDelete={onDelete} onDuplicate={onDuplicate} moveTargets={moveTargets} onMove={onMove} />
   );
   // The side peek stands in the calendar inspector's own place (MemoryCalendar `hostInspector`, inside its scaffold):
-
+  
   // the full page cover the window as before.
   if (mode === "side_peek") {
     return (

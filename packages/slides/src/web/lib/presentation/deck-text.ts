@@ -318,6 +318,31 @@ export function presentationBlockContext(
   if (source && typeof source === "object") {
     context.source = source;
   }
+  
+  // (a block that holds none of these keys adds nothing, as on main): where
+  // its data comes from, what it refers to, and its own address anchor, so
+  // "where is this number from" is answered with an address.
+  const graph = block as Record<string, unknown>;
+  const binding = graph.mrBinding as { source?: unknown; sourceVersion?: unknown; fetchedAt?: unknown } | undefined;
+  if (binding && typeof binding === "object" && typeof binding.source === "string") {
+    context.data_source = {
+      address: binding.source.slice(0, 520),
+      ...(typeof binding.sourceVersion === "string" ? { source_version: binding.sourceVersion } : {}),
+      ...(typeof binding.fetchedAt === "string" ? { fetched_at: binding.fetchedAt } : {}),
+    };
+  }
+  const reference = graph.mrReference as { address?: unknown; mode?: unknown; title?: unknown } | undefined;
+  if (reference && typeof reference === "object" && typeof reference.address === "string") {
+    context.reference = {
+      address: reference.address.slice(0, 520),
+      ...(typeof reference.mode === "string" ? { mode: reference.mode } : {}),
+      ...(typeof reference.title === "string" && reference.title ? { title: reference.title.slice(0, 200) } : {}),
+    };
+  }
+  const identity = graph.mrObject as { id?: unknown; of?: unknown } | undefined;
+  if (identity && typeof identity === "object" && typeof identity.id === "string" && identity.of === block.id) {
+    context.object_anchor = `o:${identity.id}`;
+  }
   if (block.type === "image") {
     const alt = shortContextString(block.alt, 500);
     const caption = shortContextString(block.caption, 500);

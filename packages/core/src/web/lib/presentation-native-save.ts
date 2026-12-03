@@ -4,6 +4,7 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { pageDocumentJsonEquals } from "./page-save-acknowledgement";
+import { inlinePresentationDeckReceipts } from "./presentation-deck-receipts";
 
 const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -49,6 +50,9 @@ export function presentationNativeSavedContentMatches(left: unknown, right: unkn
     }
     return content;
   };
-  const a = normalize(left), b = normalize(right);
+  // Compared with every receipt written out: a saved version names the deck's
+  // receipts by key (`deckReceipts`) and the deck on screen serializes them
+  // named or written out as the session knows them (`presentationDeckContentsEqual`).
+  const a = normalize(inlinePresentationDeckReceipts(left)), b = normalize(inlinePresentationDeckReceipts(right));
   return a !== null && b !== null && pageDocumentJsonEquals(a, b);
 }

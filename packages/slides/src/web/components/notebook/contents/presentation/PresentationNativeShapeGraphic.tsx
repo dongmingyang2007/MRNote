@@ -3,11 +3,12 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-import type { CSSProperties, ReactNode } from "react";
+import { useContext, type CSSProperties, type ReactNode } from "react";
 import { officeHitBandProps, officePaintIsNone } from "@mrnote/core/web/components/office-ribbon/OfficeDrawingSelection.tsx";
 import { readNativeDrawingGeometry, nativePathFillColor, readNativeLineEnd, nativeLineEndMarker, nativeLineEndPlacements, readNativeLineJoin } from "@mrnote/core/web/lib/native-drawing-geometry.ts";
 import { isOfficeInsetStroke, officeStrokeAlignClipId, officeStrokeAlignPaintWidth } from "@mrnote/core/web/lib/office-shape-line-align.ts";
 import { officeCompoundStrokeLayers, type OfficeStrokeCompound } from "@mrnote/core/web/lib/office-stroke-detail.ts";
+import { PresentationPrintFigureContext } from "../../../../lib/presentation/print-semantics";
 
 /** The least weight a line end is measured in: 0.7 mm (about 2 pt), as Office draws a hairline's arrowhead. */
 const LINE_END_MIN_BASE_PX = (0.7 / 25.4) * 96;
@@ -70,6 +71,7 @@ export function PresentationNativeShapeGraphic({ drawing, id, fill, stroke, stro
   style: CSSProperties;
   children: ReactNode;
 }) {
+  const printFigure = useContext(PresentationPrintFigureContext);
   const geometry = readNativeDrawingGeometry(drawing.geometry);
   if (!geometry) return null;
   const lineJoin = join ?? (drawing.schemaVersion === "pptx-shape-drawing-v1" ? readNativeLineJoin(drawing.lineJoin) : null);
@@ -125,9 +127,17 @@ export function PresentationNativeShapeGraphic({ drawing, id, fill, stroke, stro
       })}
     </defs>
   ) : null;
+  // Print: the shape is a Figure (`PresentationPrintFigureContext`): the first element that paints it carries the
+  // role -- Chromium's tagged PDF tags only what an element paints itself -- and the drawing is not hidden.
+  let figureLeft = printFigure !== null;
+  const figure = () => {
+    if (!figureLeft) return {};
+    figureLeft = false;
+    return { role: "img", "aria-label": printFigure?.label ?? "" } as const;
+  };
   return (
     <svg viewBox={`0 0 ${geometry.viewBox?.[0] ?? 100} ${geometry.viewBox?.[1] ?? 100}`} preserveAspectRatio="none" width="100%" height="100%"
-      style={{ ...style, minWidth: 1, minHeight: 1 }} data-testid="presentation-native-drawing-geometry" aria-hidden="true">
+      style={{ ...style, minWidth: 1, minHeight: 1 }} data-testid="presentation-native-drawing-geometry" {...(printFigure ? {} : { "aria-hidden": "true" as const })}>
       {children}
       {head || tail ? <defs>
         {marker(head, "head", false, maskShaft ? "white" : stroke)}{marker(tail, "tail", false, maskShaft ? "white" : stroke)}
@@ -161,7 +171,7 @@ export function PresentationNativeShapeGraphic({ drawing, id, fill, stroke, stro
         // against PowerPoint's 53,142,167), and the overlay tinted the line.
         <g style={{ isolation: "isolate" }} filter={shadowFilter} data-fill-overlay-group="true">
           {overlayGroup.map((path, index) => (
-            <path key={`fill-${index}`} d={path.d} fill={nativePathFillColor(fill, path.fill)} stroke="none"
+            <path key={`fill-${index}`} {...figure()} d={path.d} fill={nativePathFillColor(fill, path.fill)} stroke="none"
               fillOpacity={opacity("fill")} />
           ))}
           {overlayGroup.map((path, index) => (
@@ -178,7 +188,7 @@ export function PresentationNativeShapeGraphic({ drawing, id, fill, stroke, stro
         
         // below is what a press picks.
         <g filter={shadowFilter}>
-          <rect {...bounds} fill={stroke} opacity={opacity("stroke")} mask={`url(#${coverageId})`} pointerEvents="none" />
+          <rect {...figure()} {...bounds} fill={stroke} opacity={opacity("stroke")} mask={`url(#${coverageId})`} pointerEvents="none" />
         </g>
       ) : (
         // DrawingML fills every path of a drawing and THEN strokes every path,
@@ -227,10 +237,10 @@ export function PresentationNativeShapeGraphic({ drawing, id, fill, stroke, stro
                 </mask>
               </defs>
               {overlayGroup ? null : (
-                <path d={path.d} fill={nativePathFillColor(fill, path.fill)} stroke="none"
+                <path {...figure()} d={path.d} fill={nativePathFillColor(fill, path.fill)} stroke="none"
                   fillOpacity={opacity("fill")} filter={shadowFilter} />
               )}
-              <path d={path.d} fill="none" stroke={stroke} strokeWidth={lineWidth} mask={`url(#${maskId})`}
+              <path {...figure()} d={path.d} fill="none" stroke={stroke} strokeWidth={lineWidth} mask={`url(#${maskId})`}
                 strokeDasharray={dashArray} strokeLinecap={dashArray ? dashCap : undefined}
                 strokeLinejoin={lineJoin?.join} strokeMiterlimit={lineJoin?.miterLimit}
                 strokeOpacity={opacity("stroke")} vectorEffect="non-scaling-stroke" filter={shadowFilter} />
@@ -238,7 +248,7 @@ export function PresentationNativeShapeGraphic({ drawing, id, fill, stroke, stro
           );
         }
         return (
-        <path key={index} d={path.d} fill={overlayGroup ? "none" : nativePathFillColor(fill, path.fill)}
+        <path key={index} {...figure()} d={path.d} fill={overlayGroup ? "none" : nativePathFillColor(fill, path.fill)}
           stroke={path.stroke && lineWidth > 0 ? stroke : "none"}
           strokeWidth={clipId ? officeStrokeAlignPaintWidth(lineWidth, strokeAlign) : lineWidth}
           clipPath={clipId ? `url(#${clipId})` : undefined}

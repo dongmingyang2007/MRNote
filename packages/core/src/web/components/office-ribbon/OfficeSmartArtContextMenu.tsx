@@ -163,6 +163,11 @@ export interface OfficeSmartArtContextMenuProps {
   /** The graphic's menu (default) or one shape's. */
   target?: OfficeSmartArtContextMenuTarget;
   container?: HTMLElement | null;
+  /**
+   * Rows of the host's own after Office's, behind a separator (the deck's
+   * "Copy link to object"). Absent: the menu as it was.
+   */
+  extraEntries?: readonly PointerContextMenuEntry[];
 }
 
 type Action = PointerContextMenuAction;
@@ -446,13 +451,17 @@ export function officeSmartArtTextPaneMenuEntries({
 }
 
 export function OfficeSmartArtContextMenu(props: OfficeSmartArtContextMenuProps) {
-  const { x, y, onClose, container, testIdPrefix, labels } = props;
+  const { x, y, onClose, container, testIdPrefix, labels, extraEntries } = props;
+  const own = officeSmartArtContextMenuEntries(props);
+  const entries = extraEntries?.length
+    ? [...own, ...(own.length ? [{ id: "separator-extra", separator: true } as PointerContextMenuEntry] : []), ...extraEntries]
+    : own;
   return (
     <PointerContextMenu
       x={x}
       y={y}
       label={labels.menu}
-      entries={officeSmartArtContextMenuEntries(props)}
+      entries={entries}
       onClose={onClose}
       testId={`${testIdPrefix}-smartart-context-menu`}
       container={container}

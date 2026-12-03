@@ -93,6 +93,25 @@ export function stripSmartArtTextPrompts(clone: HTMLElement): void {
   });
 }
 
+const SELECTION_CLASSES = ["is-selected", "ProseMirror-selectednode", "selectedCell", "resize-cursor"] as const;
+
+/**
+ * What says "selected" on a print clone: the classes a picture, shape, chart
+ * or cell wears, and the frames and grips drawn round it. The grips stand past
+ * the object's box: round a picture as wide as the page they ran past the
+ * paper, and Chromium printed every page a little smaller to fit them in.
+ */
+export function stripSelectionChrome(clone: HTMLElement): void {
+  clone
+    .querySelectorAll<HTMLElement>(
+      ".ProseMirror-gapcursor,.note-editor-image-handle,.column-resize-handle,[data-document-selection-chrome]",
+    )
+    .forEach((decoration) => decoration.remove());
+  clone
+    .querySelectorAll<HTMLElement>(SELECTION_CLASSES.map((name) => `.${name}`).join(","))
+    .forEach((selected) => selected.classList.remove(...SELECTION_CLASSES));
+}
+
 export function stripPrintEditorChrome(
   clone: HTMLElement,
   options: { printMarkup?: boolean } = {},
@@ -105,10 +124,9 @@ export function stripPrintEditorChrome(
   clone.removeAttribute("data-selected");
   clone.classList.remove(...PRINT_TRANSIENT_CLASSES);
 
+  stripSelectionChrome(clone);
   clone
-    .querySelectorAll<HTMLElement>(
-      ".note-editor-editable-page-gap,.ProseMirror-gapcursor,.note-editor-image-handle,.column-resize-handle,[data-document-selection-chrome]",
-    )
+    .querySelectorAll<HTMLElement>(".note-editor-editable-page-gap")
     .forEach((decoration) => decoration.remove());
   // Collaborators' carets, name labels and selection tints are presence,
   // not document: a label printed inside a table cell is not what the page

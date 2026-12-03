@@ -13,8 +13,8 @@
  * Filling as a role, only that role's fields (and anyone's) take input; the
  * others stay shown, marked in their role's colour, and locked.
  */
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRef, PDFString } from "pdf-lib";
-import { pdfLibParseSpeed } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
+import { PDFDict, type PDFDocument, PDFHexString, PDFName, PDFRef, PDFString } from "pdf-lib";
+import { loadPdfStructureOnly } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 
 export interface PdfFormRole {
   readonly name: string;
@@ -96,7 +96,7 @@ export async function readPdfFormFieldRoles(
   let pending = documents.get(owner);
   if (!pending) {
     pending = readBytes()
-      .then((bytes) => PDFDocument.load(bytes, { parseSpeed: pdfLibParseSpeed(), ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false }))
+      .then((bytes) => loadPdfStructureOnly(bytes, { updateMetadata: false, throwOnInvalidObject: false }))
       .catch(() => null);
     documents.set(owner, pending);
   }

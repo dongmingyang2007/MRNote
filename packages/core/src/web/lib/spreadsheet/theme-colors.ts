@@ -258,8 +258,27 @@ export function cellStyleOverTableStyle<T extends object | undefined>(style: T):
     const { color: _color, themeColors: _themeColors, ...rest } = style as Record<string, unknown>;
     const { color: _text, ...otherColors } = colors;
     over = Object.keys(otherColors).length ? { ...rest, themeColors: otherColors } : rest;
+  } else if (fontInkAutomaticOverTable(style)) {
+    // A record of the cell's own with automatic ink prints black: the
+    // table style's colour shows only through the Normal font's ink
+    // (reading row 1188, lookwin p335-lw; R519-X81's Arial 10 data).
+    over = { ...style, color: TABLE_AUTOMATIC_INK };
   }
   stylesOverTables.set(style, over);
   return over as T;
 }
 const stylesOverTables = new WeakMap<object, object>();
+
+/** Windows Excel's automatic font ink, as a table cell's own record prints it. */
+export const TABLE_AUTOMATIC_INK = "#000000";
+
+/**
+ * Whether a cell's own font record states automatic ink over a table
+ * (``style.fontInkAutomatic``, reading row 1188, read from the file): no
+ * colour of its own, and the table style's text colour does not show.
+ */
+export function fontInkAutomaticOverTable(style: object | undefined): boolean {
+  if (!style) return false;
+  const own = style as { fontInkAutomatic?: unknown; color?: unknown };
+  return own.fontInkAutomatic === true && (own.color === undefined || own.color === null || own.color === "");
+}

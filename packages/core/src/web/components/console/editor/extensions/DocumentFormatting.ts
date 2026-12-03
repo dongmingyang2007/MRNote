@@ -51,6 +51,7 @@ import {
   normalizeIndentCharacterUnits,
   normalizeIndentPt,
   normalizeSideIndentPt,
+  listTakesNativeIndent,
   readNativeListIndent,
 } from "../native-document/preciseIndent";
 import {
@@ -374,6 +375,9 @@ export function normalizeLineHeight(value: unknown): LineHeightValue | null {
   const normalized =
     typeof value === "number" ? String(value) : String(value).trim();
   if (LINE_HEIGHT_SET.has(normalized)) return normalized as LineHeightValue;
+  // Word's zero line (w:line="0" with the auto rule, reading 445): every line
+  // of the paragraph at no height (Windows Word 16, rr/synth/zeroline).
+  if (normalized === "0") return normalized as LineHeightValue;
   // Imported documents may carry arbitrary (but sane) unitless line heights;
   // the strict numeric pattern leaves no room for CSS injection.
   // Word's whole Multiple range, 0.06 to 132 lines (office-units).
@@ -385,8 +389,11 @@ export function normalizeLineHeight(value: unknown): LineHeightValue | null {
 
 /**
  * Word's ABSOLUTE line spacing (lineRule="exact"/"atLeast") in points.
- * Accepts 4–300pt with two decimals max; the strict numeric clamp leaves no
- * room for CSS injection. `null` for unset/off-range values.
+ * Accepts 0.05–300pt with two decimals max; the strict numeric clamp leaves
+ * no room for CSS injection. `null` for unset/off-range values. Word sets an
+ * exact line down to one twip (Windows Word 16, probe rr/synth/tinyline);
+ * the import states such lines from reading 444 (corpus R535-D88: a 1 pt
+ * closing paragraph after a table), a page read before states 4 pt.
  */
 export function normalizeLineHeightPt(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
@@ -395,7 +402,7 @@ export function normalizeLineHeightPt(value: unknown): number | null {
       ? value
       : Number.parseFloat(String(value).trim().replace(/pt$/i, ""));
   if (!Number.isFinite(raw)) return null;
-  if (raw < 4 || raw > 300) return null;
+  if (raw < 0.05 || raw > 300) return null;
   return Math.round(raw * 100) / 100;
 }
 
@@ -1683,14 +1690,9 @@ function nativeListIndentDecorationList(
     }
     if (
       nativeContext &&
-      ((node.type.name === "orderedList" &&
-        // A Word list definition paints its own markers and geometry
-        // (listDefinitionMarkers.ts), never the browser's.
-        node.attrs.listDefinition == null &&
-        (!node.attrs.listStyleType ||
-          node.attrs.listStyleType === "decimal")) ||
-        (node.type.name === "bulletList" &&
-          (!node.attrs.bulletStyle || node.attrs.bulletStyle === "disc"))) &&
+      // A Word list definition paints its own markers and geometry
+      // (listDefinitionMarkers.ts), never the browser's.
+      listTakesNativeIndent(node.type.name, node.attrs, nativeCellFlow) &&
       node.childCount
     ) {
       const indents = Array.from({ length: node.childCount }, (_, index) => {
@@ -2011,7 +2013,22 @@ const DocumentFormatting = Extension.create<DocumentFormattingOptions>({
                   element.style.lineHeight,
               ),
             renderHTML: (attrs) => {
-              const lineHeight = normalizeLineHeight(attrs.lineHeight);
+              const lineHeight: string | null = normalizeLineHeight(
+                attrs.lineHeight,
+              );
+              if (lineHeight === "0") {
+                // Word's zero line: no height, and its text drawn only where
+                // the paragraph has space before or after (Windows Word 16,
+                // rr/synth/zeroline; corpus R533-D55). The import states both.
+                const spaced = [attrs.spaceBefore, attrs.spaceAfter].some(
+                  (value) => typeof value === "number" && value > 0,
+                );
+                return {
+                  "data-line-height": lineHeight,
+                  ...(spaced ? {} : { "data-line-zero-unpainted": "true" }),
+                  style: "line-height: 0; --doc-line-factor: 0",
+                };
+              }
               return lineHeight
                 ? {
                     "data-line-height": lineHeight,

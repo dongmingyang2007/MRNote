@@ -433,6 +433,10 @@ function formulaUnitCompactText(text: string): string | null {
 }
 
 function formulaUnitSuffix(text: string): string | null {
+  return formulaUnitSuffixRemembered(text);
+}
+const formulaUnitSuffixRemembered = memoizeTextPredicate(formulaUnitSuffixUncached);
+function formulaUnitSuffixUncached(text: string): string | null {
   const compact = text.trim().replace(/\s+/g, "");
   const units = [
     "分钟",
@@ -507,6 +511,10 @@ function isBareAsciiSingleUnitCollision(
 }
 
 function isQuantityWithFormulaUnitText(text: string): boolean {
+  return isQuantityWithFormulaUnitTextRemembered(text);
+}
+const isQuantityWithFormulaUnitTextRemembered = memoizeTextPredicate(isQuantityWithFormulaUnitTextUncached);
+function isQuantityWithFormulaUnitTextUncached(text: string): boolean {
   const compact = text.trim().replace(/\s+/g, "");
   const unit = formulaUnitSuffix(compact);
   if (!unit) return false;
@@ -519,6 +527,10 @@ function isQuantityWithFormulaUnitText(text: string): boolean {
 }
 
 function isShortFormulaUnitFragmentText(text: string): boolean {
+  return isShortFormulaUnitFragmentTextRemembered(text);
+}
+const isShortFormulaUnitFragmentTextRemembered = memoizeTextPredicate(isShortFormulaUnitFragmentTextUncached);
+function isShortFormulaUnitFragmentTextUncached(text: string): boolean {
   const compact = text.trim().replace(/\s+/g, "");
   return (
     isQuantityWithFormulaUnitText(text) ||
@@ -692,6 +704,10 @@ function isLowConfidenceFormulaFragmentText(text: string): boolean {
 }
 
 function isNonFormulaProseOrFragmentText(text: string): boolean {
+  return isNonFormulaProseOrFragmentTextRemembered(text);
+}
+const isNonFormulaProseOrFragmentTextRemembered = memoizeTextPredicate(isNonFormulaProseOrFragmentTextUncached);
+function isNonFormulaProseOrFragmentTextUncached(text: string): boolean {
   return (
     isEnglishProseWithInlineMathText(text) ||
     isShortProseWithInlineMathText(text) ||
@@ -1164,6 +1180,10 @@ function isSplitCaseExpressionFragmentText(text: string): boolean {
 }
 
 function hasMathExpressionEvidence(text: string): boolean {
+  return hasMathExpressionEvidenceRemembered(text);
+}
+const hasMathExpressionEvidenceRemembered = memoizeTextPredicate(hasMathExpressionEvidenceUncached);
+function hasMathExpressionEvidenceUncached(text: string): boolean {
   const compact = text.trim().replace(/\s+/g, "");
   if (!compact) return false;
   return (
@@ -1208,6 +1228,10 @@ function isMatrixLikeNumericRowText(text: string): boolean {
 }
 
 function isShortTechnicalOrIndexLabelText(text: string): boolean {
+  return isShortTechnicalOrIndexLabelTextRemembered(text);
+}
+const isShortTechnicalOrIndexLabelTextRemembered = memoizeTextPredicate(isShortTechnicalOrIndexLabelTextUncached);
+function isShortTechnicalOrIndexLabelTextUncached(text: string): boolean {
   const trimmed = text.trim();
   const compact = trimmed.replace(/\s+/g, "");
   if (!trimmed) return false;
@@ -1244,6 +1268,10 @@ function isCompactGradeOrPeriodLabelToken(text: string): boolean {
 }
 
 function isFormulaLikeText(text: string): boolean {
+  return isFormulaLikeTextRemembered(text);
+}
+const isFormulaLikeTextRemembered = memoizeTextPredicate(isFormulaLikeTextUncached);
+function isFormulaLikeTextUncached(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed || isEquationNumberLine(trimmed)) return false;
   if (isVisualFractionBarText(trimmed)) return false;
@@ -2637,7 +2665,19 @@ function hasNumberedFormulaClusterSeed(
   );
 }
 
+// A line's own evidence, kept by the line (its text and LaTeX never change
+// after it is made; a changed line is a new object): the formula pass asks it
+
+const structuralFormulaEvidenceOfLine = new WeakMap<LineBoxInternal, boolean>();
 function hasStructuralFormulaEvidence(line: LineBoxInternal): boolean {
+  let answer = structuralFormulaEvidenceOfLine.get(line);
+  if (answer === undefined) {
+    answer = hasStructuralFormulaEvidenceUncached(line);
+    structuralFormulaEvidenceOfLine.set(line, answer);
+  }
+  return answer;
+}
+function hasStructuralFormulaEvidenceUncached(line: LineBoxInternal): boolean {
   const text = line.text.trim();
   if (!text) return false;
   if (isVisualFractionBarText(text)) return true;
@@ -5316,12 +5356,19 @@ function mergeUnnumberedSameRowDisplayFormulaFragments(
     .filter((_, index) => !consumed.has(index));
 }
 
+/** Per page answers the formula pass asks of each line (by its index). */
+interface UnnumberedFormulaLineFacts {
+  hasNearbyEquationNumber(index: number): boolean;
+  isDisplayFormulaFragment(index: number): boolean;
+}
+
 function expandUnnumberedFormulaCluster(
   seed: LineBoxInternal,
   seedIndex: number,
   lines: readonly LineBoxInternal[],
   consumed: ReadonlySet<number>,
   pageWidth: number,
+  facts?: UnnumberedFormulaLineFacts,
 ): Array<{ line: LineBoxInternal; index: number }> {
   const selected = new Map<number, { line: LineBoxInternal; index: number }>();
   selected.set(seedIndex, { line: seed, index: seedIndex });
@@ -5341,12 +5388,15 @@ function expandUnnumberedFormulaCluster(
       }
       if (isEquationNumberLine(line.text)) return;
       if (line.equationAnchored) return;
-      if (hasNearbyEquationNumber(line, lines, pageWidth)) return;
+      if (facts ? facts.hasNearbyEquationNumber(index) : hasNearbyEquationNumber(line, lines, pageWidth)) return;
       const canAttachNamedOperatorBridge = canAttachDanglingNamedOperatorBridge(
         line,
         clusterLines,
       );
-      if (!isDisplayFormulaFragment(line) && !canAttachNamedOperatorBridge) {
+      if (
+        !(facts ? facts.isDisplayFormulaFragment(index) : isDisplayFormulaFragment(line)) &&
+        !canAttachNamedOperatorBridge
+      ) {
         return;
       }
       const stackedFractionCluster = [...clusterLines, line].map((item) => ({
@@ -5426,6 +5476,30 @@ function mergeUnnumberedDisplayFormulaFragments(
 ): LineBoxInternal[] {
   const consumed = new Set<number>();
   const replacements = new Map<number, LineBoxInternal>();
+  // Each line's answers, asked once for the page: every seed and every
+  // widening of its cluster asked them again of every line, and the nearby
+  // equation number walks the page's lines each time (lines and their
+  // fields do not change during the pass).
+  const nearbyNumbers = new Map<number, boolean>();
+  const displayFragments = new Map<number, boolean>();
+  const facts: UnnumberedFormulaLineFacts = {
+    hasNearbyEquationNumber(index) {
+      let answer = nearbyNumbers.get(index);
+      if (answer === undefined) {
+        answer = hasNearbyEquationNumber(lines[index]!, lines, pageWidth);
+        nearbyNumbers.set(index, answer);
+      }
+      return answer;
+    },
+    isDisplayFormulaFragment(index) {
+      let answer = displayFragments.get(index);
+      if (answer === undefined) {
+        answer = isDisplayFormulaFragment(lines[index]!);
+        displayFragments.set(index, answer);
+      }
+      return answer;
+    },
+  };
 
   lines.forEach((seed, seedIndex) => {
     if (consumed.has(seedIndex)) return;
@@ -5438,7 +5512,7 @@ function mergeUnnumberedDisplayFormulaFragments(
     }
     if (isEquationNumberLine(seed.text)) return;
     if (seed.equationAnchored) return;
-    if (hasNearbyEquationNumber(seed, lines, pageWidth)) return;
+    if (facts.hasNearbyEquationNumber(seedIndex)) return;
 
     const fontSize = Math.max(1, seed.fontSize);
     const centerY = lineCenterY(seed);
@@ -5448,6 +5522,7 @@ function mergeUnnumberedDisplayFormulaFragments(
       lines,
       consumed,
       pageWidth,
+      facts,
     );
 
     if (cluster.length < 2) return;

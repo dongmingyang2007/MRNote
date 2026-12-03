@@ -1,5 +1,26 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
@@ -157,7 +178,7 @@ function ValuesEditor({ properties, values, onChange, people, t, insertables }: 
 
 interface Choices {
   readonly databases: ReadonlyArray<{ id: string; title: string }>;
-
+  /** Agents the person may hand a record to (MRAI's own action: rules pick the rows, the agent judges them). */
   readonly agents: ReadonlyArray<{ id: string; name: string }>;
   readonly pages: ReadonlyArray<{ id: string; title: string }>;
   readonly schemaOf: (databaseId: string) => readonly DatabaseProperty[];
@@ -276,7 +297,7 @@ function ActionEditor({ action, onChange, properties, people, t, insertables, ch
       </>
     );
   } else if (kind === "ai_fill") {
-
+    
     const ai = choices.aiProperties ?? properties.filter((prop) => prop.type === "ai").map((prop) => ({ id: prop.id, name: prop.name }));
     body = (
       <Select className={styles.input} aria-label={t("mrnoteWorkspace.workspace.auto.aiProperty")} value={String(action.property_id ?? "")} data-testid="automation-ai-property"
@@ -388,6 +409,7 @@ function ActionEditor({ action, onChange, properties, people, t, insertables, ch
   return <div className={styles.stack}>{body}</div>;
 }
 
+
 /** A fresh action of a kind, in the server's shape. */
 export function freshAction(type: string, databaseId: string | null): AutomationAction {
   if (type === "set_property") return { type, values: {} };
@@ -423,7 +445,7 @@ export interface ActionListEditorProps {
   readonly insertables?: readonly string[];
   /** The people to notify, when the host has them (else the database's people). */
   readonly people?: readonly Person[];
-
+   
   readonly attention?: Readonly<Record<number, string>>;
 }
 
@@ -442,7 +464,7 @@ export default function ActionListEditor({ value, onChange, databaseId = null, p
   useEffect(() => {
     if (databaseId) {
       void getDatabase(databaseId).then((found) => {
-
+        
         const held = (found as { source_state?: { autofill?: Record<string, unknown> } | null }).source_state?.autofill ?? {};
         const ai = isTableDatabase(found)
           ? found.schema.properties.flatMap((prop) => { const column = autofillColumnId(found, prop.id); return column && column in held ? [{ id: column, name: prop.name }] : []; })

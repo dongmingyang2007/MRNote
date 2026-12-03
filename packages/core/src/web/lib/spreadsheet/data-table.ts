@@ -614,9 +614,15 @@ export function normalizeDataTableColumns(
     
     // "All Disablement Pensioners ", R450-X05 "Note ", R454-X01). Names are
     // still told apart as a structured reference reads them, trimmed.
-    const stored = typeof value.name === "string" ? value.name : "";
-    const name = stored.trim() === "" ? "" : stored;
-    const folded = name.trim().toLowerCase();
+    // A header holding only spaces names its column so too: Excel writes
+    // `name=" "` for a header cell of one space, and the writer keeps it
+    // (XlsxStructuredTableColumnPatch). Read as no name, every table of the
+    // sheet lost its column identities the moment another table was made
+    
+    // Table68 "Label", " ", "Frequency"). Such names are told apart as
+    // stored, as the writer tells them apart.
+    const name = typeof value.name === "string" ? value.name : "";
+    const folded = name.trim() === "" ? name : name.trim().toLowerCase();
     if (
       !Number.isInteger(id) ||
       id <= 0 ||
@@ -1109,6 +1115,9 @@ const TABLE_NATIVE_RESIZE_BLOCKERS = new Set<TableNativeResizeBlocker>([
  * by the column's offset from `range.c1` (0-based, in-range). A missing/`"none"`
  * entry leaves that column's totals cell blank unless `totalLabels` owns it.
  */
+/** One saved view of a table; opaque to the spreadsheet editor beyond its id. */
+export type DataTableMrView = { id: string } & Record<string, unknown>;
+
 export interface DataTable {
   id: string;
   name: string;
@@ -1177,6 +1186,175 @@ export interface DataTable {
    * keeps the aggregate; Excel itself never persists both.
    */
   totalLabels?: Record<number, string>;
+  
+
+
+
+
+
+
+
+  views?: DataTableMrView[];
+  mr?: Record<string, unknown>;
+  /**
+   * The identity of each body row (below the header, above the totals row),
+   * in order: `rowIds[k]` is body row k's, `null` a row without one. Row
+   * metadata, not a cell (CONTRACTS §12.1.2): the grid, print, filters, sort
+   * keys and formulas never see it, and writing over a row's cells (typing,
+   * paste, fill, clear) leaves it. It moves with its row: inserted and deleted
+   * rows, sorts and row moves carry it (tableWithRowIdsSpliced/-Permuted). The
+   * XLSX package keeps it in a custom XML part, never as a column.
+   */
+  rowIds?: (string | null)[];
+}
+
+/** Longest row identity a table keeps (CONTRACTS §12.1.2). */
+export const MAX_TABLE_ROW_ID_LENGTH = 128;
+
+/** The part of a table its row identities read. */
+interface RowIdTable {
+  range: { r1: number; c1: number; r2: number; c2: number };
+  headerRow?: boolean;
+  rowIds?: unknown;
+}
+
+/** How many body rows the table has (below the header row, above the totals row). */
+export function tableBodyRowCount(table: RowIdTable): number {
+  return Math.max(0, table.range.r2 - table.range.r1 + 1 - (table.headerRow === false ? 0 : 1));
+}
+
+/**
+ * Row identities aligned to `count` body rows: extra entries dropped, missing
+ * ones `null`, anything but a bounded string `null`, and a repeat of an
+ * earlier row's (a copied row) `null`. Null when no row has one, so a table
+ * without identities stays byte-stable.
+ */
+export function normalizeTableRowIds(raw: unknown, count: number): (string | null)[] | null {
+  if (!Array.isArray(raw) || count <= 0) return null;
+  const seen = new Set<string>();
+  const out: (string | null)[] = [];
+  let any = false;
+  for (let index = 0; index < count; index += 1) {
+    const value = raw[index];
+    if (
+      typeof value === "string" && value !== "" && value.length <= MAX_TABLE_ROW_ID_LENGTH &&
+      !XML_ILLEGAL_CONTROL_RE.test(value) && !seen.has(value)
+    ) {
+      seen.add(value);
+      out.push(value);
+      any = true;
+    } else {
+      out.push(null);
+    }
+  }
+  return any ? out : null;
+}
+
+function withRowIds<T extends RowIdTable>(table: T, ids: (string | null)[]): T {
+  const next = { ...table };
+  if (ids.some((id) => id !== null)) next.rowIds = ids;
+  else delete next.rowIds;
+  return next;
+}
+
+/**
+ * The table's row identities after `delta` body rows are inserted (> 0, as
+ * rows without identity) or deleted (< 0) at body row `bodyAt`. The table
+ * itself (its range) is the caller's; unchanged when it has none.
+ */
+export function tableWithRowIdsSpliced<T extends RowIdTable>(table: T, bodyAt: number, delta: number): T {
+  if (!Array.isArray(table.rowIds) || delta === 0) return table;
+  const ids = [...(table.rowIds as (string | null)[])];
+  const at = Math.max(0, Math.min(bodyAt, ids.length));
+  if (delta > 0) ids.splice(at, 0, ...Array.from({ length: delta }, () => null));
+  else ids.splice(at, -delta);
+  return withRowIds(table, ids);
+}
+
+/**
+ * The table's row identities after a row sort over sheet rows
+ * `dataR1..dataR1+sourceOrder.length-1` (each entry the source row that lands
+ * there) across columns `c1..c2`: a table whose columns the sort moves keeps
+ * each identity with its row. A table the sort does not cover is unchanged.
+ */
+export function tableWithRowIdsPermuted<T extends RowIdTable>(
+  table: T,
+  span: { dataR1: number; c1: number; c2: number },
+  sourceOrder: readonly number[],
+): T {
+  if (!Array.isArray(table.rowIds)) return table;
+  if (table.range.c1 < span.c1 || table.range.c2 > span.c2) return table;
+  const ids = table.rowIds as (string | null)[];
+  const first = table.range.r1 + (table.headerRow === false ? 0 : 1);
+  const r2 = span.dataR1 + sourceOrder.length - 1;
+  if (r2 < first || span.dataR1 > table.range.r2) return table;
+  const next = [...ids];
+  for (let row = Math.max(first, span.dataR1); row <= Math.min(table.range.r2, r2); row += 1) {
+    const source = sourceOrder[row - span.dataR1];
+    next[row - first] = source >= first && source <= table.range.r2 ? (ids[source - first] ?? null) : null;
+  }
+  return withRowIds(table, next);
+}
+
+/** Every table of the sheet with its row identities carried through a row sort (tableWithRowIdsPermuted). */
+export function tablesWithRowIdsPermuted<T extends RowIdTable>(
+  tables: T[] | undefined,
+  span: { dataR1: number; c1: number; c2: number },
+  sourceOrder: readonly number[],
+): T[] | undefined {
+  if (!tables || !tables.some((table) => Array.isArray(table.rowIds))) return tables;
+  return tables.map((table) => tableWithRowIdsPermuted(table, span, sourceOrder));
+}
+
+/**
+ * The table's row identities after a Cut -> Paste move (or a drag move) of
+ * sheet cells `from` by `rowDelta`/`colDelta` on its own sheet. Only a move
+ * that takes whole rows of the table (all its columns) moves records: each
+ * body row it vacates loses its identity, and one that lands on a body row of
+ * the same table, all its columns again, takes it there (the row it lands on
+ * is replaced, as its cells are). A move that lands elsewhere -- another
+ * sheet (`landsHere: false`), outside the table, part of its columns -- takes
+ * the record out of it. A partial-width move, and a body row the move only
+ * lands on from outside the table, keep their identities: that is a paste
+ * over the row's cells. A table the move carries whole is the caller's.
+ */
+export function tableWithRowIdsMoved<T extends RowIdTable>(
+  table: T,
+  move: { from: { r1: number; c1: number; r2: number; c2: number }; rowDelta: number; colDelta: number; landsHere?: boolean },
+): T {
+  if (!Array.isArray(table.rowIds)) return table;
+  const { from } = move;
+  const { c1, c2, r2 } = table.range;
+  if (from.c1 > c1 || from.c2 < c2) return table;
+  const first = table.range.r1 + (table.headerRow === false ? 0 : 1);
+  const lo = Math.max(first, from.r1);
+  const hi = Math.min(r2, from.r2);
+  if (lo > hi) return table;
+  const ids = table.rowIds as (string | null)[];
+  const next = [...ids];
+  for (let row = lo; row <= hi; row += 1) next[row - first] = null;
+  const landsOnColumns = move.landsHere !== false && from.c1 + move.colDelta <= c1 && from.c2 + move.colDelta >= c2;
+  if (landsOnColumns) {
+    for (let row = lo; row <= hi; row += 1) {
+      const destination = row + move.rowDelta;
+      if (destination >= first && destination <= r2) next[destination - first] = ids[row - first] ?? null;
+    }
+  }
+  return withRowIds(table, next);
+}
+
+/**
+ * The table's row identities when its body becomes sheet rows `sourceRows`
+ * in order (body row k is what sheet row `sourceRows[k]` was), as Remove
+ * Duplicates keeps a table's first-seen rows: a source row outside the body
+ * has none. The table's new range is the caller's.
+ */
+export function tableWithRowIdsFromRows<T extends RowIdTable>(table: T, sourceRows: readonly number[]): T {
+  if (!Array.isArray(table.rowIds)) return table;
+  const ids = table.rowIds as (string | null)[];
+  const first = table.range.r1 + (table.headerRow === false ? 0 : 1);
+  const next = sourceRows.map((row) => (row >= first && row <= table.range.r2 ? (ids[row - first] ?? null) : null));
+  return withRowIds(table, next);
 }
 
 /** Max characters honored for one totals-row label (matches Excel's cap). */
@@ -1208,7 +1386,11 @@ export const MAX_TABLE_ALT_TEXT_SUMMARY_LENGTH = 50_000;
 export const MAX_DATA_TABLES = 1024;
 /** Max length of a table id / name (DoS bound on a hand-edited value). */
 export const MAX_DATA_TABLE_ID_LENGTH = 200;
-export const MAX_DATA_TABLE_NAME_LENGTH = 200;
+/** Excel's own bound on a table name: "Use no more than 255 characters"
+ *  (Microsoft Support, "Rename an Excel table"). At 200, two names of 254
+ *  told apart only past their 200th character (xlsx-rounds R537-X08) were one
+ *  name on the page, and the export could save neither table. */
+export const MAX_DATA_TABLE_NAME_LENGTH = 255;
 // Grid bounds mirror the grid's own (grid-sizing) so a normalized range can
 // never address outside it. The old 10,000 x 1,000 grid's bounds clamped a
 // table over every column (A1:XFD272) to column 999: its columns no longer
@@ -2014,7 +2196,94 @@ export function normalizeDataTable(
     }
     if (Object.keys(totalLabels).length > 0) out.totalLabels = totalLabels;
   }
+  
+  // build): validated and carried, never read here. A table without them is normalized to exactly what it was.
+  const views = normalizeDataTableMrViews(r.views);
+  if (views) out.views = views;
+  const mr = normalizeDataTableMrObject(r.mr);
+  if (mr) out.mr = mr;
+  const rowIds = normalizeTableRowIds(r.rowIds, tableBodyRowCount(out));
+  if (rowIds) out.rowIds = rowIds;
+  // A key this editor does not read (a newer client's) is carried as it was saved, so an edit here never takes it
+  
+  // function reads (DATA_TABLE_READ_KEYS) is never carried past its own checks.
+  for (const key of Object.keys(r)) {
+    if (DATA_TABLE_READ_KEYS.has(key) || Object.hasOwn(out, key) || key === "__proto__" || key === "constructor" || key === "prototype") continue;
+    const value = plainJson(r[key]);
+    if (value !== undefined && withinMrBound(value)) (out as unknown as Record<string, unknown>)[key] = value;
+  }
   return out;
+}
+
+/** Every key of a stored table `normalizeDataTable` reads (and so judges itself); any other key is carried. */
+export const DATA_TABLE_READ_KEYS: ReadonlySet<string> = new Set([
+  "altText", "altTextSummary", "arrayCalculatedColumns", "bandedColumns", "bandedRows", "calculatedFormulas",
+  "columnFilters", "columns", "firstColumn", "headerRow", "id", "lastColumn", "mr", "name", "nativeFilterColumnIds",
+  "nativeResizeBlocker", "nativeStyleName", "ownBorders", "queryBacked", "range", "rowIds", "showFilterButton",
+  "sortState", "styleId", "totalFormulas", "totalLabels", "totals", "totalsRow", "views",
+]);
+
+/** The size, as JSON text, past which a table's MR-owned key is dropped rather than carried (DoS bound). */
+export const MAX_DATA_TABLE_MR_JSON_LENGTH = 512_000;
+export const MAX_DATA_TABLE_MR_VIEWS = 64;
+
+function plainJson(raw: unknown, depth = 0): unknown {
+  if (raw === null || typeof raw === "string" || typeof raw === "boolean") return raw;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : undefined;
+  if (depth > 24 || typeof raw !== "object") return undefined;
+  if (Array.isArray(raw)) {
+    const out: unknown[] = [];
+    for (const item of raw) {
+      const value = plainJson(item, depth + 1);
+      out.push(value === undefined ? null : value);
+    }
+    return out;
+  }
+  const proto = Object.getPrototypeOf(raw);
+  if (proto !== Object.prototype && proto !== null) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(raw as Record<string, unknown>)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+    const value = plainJson(item, depth + 1);
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+function withinMrBound(value: unknown): boolean {
+  try {
+    return JSON.stringify(value).length <= MAX_DATA_TABLE_MR_JSON_LENGTH;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A table's saved views (`DataTable.views`): plain JSON objects, each with a
+ * non-empty string id, unique in the table. Anything else is not carried.
+ */
+export function normalizeDataTableMrViews(raw: unknown): DataTableMrView[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const out: DataTableMrView[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (out.length >= MAX_DATA_TABLE_MR_VIEWS) break;
+    const view = plainJson(entry);
+    if (!view || typeof view !== "object" || Array.isArray(view)) continue;
+    const id = (view as Record<string, unknown>).id;
+    if (typeof id !== "string" || id === "" || id.length > 128 || seen.has(id)) continue;
+    seen.add(id);
+    out.push(view as DataTableMrView);
+  }
+  return out.length > 0 && withinMrBound(out) ? out : null;
+}
+
+/** A table's MR-owned metadata (`DataTable.mr`): one plain JSON object. */
+export function normalizeDataTableMrObject(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const value = plainJson(raw);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return Object.keys(value).length > 0 && withinMrBound(value) ? (value as Record<string, unknown>) : null;
 }
 
 /**

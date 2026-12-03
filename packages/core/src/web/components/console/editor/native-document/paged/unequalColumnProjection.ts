@@ -2932,3 +2932,24 @@ export function unequalColumnCount(sheet: HTMLElement): number | null {
     )?.length ?? null
   );
 }
+
+// The names newer editors read from this module, which the frozen engine
+// predates: inert, as the frozen engine behaves (no float on a projected
+// column sheet is placed from its anchor; a shape's band keeps its own host).
+
+export const PROJECTED_OVERLAY_MOVED_EVENT = "mrn-projected-overlay-moved";
+export const REGION_BAND_HOST_NEXT_ATTR = "data-band-host-next";
+export const REGION_BAND_HOST_PREVIOUS_ATTR = "data-band-host-previous";
+export const TRACK_WRAP_ATTR = "data-track-wrap";
+
+export function regionBandOverHostOff(): boolean {
+  return true;
+}
+
+export function onProjectedTrackSheet(_block: Element): boolean {
+  return false;
+}
+
+export function trackFloatAnchorOf(_block: Element): null {
+  return null;
+}

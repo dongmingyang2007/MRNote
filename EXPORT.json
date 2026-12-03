@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "88a6b393cc3f4ada66b28115e5a6b41d0e8c12e1",
+  "sourceCommit": "4507dbaa9872903bcc49ff8a00dab23da7abcf17",
   "editors": [
     "code",
     "pdf",
@@ -10,34 +10,41 @@
   "counts": {
     "code": {
       "files": 160,
-      "lines": 102141,
+      "lines": 102704,
       "stubs": 0
     },
     "pdf": {
-      "files": 743,
-      "lines": 474002,
+      "files": 749,
+      "lines": 476596,
       "stubs": 0
     },
     "docs": {
-      "files": 385,
-      "lines": 202498,
+      "files": 393,
+      "lines": 205220,
       "stubs": 0
     },
     "sheets": {
-      "files": 564,
-      "lines": 316905,
+      "files": 568,
+      "lines": 322775,
       "stubs": 0
     },
     "slides": {
-      "files": 343,
-      "lines": 169405,
+      "files": 360,
+      "lines": 175875,
       "stubs": 0
     },
     "core": {
-      "files": 1927,
-      "lines": 931253,
-      "stubs": 101
+      "files": 1987,
+      "lines": 951363,
+      "stubs": 111
     }
+  },
+  "frozen": {
+    "date": "2026-11-26",
+    "published": "77a57b8"
+  },
+  "workspace": {
+    "files": 252
   },
   "generatedBy": "MR Note scripts/open-editors/export.mjs"
 }

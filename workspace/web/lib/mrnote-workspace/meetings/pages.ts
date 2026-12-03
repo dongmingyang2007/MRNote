@@ -1,11 +1,23 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { ApiRequestError, apiGet, apiPatch, apiPost } from "@/lib/api";
 
 /** Meeting pages and "My meetings" (a meeting made on its own: "My meetings"' New, the calendar's Join and transcribe). */
 export const MEETINGS_AS_PAGES = true;
 
+
+
+
+
+
 export const MEETING_INSERT_MAKES_PAGE = false;
+
+
+
+
 
 export const MEETING_INLINE_PROMOTES = false;
 

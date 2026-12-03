@@ -1,9 +1,13 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { holdCanvasHand, setCanvasPointerTool } from "@/lib/canvas-pointer-tool";
 import {
   CONNECTOR_ROUTES,
   announceCanvasCreating,
+  boardTakesTyping,
   boardToolState,
   requestBoardInsert,
   setBoardShown,
@@ -67,12 +71,15 @@ export function installCanvasDockKeys(options: { boardAvailable(): boolean; acti
       event.preventDefault();
       return;
     }
+    
+    // instead of writing "c" in the selected shape); the board writes it
+    if (event.key.length === 1 && boardTakesTyping()) return;
     const now = { toolState: boardToolState(), toolsOpen: whiteboardToolsOpen(), boardAvailable: options.boardAvailable() };
     const key = event.key.toLowerCase();
     const board = now.boardAvailable;
     let handled = true;
     if (key === "escape") {
-
+      
       if (!now.toolsOpen || (now.toolState.tool === "select" && !now.toolState.locked)) return;
       setBoardTool({ tool: "select", locked: false });
       return;

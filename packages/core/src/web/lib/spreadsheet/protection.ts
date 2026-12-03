@@ -508,6 +508,8 @@ export interface ProtectableSheet {
   /** A row's / column's default format, with its default protection (B501). */
   rowStyles?: Record<string, { locked?: unknown } | undefined>;
   columnStyles?: Record<string, { locked?: unknown } | undefined>;
+  /** xf 0's protection (reading row 1199): a position no cell or line format reaches. */
+  defaultProtection?: { locked?: unknown };
 }
 
 /**
@@ -522,7 +524,14 @@ export function isCellLockedIn(sheet: ProtectableSheet, row: number, col: number
   if (rowLock !== undefined) return rowLock !== false;
   const columnStyles = sheet.columnStyles as LineStyleMap | undefined;
   const columnStyle = (columnStyles?.[String(col)] ?? expandLineStyleRuns(columnStyles)?.[String(col)]) as { locked?: unknown } | undefined;
-  return columnStyle?.locked !== false;
+  if (columnStyle?.locked !== undefined || cell !== undefined) return columnStyle?.locked !== false;
+  // No cell and no line format: the position is xf 0's, unlocked where the
+  
+  // input template take a value there.
+  const ownRow = sheet.rowStyles?.[String(row)];
+  const lined = (ownRow !== undefined && Object.keys(ownRow).length > 0) ||
+    (columnStyle !== undefined && Object.keys(columnStyle).length > 0);
+  return lined || sheet.defaultProtection?.locked !== false;
 }
 
 /** A rectangular selection (inclusive bounds, any corner order). */

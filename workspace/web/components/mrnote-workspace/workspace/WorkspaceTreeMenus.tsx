@@ -1,5 +1,21 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useClosingSurface } from "@/lib/use-menu-presence";
 import { createPortal } from "react-dom";
@@ -49,14 +65,15 @@ export interface PageMenuActions {
   readonly openInWindow: () => void;
   /** A database page's automations and buttons (SPEC §5). */
   readonly automations?: () => void;
-
+   
   readonly analytics?: () => void;
-
+  /** Publish as a web page (its link copied): the `/` menu's "action" item's home (CONTRACTS 11.3). */
   readonly publish?: () => void;
   /** Stop publishing: offered once the page is known to be published. */
   readonly unpublish?: () => void;
 }
 
+ 
 export function PageMenu({
   page,
   editedBy,
@@ -65,6 +82,7 @@ export function PageMenu({
   onClose,
 }: {
   readonly page: WorkspaceSidebarPage & { readonly last_edited_at?: string };
+   
   readonly editedBy?: { readonly name: string; readonly at: string | null };
   readonly at: { x: number; y: number };
   readonly actions: PageMenuActions;
@@ -224,6 +242,7 @@ export function TrashPanel({
   const confirmOpenRef = useRef(false);
   useEffect(() => { confirmOpenRef.current = confirm !== null; }, [confirm]);
   const previewOpenRef = useRef(false);
+  
   const [previewing, setPreviewing] = useState<{ item: TrashItem; html: string | null } | null>(null);
   useEffect(() => { previewOpenRef.current = previewing !== null; }, [previewing]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -254,6 +273,7 @@ export function TrashPanel({
       },
     );
   };
+  
   const [deletedBy, setDeletedBy] = useState("anyone");
   const [where, setWhere] = useState("anywhere");
   const trashers = useMemo(() => {
@@ -424,10 +444,10 @@ export function TrashPanel({
             ))}
           </ul>
         )}
-        {/* */}
+        { }
         {previewing ? null : <DeletedRows notebookId={notebookId} query={query} classes={{ list: styles.list, heading: styles.note, row: styles.trashRow, art: styles.itemArt,
           text: styles.trashText, title: styles.itemTitle, where: styles.trashWhere, button: styles.iconButton }} />}
-        {/* */}
+        { }
         {previewing ? null : <DeletedAgents notebookId={notebookId} query={query} classes={{ list: styles.list, heading: styles.note, row: styles.trashRow, art: styles.itemArt,
           text: styles.trashText, title: styles.itemTitle, where: styles.trashWhere, button: styles.iconButton }} />}
         {failed ? <p className={styles.note} role="alert">{t("mrnoteWorkspace.workspace.trash.failed")}</p> : null}

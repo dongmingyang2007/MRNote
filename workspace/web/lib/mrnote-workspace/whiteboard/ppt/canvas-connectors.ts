@@ -1,4 +1,21 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
+/**
+ * Connectors on the canvas are the deck's (CANVAS-PPT-PORT P4). PURE.
+ *
+ * A canvas connector is stored as the deck's connector shape block -- `shape: "line"` with its DrawingML preset
+ * (straight / bent / curved connector), `route`, `headEnd` / `tailEnd`, its line (`stroke`, `strokeWidth`,
+ * `strokeStyle`), `startShapeId` / `endShapeId` with their sides when an end is on a block, and its box and mirrors from
+ * the ends it is drawn between -- so a deck made of it holds PowerPoint's connector. What DrawingML cannot say stays
+ * beside the block, never in it (CONTRACTS §0.1): the canvas's own ends (a page window, a free point, an end that
+ * faces the other one: `ends`), an elbow moved by hand (`bend`), the evidence board's droop (`sag`), its words
+ * (`label`) and an end shape DrawingML has not (`canvas_ends`). The canvas's line layer, pins, bend handle, words and
+ * connector ribbon read the block back as the canvas connector it was (`connectorView`) and write back through
+ * `blockConnectorData`, so they work as before.
+ */
 
 import type { BoardElement, XYWH } from "../model";
 
@@ -97,7 +114,7 @@ function deckKeys(data: Record<string, unknown>, isBlock: (id: string) => boolea
   }
   const beside: Record<string, unknown> = { ends: { from: data.from, to: data.to } };
   if (typeof style.bend === "number") beside.bend = style.bend;
-
+  
   if (Array.isArray(style.offsets) && style.offsets.length) beside.offsets = style.offsets;
   if (Array.isArray(style.controls) && style.controls.length) beside.controls = style.controls;
   if (typeof style.sag === "number" && style.sag > 0) beside.sag = style.sag;
@@ -235,4 +252,67 @@ export function connectorPutAsBlock<T extends { op: "put"; id: string; kind: str
 ): T {
   const made = connectorBlock({ id: op.id, kind: "connector", xywh: op.xywh, z: "", group_id: null, version: 0, data: op.data } as BoardElement, roughEnds(op.data, rectOf), isBlock);
   return { ...op, kind: "block", xywh: made.xywh, data: made.data };
+}
+
+const SIZE_KEYS = ["headEndWidth", "headEndLength", "tailEndWidth", "tailEndLength"] as const;
+const DECK_SIZES = new Set(["sm", "med", "lg"]);
+
+/**
+ * A connector block's two ends as Shape Outline > Arrows reads them (PowerPoint's: the line's begin and end type and
+ * size), or null for anything else. An end the canvas draws in a way of its own (a pin) reads as the deck's nearest.
+ */
+export function connectorLineEnds(element: BoardElement | undefined): {
+  headEnd: DeckEnd;
+  tailEnd: DeckEnd;
+  headEndWidth?: "sm" | "med" | "lg";
+  headEndLength?: "sm" | "med" | "lg";
+  tailEndWidth?: "sm" | "med" | "lg";
+  tailEndLength?: "sm" | "med" | "lg";
+} | null {
+  if (!isConnectorBlock(element)) return null;
+  const block = record(element!.data.block);
+  const end = (value: unknown, fallback: DeckEnd): DeckEnd => (typeof value === "string" && value in CANVAS_END ? (value as DeckEnd) : fallback);
+  const out: ReturnType<typeof connectorLineEnds> = { headEnd: end(block.headEnd, "none"), tailEnd: end(block.tailEnd, "arrow") };
+  for (const key of SIZE_KEYS) if (typeof block[key] === "string" && DECK_SIZES.has(block[key] as string)) (out as Record<string, unknown>)[key] = block[key];
+  return out;
+}
+
+/** The data patch that gives a connector block the ends `next` (its block's, the canvas's own ends given up for them). */
+export function connectorLineEndsData(element: BoardElement, next: { headEnd: string; tailEnd: string } & Partial<Record<(typeof SIZE_KEYS)[number], string>>): Record<string, unknown> {
+  const block = { ...record(element.data.block) };
+  block.headEnd = next.headEnd;
+  block.tailEnd = next.tailEnd;
+  for (const key of SIZE_KEYS) {
+    if (typeof next[key] === "string") block[key] = next[key];
+    else delete block[key];
+  }
+  return { block, canvas_ends: null };
+}
+
+
+
+
+
+
+export function lineTypeOfShapeKind(kind: string): { route: CanvasRoute; start: "none" | "arrow"; end: "none" | "arrow" } | null {
+  const route: CanvasRoute | null = /^elbow-/.test(kind) ? "elbow" : /^curved-/.test(kind) ? "curve" : /^(line|arrow|double-arrow|straight-connector)$/.test(kind) ? "straight" : null;
+  if (!route) return null;
+  const both = /double-arrow/.test(kind);
+  const one = !both && /arrow/.test(kind);
+  return { route, start: both ? "arrow" : "none", end: both || one ? "arrow" : "none" };
+}
+
+/** The Lines row's shape a line is now (its type and ends), for Change Shape to show as picked; the reverse of
+ *  lineTypeOfShapeKind. */
+export function shapeKindOfLine(element: BoardElement | undefined): string | null {
+  const wire = isConnectorBlock(element) ? connectorView(element!) : element?.kind === "connector" ? element : null;
+  if (!wire) return null;
+  const style = record(wire.data.style);
+  const route = style.route === "elbow" ? "elbow" : style.route === "curve" ? "curve" : "straight";
+  const start = typeof style.start_arrow === "string" && style.start_arrow !== "none";
+  const end = style.end_arrow === undefined ? true : typeof style.end_arrow === "string" && style.end_arrow !== "none";
+  const arrows = start && end ? "double-arrow" : start || end ? "arrow" : "";
+  if (route === "straight") return arrows || "line";
+  const family = route === "elbow" ? "elbow" : "curved";
+  return arrows ? `${family}-${arrows}-connector` : `${family}-connector`;
 }

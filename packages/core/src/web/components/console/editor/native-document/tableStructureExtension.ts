@@ -1622,6 +1622,13 @@ function splitTableInPlace(
 /** Meta of a Split Table transaction; its history boundary is closed after. */
 const TABLE_SPLIT_META = "documentTableSplit";
 
+/** `window.__docsTableShadingUnderCells = true` draws a table's own shading
+ * (`w:tblPr/w:shd`) under its cells again, as before Word's cell-spacing-only
+ * rule (kept for A/B against Word truth). */
+function tableShadingCellSpacingOff(): boolean {
+  return (globalThis as { __docsTableShadingUnderCells?: boolean }).__docsTableShadingUnderCells === true;
+}
+
 interface TableSplitPlan {
   /** The first table, or null when the split falls on a page boundary. */
   readonly head: TableJsonNode | null;
@@ -2132,9 +2139,14 @@ const TableStructure = Extension.create({
                 : { "data-table-cell-spacing-twips": String(twips) };
             },
           },
-          // Word's Borders and Shading > Shading applied to the whole table
-          // (`w:tblPr/w:shd`): a fill and/or pattern under every cell that has
-          // no shading of its own.
+          // The table's own shading (`w:tblPr/w:shd`). Word draws it only in
+          // the table's cell spacing ([MS-OE376] 2.4.34 a: "Word applies table
+          // shading only to the cell spacing of the table"); a cell without a
+          // `w:shd` of its own takes the table style's shading, never this one
+          // ([MS-OI29500] 2.1.144 b). A table with no cell spacing therefore
+          // shows none of it: Word 16 truth, corpus R539-D29 (CED7E7 /
+          // D0DDEF tables print white, ours were tinted end to end and across
+          // the gridAfter slot). The value is kept and written back as read.
           tableShading: {
             default: null,
             parseHTML: (element: HTMLElement) => {
@@ -2149,6 +2161,10 @@ const TableStructure = Extension.create({
             renderHTML: (attrs: Record<string, unknown>) => {
               const shading = normalizeTableShading(attrs.tableShading);
               if (!shading) return {};
+              const spaced =
+                tableShadingCellSpacingOff() ||
+                normalizeTableCellSpacingPx(attrs.tableCellSpacingPx) !== null;
+              if (!spaced) return { "data-table-shading": JSON.stringify(shading) };
               const css = shadingCss(shading.fill, shading);
               const declarations = [
                 css.backgroundColor ? `background-color: ${css.backgroundColor}` : "",
@@ -2176,6 +2192,16 @@ const TableStructure = Extension.create({
               attrs.tableLayoutType === "fixed" || attrs.tableLayoutType === "autofit"
                 ? { "data-table-layout-type": attrs.tableLayoutType }
                 : {},
+          },
+          // Word's Table Properties > Table direction > Right-to-left
+          // (`w:bidiVisual`) of a table the editor made: the columns run from
+          // the right, the cells' paragraphs keep their own direction. An
+          // imported table states its own (`source.wordTableLayout`).
+          tableRightToLeft: {
+            default: null,
+            parseHTML: (element: HTMLElement) => (element.getAttribute("data-table-right-to-left") === "true" ? true : null),
+            renderHTML: (attrs: Record<string, unknown>) =>
+              attrs.tableRightToLeft === true ? { "data-table-right-to-left": "true" } : {},
           },
           tablePositioning: {
             default: null,

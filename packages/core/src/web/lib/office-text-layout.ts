@@ -99,6 +99,10 @@ export interface OfficeTextParagraph {
 
 
   defTabSz?: number;
+  
+
+
+  tabStops?: { pos: number; align?: "l" | "ctr" | "r" | "dec" }[];
 }
 
 /** Office's default tab interval when a paragraph states none: one inch. */
@@ -225,6 +229,18 @@ function normalizeParagraph(value: unknown): OfficeTextParagraph | undefined {
   }
   const tab = normalizeParagraphIndentEmu(value.defTabSz, { signed: false });
   if (tab !== undefined && tab > 0) row.defTabSz = tab;
+  if (Array.isArray(value.tabStops)) {
+    const stops: NonNullable<OfficeTextParagraph["tabStops"]> = [];
+    for (const stop of value.tabStops.slice(0, 32) as unknown[]) {
+      const record = stop as { pos?: unknown; align?: unknown } | null;
+      const pos = normalizeParagraphIndentEmu(record?.pos, { signed: false });
+      if (pos === undefined) continue;
+      const raw = record?.align;
+      const align = raw === "ctr" || raw === "r" || raw === "dec" ? raw : undefined;
+      stops.push(align ? { pos, align } : { pos });
+    }
+    if (stops.length) row.tabStops = stops.sort((a, b) => a.pos - b.pos);
+  }
   if (
     typeof value.lineSpacingPoints === "number" &&
     Number.isFinite(value.lineSpacingPoints) &&
@@ -247,6 +263,19 @@ function normalizeParagraph(value: unknown): OfficeTextParagraph | undefined {
 export function officeTextDefaultTabPx(layout: OfficeTextLayout | undefined): number {
   const stated = layout?.paragraphs.find((paragraph) => paragraph.defTabSz)?.defTabSz;
   return (stated ?? OFFICE_DEFAULT_TAB_EMU) / EMU_PER_CSS_PIXEL;
+}
+
+/**
+ * A label's custom tab stops as the deck's measured tabs take them (design px
+ * from the text area's left): the first paragraph's that states any -- one
+ * list a label, as `officeTextDefaultTabPx` keeps one interval.
+ */
+export function officeTextTabStopsPx(
+  layout: OfficeTextLayout | undefined,
+): { pos: number; align: "left" | "center" | "right" | "decimal" }[] {
+  const stated = layout?.paragraphs.find((paragraph) => paragraph.tabStops?.length)?.tabStops ?? [];
+  const aligns = { l: "left", ctr: "center", r: "right", dec: "decimal" } as const;
+  return stated.map((stop) => ({ pos: stop.pos / EMU_PER_CSS_PIXEL, align: aligns[stop.align ?? "l"] }));
 }
 
 /** Bound one persisted `textLayout` receipt, or drop it whole. */

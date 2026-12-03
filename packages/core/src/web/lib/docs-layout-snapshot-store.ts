@@ -61,43 +61,135 @@ const waited = new Map<string, number>();
 /** How long an opening holds for the layouts it has asked for. */
 const LONGEST_WAIT_MS = 2500;
 
+/** An import's first pages (DocxFirstPagesPreview's editor, `first-pages-<preview id>`)
+ * are no page: nothing is kept for them nor read (the server answered 404 to each). */
+function keptPage(pageId: string): boolean {
+  return !!pageId && !pageId.startsWith("first-pages-");
+}
+
 function snapshotsPath(pageId: string, part?: number): string {
   return `/api/v1/pages/${encodeURIComponent(pageId)}/layout-snapshots?layout=${encodeURIComponent(LAYOUT_CODE_VERSION)}&engine=${layoutEngineName()}${part === undefined ? "" : `&part=${part}`}`;
 }
 
-/**
- * Read the layouts kept for this page (again: a reopening meets what another
- * reader kept since). The body's first, on its own: the opening holds for that
- * alone, and the rest (a book's are over a megabyte) comes behind it for the
- * parts that follow.
- */
+
+
+
+
+
+
+
+
+
+
+
+
 /** When each page's read was last asked: an opening asks as it starts and
  * again once its content is in, and the second takes the first's. */
 const askedAt = new Map<string, number>();
 const SAME_OPENING_MS = 20_000;
 
+/** Each later part's read of this opening, by page: asked once. */
+const partReads = new Map<string, Map<number, Promise<void>>>();
+/** The parts whose read has answered (or failed), by page. */
+const partsRead = new Map<string, Set<number>>();
+/** How many parts past the one asked for are read ahead of the reader. */
+const PARTS_AHEAD = 2;
+
+/** The rows of the parts after the body that are here. */
+function later(pageId: string): LayoutSnapshotRow[] {
+  return (rows.get(pageId) ?? []).filter((row) => row.part !== 0);
+}
+
+function rowsAllAtOnce(): boolean {
+  return typeof window !== "undefined" && (window as { __docsLayoutRowsAllAtOnce?: boolean }).__docsLayoutRowsAllAtOnce === true;
+}
+
 export function preloadLayoutSnapshots(pageId: string): Promise<void> {
-  if (!LAYOUT_CODE_VERSION || !pageId) return Promise.resolve();
+  if (!LAYOUT_CODE_VERSION || !keptPage(pageId)) return Promise.resolve();
   const pending = loading.get(pageId);
   if (pending) return pending;
   if (Date.now() - (askedAt.get(pageId) ?? -Infinity) < SAME_OPENING_MS && rows.has(pageId)) return Promise.resolve();
   askedAt.set(pageId, Date.now());
   waited.delete(pageId);
   rows.set(pageId, []);
+  const reads = new Map<number, Promise<void>>();
+  const answered = new Set<number>();
+  partReads.set(pageId, reads);
+  partsRead.set(pageId, answered);
+  const current = () => partReads.get(pageId) === reads;
   const read = apiGet<{ rows?: LayoutSnapshotRow[]; accepts?: unknown }>(snapshotsPath(pageId, 0)).then((answer) => {
     noteAccepted(answer?.accepts);
-    rows.set(pageId, Array.isArray(answer?.rows) ? answer.rows : []);
+    // (Beside any later part's rows already in: one asked about while this was on its way.)
+    if (current()) rows.set(pageId, [...later(pageId), ...(Array.isArray(answer?.rows) ? answer.rows : [])]);
   }).catch(() => {
-    rows.set(pageId, []);
+    if (current()) rows.set(pageId, later(pageId));
   }).finally(() => {
     loading.delete(pageId);
+    answered.add(0);
+    if (!current()) return;
+    if (!rowsAllAtOnce()) {
+      // A body with a layout kept: the parts after it are likely kept too,
+      // and are looked for sooner once their rows are here (document-page-parts).
+      if ((rows.get(pageId) ?? []).some((row) => row.part === 0)) void loadLayoutSnapshotPart(pageId, 1);
+      return;
+    }
     void apiGet<{ rows?: LayoutSnapshotRow[]; accepts?: unknown }>(snapshotsPath(pageId)).then((answer) => {
       noteAccepted(answer?.accepts);
-      if (Array.isArray(answer?.rows)) rows.set(pageId, answer.rows);
+      if (current() && Array.isArray(answer?.rows)) rows.set(pageId, answer.rows);
     }).catch(() => undefined);
   });
+  reads.set(0, read);
   loading.set(pageId, read);
   return read;
+}
+
+function readPart(pageId: string, part: number): Promise<void> {
+  const reads = partReads.get(pageId);
+  if (!reads) return Promise.resolve();
+  const known = reads.get(part);
+  if (known) return known;
+  const read = apiGet<{ rows?: LayoutSnapshotRow[]; accepts?: unknown }>(snapshotsPath(pageId, part)).then((answer) => {
+    noteAccepted(answer?.accepts);
+    // (Asked anew since -- a reopening: this answer is the earlier opening's.)
+    if (partReads.get(pageId) !== reads || !Array.isArray(answer?.rows)) return;
+    rows.set(pageId, [...(rows.get(pageId) ?? []).filter((row) => row.part !== part), ...answer.rows]);
+  }).catch(() => undefined).finally(() => {
+    if (partReads.get(pageId) === reads) partsRead.get(pageId)?.add(part);
+  });
+  reads.set(part, read);
+  return read;
+}
+
+/**
+ * The rows kept for one later part of a page this opening asked rows for,
+ * read once, and the next parts' behind them. Resolves when the part's own
+ * rows are in (or could not be read: the part is then laid out as ever).
+ */
+export function loadLayoutSnapshotPart(pageId: string, part: number): Promise<void> {
+  if (!LAYOUT_CODE_VERSION || !keptPage(pageId) || !Number.isInteger(part) || part < 1 || rowsAllAtOnce()) return Promise.resolve();
+  if (!partReads.has(pageId)) return Promise.resolve();
+  const own = readPart(pageId, part);
+  for (let ahead = 1; ahead <= PARTS_AHEAD; ahead += 1) void readPart(pageId, part + ahead);
+  return own;
+}
+
+/**
+ * A later part's rows, in hand before the part goes in: its read (asked now
+ * if nothing asked yet), held for LONGEST_WAIT_MS at most -- as an opening
+ * holds for the body's. Past that the part is laid out as ever.
+ */
+export function layoutSnapshotPartRead(pageId: string, part: number): Promise<void> {
+  if (part < 1) return Promise.resolve();
+  const read = loadLayoutSnapshotPart(pageId, part);
+  if (partsRead.get(pageId)?.has(part)) return read;
+  return Promise.race([read, new Promise<void>((resolve) => { setTimeout(resolve, LONGEST_WAIT_MS); })]);
+}
+
+/** The read of a later part's rows while it is on its way; null once it has
+ * answered, or when nothing asked for it. */
+export function layoutSnapshotPartPending(pageId: string, part: number): Promise<void> | null {
+  if (partsRead.get(pageId)?.has(part)) return null;
+  return partReads.get(pageId)?.get(part) ?? null;
 }
 
 /** Whether an opening should still hold for the read under way: for
@@ -111,12 +203,17 @@ export function layoutSnapshotsAwaited(pageId: string): boolean {
 }
 
 export function layoutSnapshotRows(pageId: string, part: number): readonly LayoutSnapshotRow[] {
+  // A later part asked about: its rows are read now if they were not (the
+  // answer below is then what is here so far, as while any read is on its way).
+  if (part > 0) void loadLayoutSnapshotPart(pageId, part);
   return (rows.get(pageId) ?? []).filter((row) => row.part === part && row.layout === LAYOUT_CODE_VERSION && row.engine === layoutEngineName());
 }
 
 export function forgetLayoutSnapshots(pageId: string): void {
   rows.delete(pageId);
   askedAt.delete(pageId);
+  partReads.delete(pageId);
+  partsRead.delete(pageId);
 }
 
 export interface LayoutSnapshotPartOut {
@@ -174,7 +271,7 @@ export function setLayoutRowExtrasAcceptedForTests(value: unknown): void {
 
 /** Keep these parts of the layout this reader reached. */
 export async function storeLayoutSnapshots(pageId: string, fontsKey: string, parts: readonly LayoutSnapshotPartOut[], partCount: number): Promise<boolean> {
-  if (!LAYOUT_CODE_VERSION || !parts.length) return false;
+  if (!LAYOUT_CODE_VERSION || !parts.length || !keptPage(pageId)) return false;
   const put = (sent: readonly LayoutSnapshotPartOut[]) => apiPut(`/api/v1/pages/${encodeURIComponent(pageId)}/layout-snapshots`, {
     layout: LAYOUT_CODE_VERSION, engine: layoutEngineName(), fontsKey, parts: sent, partCount,
   });

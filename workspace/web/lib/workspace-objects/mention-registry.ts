@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { fuzzyRank } from "./fuzzy";
 import type { ObjectAddress } from "./address";
 import type { ReferenceMode } from "./adapters";
@@ -122,6 +125,7 @@ const DATE_WORDS: Array<{ offset: number; words: string[]; key: string }> = [
   { offset: 7, words: ["next week", "下周", "xiazhou", "xz"], key: "mrnoteWorkspace.mention.nextWeek" },
 ];
 
+ 
 export const dateMentionProvider: MentionProvider = {
   id: "core.date",
   kind: "date",
@@ -140,6 +144,7 @@ export const dateMentionProvider: MentionProvider = {
         push(date, context.translate(entry.key), `rel:${entry.offset}`);
       }
     }
+    
     const remindWord = /^(remind|提醒|tixing|tx)\s*/u.exec(query);
     if (remindWord) {
       const rest = query.slice(remindWord[0].length).trim();

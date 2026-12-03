@@ -368,8 +368,28 @@ export function opaqueObjectDictionary(
   ) {
     malformed("unread cross-reference stream declares encryption");
   }
-  return parsed.dict;
+  // Its trailer entries that name an object the file does not hold belong to
+  // the revision the stream described, not to this file: they are left out of
+  // the dictionary the walks read, as an /Encrypt that names nothing is above.
+  // Followed, they stopped the attachment walk (a dangling reference) on a
+  // textbook whose 2010 update removed its security: its giant cover could not
+  
+  let dict = parsed.dict;
+  for (const key of OPAQUE_TRAILER_REFERENCE_KEYS) {
+    const value = dict.get(key);
+    if (value instanceof PDFRef && doc.context.lookup(value) === undefined) {
+      if (dict === parsed.dict) dict = parsed.dict.clone(doc.context);
+      dict.delete(key);
+    }
+  }
+  return dict;
 }
+
+const OPAQUE_TRAILER_REFERENCE_KEYS = [
+  PDFName.of("Root"),
+  PDFName.of("Info"),
+  NAME_ENCRYPT,
+];
 
 export function detectCertificateSignatures(
   doc: PDFDocument,

@@ -274,6 +274,42 @@ export interface NativeListIndent {
 /** The marker of a list paragraph with no hanging indent ends about here. */
 const NO_HANGING_MARKER_PT = 6;
 /**
+ * Whether a list is drawn on its paragraphs' own absolute Word indents (the
+ * native list pass: no wrapper padding, each item at its paragraph's
+ * `w:ind left`), as far as the list's own kind says: the browser's number or
+ * bullet, or a bullet glyph of the gallery's (a Word list whose level text is
+ * "●", "○", "■": Google Docs writes its bullets so). A glyph's marker is an
+ * inline box one hanging wide before the text (note-editor.css), so the
+ * text still starts at the paragraph's left indent. A glyph list used to keep
+ * the editor's wrapper padding under that indent, and every line after the
+ * first began a hanging width right of Word's (R512-D04: "w:ind left=720
+ * hanging=360" lines at 126 pt against Word's 108 pt; a paragraph wrapped
+ * to 5 lines against Word's 4 and page 2 began a paragraph early).
+ * A Word list definition (listDefinitionMarkers), a lettered or roman
+ * number and a picture bullet keep their own painting; a glyph list in a
+ * Word cell's paragraph flow keeps the cell's own hanging-list path
+ * (DocumentFormatting, docs-source-list-hanging), which draws it alike.
+ */
+export function listTakesNativeIndent(
+  typeName: string,
+  attrs: Record<string, unknown>,
+  inCellFlow = false,
+): boolean {
+  if (typeName === "orderedList")
+    return attrs.listDefinition == null && (!attrs.listStyleType || attrs.listStyleType === "decimal");
+  if (typeName !== "bulletList") return false;
+  if (!attrs.bulletStyle || attrs.bulletStyle === "disc") return true;
+  return !inCellFlow && attrs.bulletPicture == null && !glyphListNativeIndentOff();
+}
+
+/** `window.__docsGlyphListNativeIndentOff = true`: a gallery glyph list keeps
+ * the wrapper padding, as before. */
+function glyphListNativeIndentOff(): boolean {
+  return typeof window !== "undefined" &&
+    (window as Window & { __docsGlyphListNativeIndentOff?: boolean }).__docsGlyphListNativeIndentOff === true;
+}
+
+/**
  * `nativeCellFlow`: the paragraph sits in a cell of a DOCX table whose own
  * `source.cellParagraphFlow` states that its cell paragraphs are the
  * package's own. Cell paragraphs carry no per-paragraph `source` (the table

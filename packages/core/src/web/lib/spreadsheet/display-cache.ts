@@ -713,6 +713,33 @@ export function whatIfTableTextCells(
   });
 }
 
+/**
+ * The rows and columns a sheet's own cells reach (every stored "row:col" key,
+ * a legacy array's members): the engine's `storedExtent`. Null when a key does
+ * not read as a cell, so nothing is bounded on a guess.
+ */
+export function storedExtentOfCells(
+  cells: CellMap,
+  legacyArrays: ReadonlyArray<readonly [string, number, number]> = [],
+): { rowCount: number; columnCount: number } | null {
+  let rows = 0;
+  let cols = 0;
+  const reach = (key: string, height: number, width: number): boolean => {
+    const colon = key.indexOf(":");
+    const row = colon > 0 ? Number(key.slice(0, colon)) : Number.NaN;
+    const col = colon > 0 ? Number(key.slice(colon + 1)) : Number.NaN;
+    if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0) return false;
+    if (row + height > rows) rows = row + height;
+    if (col + width > cols) cols = col + width;
+    return true;
+  };
+  for (const key in cells) if (!reach(key, 1, 1)) return null;
+  for (const [key, height, width] of legacyArrays) {
+    if (!reach(key, Math.max(1, height), Math.max(1, width))) return null;
+  }
+  return { rowCount: rows, columnCount: cols };
+}
+
 export function workbookSheetInputFor<S extends DisplayCacheSheet>(
   sheet: S,
   opts?: {
@@ -771,8 +798,18 @@ export function workbookSheetInputFor<S extends DisplayCacheSheet>(
   const formulaHidden = formulaHiddenEngineOption(sheet.protected === true, cells, covered);
   const legacyArrays = legacyArrayEngineOption(carrying, covered);
   const shownPrecision = opts?.precisionAsDisplayed ? displayPrecisionEntries(cells, covered) : [];
+  // Where the sheet's own cells end, as the background calculation states it
+  // (bcabbb2fbb7): past it a range reads blanks or the spilled elements laid
+  // there, not each cell computed one by one. A chart over
+  // 'Content Analysis'!$D$66:$D$1048576 stretches the page grid to row
+  // 1048547 over 225 rows of data, and its 96 =COUNTIF('Content Analysis'!J:J,
+  // ...) each computed a million cells on every save: 215-277 s and 3.6 GB per
+  
+  // whose results are no stored cells.
+  const storedExtent = whatIf ? null : storedExtentOfCells(cells, legacyArrays.entries);
   const options: SheetEvaluatorOptions = {
     usedRange: { rowCount, columnCount },
+    ...(storedExtent ? { storedExtent } : {}),
     ...pictureCells.option,
     ...phoneticCells.option,
     ...keptFormulaResultOption(keptResults, readStored),

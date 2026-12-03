@@ -24,7 +24,16 @@ import { planPresentationParagraphRows } from "./presentationParagraphRows";
 import { PresentationFontAliasesContext } from "./usePresentationFontFaces";
 import { normalizeSlideLayoutRef } from "@mrnote/core/web/lib/presentation-layouts.ts";
 import type { PresentationHeaderFooterDialogDraft } from "@mrnote/core/web/lib/presentation-slide-buttons.ts";
-import type { DeckTheme } from "@mrnote/core/web/lib/presentation-theme.ts";
+import { normalizeTheme, type DeckTheme } from "@mrnote/core/web/lib/presentation-theme.ts";
+import {
+  presentationOfficeFooterFrames,
+  presentationOfficeFrameTextColor,
+  presentationOfficeTheme,
+  presentationOfficeThemeVariant,
+  PRESENTATION_OFFICE_CATALOG_SLIDE_HEIGHT,
+  PRESENTATION_OFFICE_CATALOG_SLIDE_WIDTH,
+  type PresentationOfficePlaceholderFrame,
+} from "@mrnote/core/web/lib/presentation-office-themes.ts";
 import { officeLayoutHasFooters } from "../../../../lib/presentation-office-layout-edit";
 import {
   isCatalogPreviewBlock,
@@ -356,12 +365,14 @@ function slideOwnHeaderFooterField(slide: SlideModel, kind: HeaderFooterFieldKin
  * slide-number placeholder (else its master's), with that placeholder's text
  * style -- where PowerPoint draws the slide's own footer placeholders, which
  * the deck's Header & Footer reading took off the slide. Undefined for a
- * slide whose layout and master carry no such placeholder (a deck made
- * here): the overlay keeps its default places.
+ * slide whose layout and master carry no such placeholder: a deck made
+ * here on an Office theme takes the theme layout's own (`officeFooterBoxes`),
+ * any other keeps the overlay's default places.
  */
 export function presentationHeaderFooterPlacement(
   slide: SlideModel | undefined,
   masters: readonly SlideMaster[] | undefined,
+  theme?: DeckTheme | null,
 ): HeaderFooterPlacement | undefined {
   if (!slide) return undefined;
   const { width, height } = slideBounds(slide as unknown as Record<string, unknown>);
@@ -372,6 +383,11 @@ export function presentationHeaderFooterPlacement(
     if (box) placement[kind] = box;
   }
   if (!masters || masters.length === 0) {
+    const office = officeFooterBoxes(slide, theme);
+    for (const kind of HEADER_FOOTER_FIELD_KINDS) {
+      const box = office?.[kind];
+      if (box && !placement[kind]) placement[kind] = box;
+    }
     return Object.keys(placement).length > 0 ? stackedInSlide(placement, slide) : undefined;
   }
   const layout = resolveSlideNativeLayout(slide, masters);
@@ -390,6 +406,57 @@ export function presentationHeaderFooterPlacement(
     }
   }
   return Object.keys(placement).length > 0 ? stackedInSlide(placement, slide) : undefined;
+}
+
+const OFFICE_ALIGN: Readonly<Record<string, HeaderFooterFieldBox["align"]>> = { l: "left", ctr: "center", r: "right" };
+const OFFICE_ANCHOR: Readonly<Record<string, HeaderFooterFieldBox["verticalAlign"]>> = { t: "top", ctr: "middle", b: "bottom" };
+
+/**
+ * A deck made here on an Office theme (no imported master): each field in the
+ * slide layout's own date / footer / slide number placeholder of the theme --
+ * where PowerPoint draws them, since the export writes the slide's fields as
+ * placeholders that state nothing themselves (K2; truth new-deck-defaults) --
+ * in its level-1 text style: size, alignment, anchor, insets, colour (the
+ * theme slot through its transforms, `presentationOfficeFrameTextColor`) and
+ * the theme's body (or heading) face. Undefined for any other deck.
+ */
+function officeFooterBoxes(slide: SlideModel, theme: DeckTheme | null | undefined): HeaderFooterPlacement | undefined {
+  const identity = normalizeTheme(theme)?.identity;
+  if (identity?.selectionKind !== "office") return undefined;
+  const office = presentationOfficeTheme(identity.themeId);
+  const variant = presentationOfficeThemeVariant(identity.themeId, identity.variantId);
+  const frames = presentationOfficeFooterFrames(identity.themeId, identity.variantId, normalizeSlideLayoutRef(slide.layout) ?? "blank");
+  if (!office || !variant || !frames) return undefined;
+  const width = PRESENTATION_OFFICE_CATALOG_SLIDE_WIDTH;
+  const height = PRESENTATION_OFFICE_CATALOG_SLIDE_HEIGHT;
+  const placement: HeaderFooterPlacement = {};
+  for (const frame of frames as readonly PresentationOfficePlaceholderFrame[]) {
+    const kind = frame.type as HeaderFooterFieldKind;
+    if (!HEADER_FOOTER_FIELD_KINDS.includes(kind)) continue;
+    const [left, top, right, bottom] = frame.ins ?? [91_440, 45_720, 91_440, 45_720];
+    const color = presentationOfficeFrameTextColor(frame, variant);
+    const face = frame.majorFace ? office.fonts.major.latin : office.fonts.minor.latin;
+    const runStyle: RunStyle = {
+      ...(face ? { fontFamily: face } : {}),
+      ...(frame.b !== undefined ? { bold: frame.b } : {}),
+      ...(frame.cap === "all" || frame.cap === "small" ? { caps: frame.cap } : {}),
+    };
+    placement[kind] = {
+      left: frame.x / width,
+      top: frame.y / height,
+      width: frame.cx / width,
+      height: frame.cy / height,
+      // Insets are fractions of the slide's width (CSS padding), as bandFieldBox states them.
+      insets: { left: left / width, top: top / width, right: right / width, bottom: bottom / width },
+      align: OFFICE_ALIGN[frame.algn ?? "l"] ?? "left",
+      verticalAlign: OFFICE_ANCHOR[frame.anchor ?? "t"] ?? "top",
+      ...(frame.sz ? { fontSizePt: frame.sz / 100 } : {}),
+      ...(color ? { color } : {}),
+      ...(frame.b ? { bold: true } : {}),
+      ...(Object.keys(runStyle).length > 0 ? { runStyle } : {}),
+    };
+  }
+  return placement;
 }
 
 /** Each field where the slide's paint order puts it (`presentationFooterFieldZIndex`). */

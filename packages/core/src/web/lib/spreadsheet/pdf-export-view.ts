@@ -34,6 +34,9 @@ export interface SpreadsheetPdfConditionalStyle {
   italic?: boolean;
   underline?: boolean;
   strikethrough?: boolean;
+  /** A rule's border edges: each one over the cell's own edge on that side
+   * (absent colour: Excel's automatic black). */
+  borderEdges?: Partial<Record<"top" | "right" | "bottom" | "left", { style: string; color?: string }>>;
 }
 /** A data bar as the grid draws it (`dataBarPaintCss`), in percent of the cell. */
 export interface SpreadsheetPdfDataBar {

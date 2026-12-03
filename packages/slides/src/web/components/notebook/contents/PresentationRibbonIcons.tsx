@@ -1391,7 +1391,7 @@ export function IconTransitionDirection({
   );
 }
 
-/** Native Shape Effect Option: exact Circle, Diamond, or Plus reveal. */
+/** Native Shape Effect Option: exact Circle, Diamond, Plus, In, or Out reveal. */
 export function IconTransitionShapeOption({
   option,
   size,
@@ -1407,6 +1407,19 @@ export function IconTransitionShapeOption({
         <circle className={homeRole(true, "accent")} cx="12" cy="12" r="4" />
       ) : option === "diamond" ? (
         <path className={homeRole(true, "accent")} d="m12 7 5 5-5 5-5-5z" />
+      ) : option === "in" || option === "out" ? (
+        // A box closing toward the centre (In) or opening from it (Out).
+        <>
+          <rect className={homeRole(true, "accent")} x="9" y="9.5" width="6" height="5" rx="0.5" />
+          <path
+            className={homeRole(true, "accent")}
+            d={
+              option === "in"
+                ? "m5.5 7.5 2.5 2M18.5 7.5l-2.5 2M5.5 16.5l2.5-2M18.5 16.5l-2.5-2"
+                : "m8 9.5-2.5-2M16 9.5l2.5-2M8 14.5l-2.5 2M16 14.5l2.5 2"
+            }
+          />
+        </>
       ) : (
         <path className={homeRole(true, "accent")} d="M12 7v10M7 12h10" />
       )}

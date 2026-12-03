@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Հատուկ",
  "zoom.levels": "Խոշորացման մակարդակներ",
+ "webBuild.staleTitle": "Կայքը թարմացվել է",
+ "webBuild.reload": "Թարմացնել էջը",
  "dialog.close": "Փակել",
  "toast.close": "Փակել ծանուցումը",
  "button.confirm": "Լավ",

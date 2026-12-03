@@ -42,6 +42,8 @@ export interface OfficeDocumentImportResponse {
   readonly nodes: Array<Record<string, unknown>>;
   readonly doc_attrs: Record<string, unknown> | null;
   readonly import_losses: readonly OfficeImportLossRecord[];
+  /** A Word file's core `cp:lastModifiedBy` (who last saved it), read only. */
+  readonly last_modified_by?: string | null;
 }
 
 export interface OfficeSpreadsheetImportResponse {

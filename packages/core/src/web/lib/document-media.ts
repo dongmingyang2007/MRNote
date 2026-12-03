@@ -82,6 +82,29 @@ export interface DocumentMediaAttrs {
   width: number;
   height: number;
   textAlign?: DocumentMediaAlignment | null;
+  /** A video stored beside the page (Insert > Video > This Device, as PowerPoint inserts one): the page attachment
+   *  that holds its file. Its `url` is then "" -- the player asks for a short-lived address when it plays. */
+  attachmentId?: string | null;
+}
+
+/** Insert > Video > This Device: the files a Docs page takes, the same as a PowerPoint deck (MP4, H.264). */
+export const DOCUMENT_MEDIA_LOCAL_VIDEO_ACCEPT = "video/mp4,.mp4,.m4v";
+export const DOCUMENT_MEDIA_LOCAL_VIDEO_MAX_BYTES = 256 * 1024 * 1024;
+const DOCUMENT_MEDIA_ATTACHMENT_ID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function normalizeDocumentMediaAttachmentId(value: unknown): string | null {
+  return typeof value === "string" && DOCUMENT_MEDIA_ATTACHMENT_ID_RE.test(value.trim())
+    ? value.trim().toLowerCase()
+    : null;
+}
+
+/** A picked file a page can hold as a local video: MP4 by its type or name, 1 byte .. 256 MB. */
+export function isDocumentLocalVideoFile(file: { name: string; type: string; size: number }): boolean {
+  const type = file.type.trim().toLowerCase();
+  const byName = /\.(mp4|m4v)$/i.test(file.name);
+  const typeOk = type === "video/mp4" || type === "video/x-m4v" || ((type === "" || type === "application/octet-stream") && byName);
+  return typeOk && file.size > 0 && file.size <= DOCUMENT_MEDIA_LOCAL_VIDEO_MAX_BYTES;
 }
 
 export interface NormalizeDocumentMediaOptions {
@@ -131,6 +154,7 @@ export const DOCUMENT_MEDIA_ALLOWED_ATTRS = new Set([
   "width",
   "height",
   "textAlign",
+  "attachmentId",
   // Shared native-document identity/provenance attributes.
   "block_id",
   "source",
@@ -323,8 +347,12 @@ export function normalizeDocumentMediaAttrs(
   const attrs = value as Record<string, unknown>;
   const kind = normalizeDocumentMediaKind(attrs.kind);
   if (!kind) return null;
-  const url = normalizeDocumentMediaUrl(kind, attrs.url, options);
-  if (!url) return null;
+  // A local video: its file is the page's attachment, it has no address of its own.
+  const attachmentId =
+    kind === "video" ? normalizeDocumentMediaAttachmentId(attrs.attachmentId) : null;
+  if (attrs.attachmentId != null && attrs.attachmentId !== "" && !attachmentId) return null;
+  const url = attachmentId ? "" : normalizeDocumentMediaUrl(kind, attrs.url, options);
+  if (url === null || (!attachmentId && !url)) return null;
   const poster =
     kind === "video" && typeof attrs.poster === "string" && attrs.poster.trim()
       ? normalizeDocumentMediaUrl("video", attrs.poster)
@@ -356,6 +384,7 @@ export function normalizeDocumentMediaAttrs(
       DOCUMENT_MEDIA_MAX_HEIGHT,
     ),
     textAlign: normalizeDocumentMediaAlignment(attrs.textAlign),
+    ...(attachmentId ? { attachmentId } : {}),
   };
 }
 
@@ -381,12 +410,23 @@ export function isPersistableDocumentMediaAttrs(value: unknown): boolean {
   ) {
     return false;
   }
+  const localVideo = attrs.attachmentId != null && attrs.attachmentId !== "";
+  if (
+    localVideo &&
+    (attrs.kind !== "video" ||
+      typeof attrs.attachmentId !== "string" ||
+      normalizeDocumentMediaAttachmentId(attrs.attachmentId) !== attrs.attachmentId ||
+      attrs.url !== "")
+  ) {
+    return false;
+  }
   if (
     attrs.schemaVersion !== DOCUMENT_MEDIA_SCHEMA_VERSION ||
     !DOCUMENT_MEDIA_KIND_SET.has(String(attrs.kind)) ||
     typeof attrs.url !== "string" ||
-    normalizeDocumentMediaUrl(attrs.kind as DocumentMediaKind, attrs.url) ===
-      null
+    (!localVideo &&
+      normalizeDocumentMediaUrl(attrs.kind as DocumentMediaKind, attrs.url) ===
+        null)
   ) {
     return false;
   }
@@ -444,6 +484,7 @@ export function isPersistableDocumentMediaAttrs(value: unknown): boolean {
 
 export function documentMediaDisplayLabel(attrs: DocumentMediaAttrs): string {
   if (attrs.title) return attrs.title;
+  if (attrs.attachmentId) return "Video";
   try {
     return new URL(attrs.url).hostname;
   } catch {

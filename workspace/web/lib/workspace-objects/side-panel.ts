@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { adapterForAddress, type ObjectMount, type ObjectSaveStatus } from "@/lib/workspace-objects/adapters";
 import { parseObjectAddress, serializeObjectAddress, type ObjectAddress, type ObjectEditorKind } from "@/lib/workspace-objects/address";
 import { withObjectMountContext, type HostPageContext } from "@/lib/workspace-objects/mount-context";
@@ -12,7 +15,7 @@ export interface SidePanelRuntime {
   theme(): "light" | "dark";
   /** The page the container belongs to (the references table's source). */
   hostAddress(): ObjectAddress | null;
-
+  /** The page-level context of the container, for editors mounted as React roots of their own (CONTRACTS §2 v1.2). */
   pageContext?(): HostPageContext | null;
   /** Open the object's own window ("Open in new window"). */
   reveal(address: ObjectAddress): void;
@@ -51,6 +54,7 @@ export interface SidePanelHandle {
   /** Close now (the container is going away; the editor's `destroy` saves what it can). */
   close(): void;
 }
+
 
 const MIN_WIDTH = 320;
 const MIN_PANEL_HEIGHT = 240;
@@ -91,6 +95,14 @@ interface Open {
 }
 const openPanels = new WeakMap<HTMLElement, Open>();
 
+
+
+
+
+
+
+
+
 export const SIDE_PANEL_OPEN_EVENT = "mrai:side-panel-open";
 export const DB_PEEK_OPEN_EVENT = "mrai:db-peek-open";
 function windowOf(container: HTMLElement): HTMLElement {
@@ -114,6 +126,7 @@ function keepWidth(width: number): void {
   }
 }
 
+ 
 function retryOf(mount: ObjectMount | null): (() => void) | null {
   const again = mount?.retry ?? mount?.retrySave;
   return again && mount ? again.bind(mount) : null;
@@ -129,6 +142,7 @@ function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, classN
 export function sidePanelOf(container: HTMLElement): SidePanelHandle | null {
   return openPanels.get(container)?.handle ?? null;
 }
+
 
 /**
  * Open the object at `address` in the side panel of `options.container` (opening the panel, or swapping what it
@@ -312,7 +326,7 @@ export async function openSidePanel(address: ObjectAddress | string, options: Si
           return page ? withObjectMountContext(page, { notebookId: next.notebookId }, children) : children;
         },
         pageWorkspaceId: nextOptions.runtime.pageContext?.()?.workspaceId ?? null,
-
+        // either form (an object, or a word with its detail: CONTRACTS 11.3, Word 01:5x / sheet order G)
         onStatus: (status, detail) => {
           const state = saveStatusOf(status, detail);
           if (closed || mine !== turn || !state) return;
@@ -361,7 +375,7 @@ export async function openSidePanel(address: ObjectAddress | string, options: Si
   };
 
   // Esc with the focus nowhere (the page's body: an editor in the panel rebuilt itself and dropped it) is the panel's
-
+  
   const onStrayKey = (event: KeyboardEvent) => {
     if (!SIDE_PANEL_ESC_FROM_NOWHERE || event.key !== "Escape" || event.defaultPrevented) return;
     const active = doc.activeElement;

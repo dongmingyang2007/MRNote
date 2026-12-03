@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useState } from "react";
 
 import { apiGet, personalWorkspaceId } from "@/lib/api";
@@ -11,8 +14,9 @@ export interface SidebarSharing {
   readonly memberCount: number;
   /** Page icons the person chose (an emoji, or `attachment:<id>`), by page id. */
   readonly icons: Readonly<Record<string, string>>;
+   
   readonly editors: Readonly<Record<string, PageEditor>>;
-
+   
   readonly sharedWith?: Readonly<Record<string, SharedWith>>;
   readonly people?: Readonly<Record<string, SharedPerson>>;
 }

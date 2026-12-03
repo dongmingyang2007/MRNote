@@ -1,4 +1,4 @@
-
+ 
 
 .row {
   display: grid;
@@ -16,6 +16,11 @@
   border: 1px solid var(--console-border-subtle);
   border-radius: 14px;
   background: color-mix(in srgb, var(--console-card, #ffffff) 62%, transparent);
+}
+
+.row[hidden],
+.card[hidden] {
+  display: none;
 }
 
 .heading {

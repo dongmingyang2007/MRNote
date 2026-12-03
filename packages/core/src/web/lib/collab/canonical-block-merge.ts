@@ -4,6 +4,7 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { mergeBlockText } from "./block-text-merge";
+import { pictureObjectTokenForData } from "../page-picture-objects";
 
 export type MergeBlock = { type?: string; attrs?: Record<string, unknown> | null; [key: string]: unknown };
 
@@ -35,17 +36,20 @@ function stable(value: unknown): string {
  * says of it, which a save rewrites on its own (the file it just wrote); the
  * order of a run's marks and an attribute left at its null or false default,
  * which a stored body and the live view write differently; and the marks of an
- * inline atom with a `runStyle`, which say what that attribute says and which a
- * room does not hold (inlineAtomRunStyle draws them from it again). Two copies
+ * inline atom with a `runStyle` or `commentRanges`, which say what that
+ * attribute says and which a room does not hold (inlineAtomRunStyle and
+ * atomCommentCarrier draw them from it again). Two copies
  * that differ only there are one edit, not two. */
-function authored(value: unknown, key?: string, identityBlind = false): string {
+function authored(value: unknown, key?: string, identityBlind = false, pictures = picturesAsObjects()): string {
   if (Array.isArray(value)) {
-    const items = value.map((item) => authored(item, undefined, identityBlind));
+    const items = value.map((item) => authored(item, undefined, identityBlind, pictures));
     return `[${(key === "marks" ? items.sort() : items).join(",")}]`;
   }
   if (value && typeof value === "object") {
     const attrs = (value as { attrs?: Record<string, unknown> | null }).attrs;
-    const marksFollowAttrs = Boolean(attrs && typeof attrs === "object" && attrs.runStyle);
+    // Likewise a field's or cross-reference's comment marks, which say what
+    // its `commentRanges` says (atomCommentCarrier).
+    const marksFollowAttrs = Boolean(attrs && typeof attrs === "object" && (attrs.runStyle || attrs.commentRanges));
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([name, item]) => item !== undefined && item !== null && item !== false && name !== "source" && !(marksFollowAttrs && name === "marks") &&
         !(identityBlind && key === "attrs" && DERIVED_IDENTITY_ATTRS.has(name)))
@@ -54,11 +58,30 @@ function authored(value: unknown, key?: string, identityBlind = false): string {
     // are no attrs: the live view writes a mark's `attrs: {}` where the store
     // leaves the key out (every italic run of a Word table, R482-D04 LIVE:
     // its tables read as edited by a whole view's draft).
-    return `{${entries.map(([name, item]) => [name, authored(item, name, identityBlind)] as const)
+    return `{${entries.map(([name, item]) => [name, authored(item, name, identityBlind, pictures)] as const)
       .filter(([name, text]) => !(name === "attrs" && text === "{}"))
       .map(([name, text]) => `${JSON.stringify(name)}:${text}`).join(",")}}`;
   }
+  // A picture this tab moved from its `data:` bytes to their object: the
+  // same picture by either name (pictureObjectTokenForData).
+  if (pictures && key === "src") {
+    const token = pictureObjectTokenForData(value);
+    if (token) return JSON.stringify(token);
+  }
   return JSON.stringify(value ?? null);
+}
+
+/** `window.__docsMergePictureTokensOff = true`: a picture's `data:` bytes and
+ * the token of the object holding them read as two pictures (old). */
+function picturesAsObjects(): boolean {
+  return !(typeof window !== "undefined" && (window as Window & { __docsMergePictureTokensOff?: boolean }).__docsMergePictureTokensOff === true);
+}
+
+/** Whether `block` names every picture this tab moved to its object by its
+ * token (none still by the `data:` bytes it moved): the form a merge keeps
+ * of two that differ only so. */
+function picturesNamedByObjects(block: MergeBlock): boolean {
+  return authored(block, undefined, false, false) === authored(block, undefined, false, true);
 }
 
 /**
@@ -124,6 +147,27 @@ function withIdentitySlotsFilled(remote: unknown, local: unknown): unknown {
 /** Whether two blocks say the same thing, whatever each save wrote beside it (see `authored`). */
 export function sameAuthoredBlock(left: unknown, right: unknown): boolean {
   return authored(left) === authored(right);
+}
+
+/** Whether two readings of one part's blocks say the same, block by block:
+ * as authored (`sameAuthoredBlock`: a key's order, the file's `source`, an
+ * attribute at its default), or beside the identities a view derives for
+ * itself (`DERIVED_IDENTITY_ATTRS`: a heading's anchor back-filled from its
+ * words). A part only opened reads so against its room and the part as stored:
+ * nothing of it is this member's change, to publish or to save. */
+export function samePartReading(left: readonly unknown[], right: readonly unknown[]): boolean {
+  return left.length === right.length &&
+    left.every((block, at) => sameAuthoredBlock(block, right[at]) || sameBesideIdentity(block, right[at]));
+}
+
+/** Whether `after` is `before` with only identities the view derives for
+ * itself filled into slots `before` left empty (a heading's anchor
+ * back-filled from its words once the block is laid out): no change of the
+ * reader's. An identity replaced (one anchor for another) is a change. */
+export function fillsDerivedIdentitiesOnly(before: unknown, after: unknown): boolean {
+  if (identityBlindOff()) return false;
+  const filled = withIdentitySlotsFilled(before, after);
+  return filled !== before && authored(filled) === authored(after);
 }
 
 /** `value` with every text left out (what `grownByTyping` compares beside the words). */
@@ -335,6 +379,16 @@ export function mergeCanonicalBlocks(
       // as it was. A block new in the room is kept.
       if (baseEntry && !remoteChanged) continue;
       result.push({ key: remoteEntry.key, block: remoteEntry.block });
+      continue;
+    }
+    if (localEntry.text !== remoteEntry.text && authored(localEntry.block) === authored(remoteEntry.block) &&
+        picturesAsObjects() && authored(localEntry.block, undefined, false, false) !== authored(remoteEntry.block, undefined, false, false) &&
+        picturesNamedByObjects(localEntry.block) && !picturesNamedByObjects(remoteEntry.block)) {
+      // The same block, this view's with its pictures moved to their objects
+      // and the room's still holding their bytes: one block, the moved one
+      // (the room takes the move with it). Kept twice, the copy beside it had
+      
+      result.push({ key: remoteEntry.key, block: localEntry.block });
       continue;
     }
     // The same block beside the identities each view derived for itself (an

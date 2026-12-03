@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { BoardElement, BoardOp } from "./model";
 import { keyBetween } from "./z-key";
 import { isWire } from "./ppt/canvas-connectors";
@@ -22,10 +26,10 @@ export function stacksWithWindows(element: BoardElement | undefined): element is
   return Boolean(element) && !isWire(element) && element!.kind !== "group" && element!.data.layer !== "background";
 }
 
-/**
- * What a selection moves in the order: a group's members (the group itself is not in it), every other thing that takes
- * part, once each. (Round 7: a dangling else here took only groups' members -- Bring Forward on a text box did nothing.)
- */
+
+
+
+
 export function selectionStackTokens(board: Board, selected: readonly string[]): StackToken[] {
   const ids = new Set<string>();
   for (const id of selected) {

@@ -138,6 +138,8 @@ export interface PdfHomeCompactRibbonProps {
     screenshotRounded?: PdfHomeCompactCommand;
     screenshotFreeform?: PdfHomeCompactCommand;
     screenshotScreen?: PdfHomeCompactCommand;
+     
+    readView?: PdfHomeCompactCommand;
   };
   groupLabels: {
     pointer: string;
@@ -473,6 +475,7 @@ function LayoutMenu({
     ["continuousReading", commands.continuousReading, "continuousReading"],
   ] as const;
   const reflow = commands.reflow;
+  const readView = commands.readView;
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
@@ -529,6 +532,24 @@ function LayoutMenu({
           <PdfHomeRibbonIcon name="reflow" size={16} />
           <span>{reflow.displayLabel ?? reflow.label}</span>
         </DropdownMenuItem>
+        { }
+        {readView ? (
+          <DropdownMenuItem
+            role="menuitemcheckbox"
+            aria-checked={readView.active}
+            aria-label={commandLabel(readView)}
+            disabled={readView.disabled || !readView.onInvoke}
+            title={commandLabel(readView)}
+            data-testid={readView.testId}
+            onSelect={() => readView.onInvoke?.(null)}
+          >
+            <span aria-hidden="true">
+              {readView.active ? <OfficeSemanticIcon semanticId="selection.check" size={12} /> : null}
+            </span>
+            <BookOpen size={16} aria-hidden />
+            <span>{readView.displayLabel ?? readView.label}</span>
+          </DropdownMenuItem>
+        ) : null}
       </RibbonDropdownMenuContent>
     </DropdownMenu>
   );

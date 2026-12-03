@@ -1,5 +1,16 @@
 "use client";
 
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import type { BoardElement, XYWH } from "@/lib/mrnote-workspace/whiteboard/model";
@@ -124,8 +135,8 @@ export function BoardCropOverlay(props: { element: BoardElement; scale(): number
         {/* eslint-disable-next-line @next/next/no-img-element -- a signed attachment address */}
         {url ? <img className={styles.cropKept} src={url} alt="" draggable={false} style={{ left: -crop.x * fullW, top: -crop.y * fullH, width: fullW, height: fullH }} /> : null}
       </div>
-      {/* the handles over the part's edges, outside its clip (round 6: inside it their outer half, the press's own
-          point among it, was cut away and a press there missed them) */}
+      {
+}
       <div className={styles.cropFrame} style={{ left: crop.x * fullW, top: crop.y * fullH, width: crop.w * fullW, height: crop.h * fullH }}>
         {HANDLES.map((handle) => (
           <span key={handle} className={styles.cropHandle} data-handle={handle} data-testid={`whiteboard-crop-${handle}`} onPointerDown={drag(handle)} />

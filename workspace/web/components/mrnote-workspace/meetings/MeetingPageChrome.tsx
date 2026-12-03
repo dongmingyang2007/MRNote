@@ -1,5 +1,17 @@
 "use client";
 
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -29,6 +41,8 @@ const K = (key: string) => `mrnoteWorkspace.meeting.${key}`;
 
 const markupOf = new Map<string, string>();
 
+
+
 function menuIcon(name: string, Icon: HouseIcon): string {
   const held = markupOf.get(name);
   if (held !== undefined) return held;
@@ -42,6 +56,7 @@ function menuIcon(name: string, Icon: HouseIcon): string {
   return markup;
 }
 
+ 
 export function MeetingTitleIcon({ t, onPick }: { t?: Translate; onPick?: (anchor: HTMLElement) => void }) {
   if (!onPick || !t) {
     return (
@@ -94,6 +109,7 @@ export async function openFilePicker(anchor: HTMLElement, t: Translate, meeting:
 
 const AUTOPLAY_KEY = "mrai.mrnote-workspace.meeting.consent-autoplay";
 
+ 
 export function consentAutoplay(): boolean {
   try {
     return window.localStorage.getItem(AUTOPLAY_KEY) === "1";
@@ -113,6 +129,10 @@ export function setConsentAutoplay(on: boolean): void {
 }
 
 const CONSENT_CHOICE_KEY = "mrai.mrnote-workspace.meeting.consent-chosen";
+
+
+
+
 
 export function consentChoiceMade(): boolean {
   try {
@@ -157,6 +177,7 @@ function languageItems(languages: readonly { code: string; label: string }[], la
   return languages.map((entry) => ({ id: `language:${entry.code || "auto"}`, icon: menuIcon("language", Languages), label: entry.label, checked: entry.code === language, run: () => onLanguage(entry.code) }));
 }
 
+ 
 export function MeetingSplitStart(props: {
   t: Translate;
   label: string;
@@ -202,6 +223,7 @@ export function MeetingSettingsButton({ t, open }: { t: Translate; open(anchor: 
   );
 }
 
+ 
 export function meetingMenu(anchor: HTMLElement, t: Translate, options: {
   editable: boolean;
   canUpload: boolean;
@@ -217,6 +239,7 @@ export function meetingMenu(anchor: HTMLElement, t: Translate, options: {
   onLinkEvent?: () => void;
   autoplay: boolean;
   onAutoplay(on: boolean): void;
+   
   onTranslate?: (language: { code: string; label: string }) => void;
   /** 加入我的任务: the summary's unassigned to-dos made the reader's (a finished meeting with a summary). */
   onClaimActions?: () => void;
@@ -242,7 +265,7 @@ export function meetingMenu(anchor: HTMLElement, t: Translate, options: {
     ...(options.onClaimActions ? [{ id: "claim-actions", icon: menuIcon("tasks", ListChecks), label: t(K("settings.claimActions")), run: options.onClaimActions }] : []),
     ...(options.onTranslate ? [{ id: "translate", icon: menuIcon("language", Languages), label: `${t(K("settings.translate"))} ›`,
       run: sub(t(K("settings.translate")), options.languages.filter((entry) => entry.code).map((entry) => ({ id: `translate:${entry.code}`, label: entry.label, run: () => options.onTranslate?.(entry) }))) }] : []),
-
+    
     { id: "export-transcript", icon: menuIcon("transcript", ScrollText), label: t(K("settings.exportTranscript")), toggle: true, checked: !meetingExportOmitsTranscript(),
       run: () => setMeetingExportOmitsTranscript(!meetingExportOmitsTranscript()) },
     ...(options.onDeleteMedia ? [{ id: "delete-media", icon: menuIcon("delete", Trash2), label: t(K("settings.deleteMedia")), danger: true, separatorBefore: true, run: options.onDeleteMedia }] : []),
@@ -276,6 +299,7 @@ function dateLabel(value: string | null, locale: string, utc = false): string {
   }
 }
 
+ 
 export function MeetingProperties({ t, locale, meeting, editable, onPatch, onPickEvent, onRefile, onSchedule }: {
   t: Translate;
   locale: string;
@@ -284,7 +308,7 @@ export function MeetingProperties({ t, locale, meeting, editable, onPatch, onPic
   onPatch(patch: { date?: string; attendees?: string }): Promise<void>;
   onPickEvent?: (anchor: HTMLElement) => void;
   onRefile?: (databaseId: string) => void;
-
+  /** Time and attendees set here make / change the meeting's calendar event (CONTRACTS 15.3.1 v1.3). */
   onSchedule?: (patch: { start?: string; end?: string; allDay?: boolean; people?: MeetingPerson[] }) => void;
 }) {
   const [date, setDate] = useState(meeting?.date ?? "");

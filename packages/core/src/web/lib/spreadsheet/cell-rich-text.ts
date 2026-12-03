@@ -122,6 +122,19 @@ function runThemeColors(raw: unknown): RunThemeColors | undefined {
 }
 
 /**
+ * The face of the empty run ending an imported cell's rich text
+ * (`endRunStyle`, reading row 1166), validated as a run's style: where
+ * Windows Excel stands the text's end when it fits the row (lookwin p11:
+ * Arial 11 text and an empty Arial 18 run after it fit an 18 pt row;
+ * R504-X11). Undefined for a cell with no text or no such face.
+ */
+export function cellEndRunStyle(cell: { readonly endRunStyle?: unknown; readonly value?: unknown } | undefined): RunStyle | undefined {
+  const raw = cell?.endRunStyle;
+  if (!raw || typeof raw !== "object" || typeof cell?.value !== "string" || !cell.value) return undefined;
+  return normalizeCellRuns([{ text: "x", style: raw }], "x")?.[0]?.style;
+}
+
+/**
  * The runs a cell should KEEP after its flat `value` is (re)written (typing /
  * paste / fill / CSV import). Returns the existing runs ONLY when they still
  * concatenate to the new `value`; otherwise `undefined`, because a value write

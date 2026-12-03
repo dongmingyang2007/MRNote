@@ -493,6 +493,8 @@ import type { useTranslations } from "@mrnote/core/host/next-intl.tsx";
 import { PdfEraseOverlay } from "./PdfEraseOverlay";
 import { PdfSplitPageOverlay } from "./PdfSplitPageOverlay";
 import { HeldPageFrameBackdrop } from "./HeldPageFrameBackdrop";
+import { PdfDuplicatePagePreview } from "./PdfDuplicatePagePreview";
+import { PdfHeldPageTextLayer } from "./PdfHeldPageTextLayer";
 import { heldPageFrameLayout, type PdfHeldPageFrame } from "../../../../../lib/pdf/held-page-frame";
 import type { PdfSplitPageModeView } from "./hooks/usePdfSplitPageMode";
 import type { PdfEraseToolView } from "./hooks/usePdfEraseTool";
@@ -559,7 +561,7 @@ export interface PdfViewerPagesModel {
   heldPageFrames?: ReadonlyMap<number, PdfHeldPageFrame & { drawBeyond: boolean }>;
   /** Pages set in place of pages and held for Save: the new page shown over
    * the one it replaces, fitted and centred as the writer sets it. */
-  heldReplacedPages?: ReadonlyMap<number, Readonly<{ width: number; height: number; image: string }>>;
+  heldReplacedPages?: ReadonlyMap<number, Readonly<{ width: number; height: number; image: string; text?: readonly PdfOcrRun[] }>>;
   pages: PageRecord[];
   loading: boolean;
   scale: number;
@@ -777,7 +779,7 @@ export interface PdfViewerPagesModel {
   prewarmNativeVectorTarget: (route: PdfNativeVectorSelectionRoute) => void;
   prewarmPlacedObjectLayers: (pageNumber: number, key: string, rect: PercentBox) => void;
   visiblePages: PageRecord[];
-  visiblePageItems: ({ kind: "original"; page: PageRecord; } | { kind: "inserted"; page: { id: string; afterPage: number; width: number; height: number; copyOfPage?: number | undefined; image?: string; }; })[];
+  visiblePageItems: ({ kind: "original"; page: PageRecord; } | { kind: "inserted"; page: { id: string; afterPage: number; width: number; height: number; copyOfPage?: number | undefined; image?: string; text?: readonly PdfOcrRun[]; }; })[];
   /** Each inserted page's reader number (lib/pdf/inserted-page-identity):
    * its layers are keyed by it. */
   insertedReaderPages: PdfInsertedReaderPages;
@@ -1413,7 +1415,22 @@ export function PdfReaderTextBoxLayer({
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [leavingPress]);
-  if (!addMode && boxes.length === 0 && !placing && paintedTargets.length === 0) return null;
+  const layerShown = addMode || boxes.length > 0 || Boolean(placing) || paintedTargets.length > 0;
+  // The overlay tells its selection while it is mounted: folded away with the
+  
+  // it once they are), it could not say the box is gone. The window kept it
+  // selected for good -- its ribbon stood on the Text Editing tab, came in
+  // beside the next line's own, and folded that line's font size out of sight
+  
+  useEffect(() => {
+    if (!layerShown && selectedBoxIdRef.current !== null) handleSelectionChange(null);
+  }, [handleSelectionChange, layerShown]);
+  useEffect(() => () => {
+    if (selectedBoxIdRef.current === null) return;
+    selectedBoxIdRef.current = null;
+    onSelectionChangeRef.current?.(null);
+  }, []);
+  if (!layerShown) return null;
   return (
     <div
       ref={layerRef}
@@ -2331,15 +2348,45 @@ export function PdfViewerPages({ viewport }: { viewport: PdfViewerPagesModel }) 
                     style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }}
                   />
                 ) : null}
+                {item.page.image && item.page.text?.length ? (
+                  // Its words, to select and copy before Save writes the page.
+                  <PdfHeldPageTextLayer
+                    runs={item.page.text}
+                    pageWidth={item.page.width}
+                    pageHeight={item.page.height}
+                    sizeKey={`${scale}:${hidden}`}
+                  />
+                ) : null}
                 {copyOf ? (
+                  // The page it copies, drawn again with its words: the copy
+                  // is not in the file until a save writes it.
+                  <PdfDuplicatePagePreview
+                    pdfDoc={pdfDoc}
+                    pageNumber={copyOf}
+                    sizeKey={`${scale}:${hidden}`}
+                  />
+                ) : null}
+                {copyOf ? (
+                  // Says which page it is a copy of, at the head of the
+                  // sheet, clear of the page drawn under it.
                   <span
                     className="pdf-viewer__duplicate-label"
                     data-testid="pdf-duplicate-page-label"
                     style={{
-                      color: "#64748b",
-                      fontSize: 13,
-                      textAlign: "center",
-                      padding: 12,
+                      position: "absolute",
+                      top: 8,
+                      left: "50%",
+                      transform: "translateX(-50%)",
+                      zIndex: 2,
+                      color: "#475569",
+                      background: "rgba(255, 255, 255, 0.92)",
+                      border: "1px solid rgba(100, 116, 139, 0.35)",
+                      borderRadius: 999,
+                      fontSize: 12,
+                      lineHeight: "18px",
+                      padding: "1px 10px",
+                      whiteSpace: "nowrap",
+                      pointerEvents: "none",
                     }}
                   >
                     {t("pdfViewer.duplicatePageLabel", { page: copyOf })}
@@ -3941,6 +3988,15 @@ export function PdfViewerPages({ viewport }: { viewport: PdfViewerPagesModel }) 
                     draggable={false}
                     style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }}
                   />
+                  {heldReplacedPages.get(page.pageNumber)!.text?.length ? (
+                    // Its words, to select and copy before Save writes the page.
+                    <PdfHeldPageTextLayer
+                      runs={heldReplacedPages.get(page.pageNumber)!.text!}
+                      pageWidth={heldReplacedPages.get(page.pageNumber)!.width}
+                      pageHeight={heldReplacedPages.get(page.pageNumber)!.height}
+                      sizeKey={`${scale}:${page.width}:${page.height}`}
+                    />
+                  ) : null}
                 </div>
               ) : null}
               {heldFrameLayout && heldFrame ? (
@@ -4134,6 +4190,8 @@ export function PdfViewerPages({ viewport }: { viewport: PdfViewerPagesModel }) 
                       key={`${h.id}-${idx}`}
                       type="button"
                       className="pdf-viewer__highlight-rect"
+                      
+                      data-mr-comment-id={undefined}
                       data-highlight-quad={quadLayout ? "true" : undefined}
                       {...(wash ?? {})}
                       style={{
@@ -7702,6 +7760,7 @@ export function PdfViewerPages({ viewport }: { viewport: PdfViewerPagesModel }) 
                         type="button"
                         className="pdf-viewer__native-text-note-target"
                         data-testid="pdf-native-text-note-target"
+                        data-mr-comment-id={undefined}
                           data-semantic-appearance-surface={
                             semanticRoute?.surface
                           }
@@ -7855,6 +7914,7 @@ export function PdfViewerPages({ viewport }: { viewport: PdfViewerPagesModel }) 
                 {pageNotes.map((n) => (
                   <PdfNoteMarker
                     key={n.id}
+                    commentId={undefined}
                     x={n.x}
                     y={n.y}
                     color={n.color}

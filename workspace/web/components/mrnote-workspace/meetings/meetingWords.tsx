@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { ReactNode } from "react";
 import { NextIntlClientProvider, createTranslator, type AbstractIntlMessages } from "next-intl";
 
@@ -31,6 +34,12 @@ export function meetingTranslator(editorDom: Element | null | undefined, fallbac
 export function meetingLocale(editorDom: Element | null | undefined, fallback: string): string {
   return documentHostPageContext(editorDom)?.intl?.locale ?? fallback;
 }
+
+
+
+
+
+
 
 export function withMeetingIntl(editorDom: Element | null | undefined, children: ReactNode): ReactNode {
   const intl = documentHostPageContext(editorDom)?.intl;

@@ -1557,7 +1557,8 @@ export function buildSpreadsheetChartV2Binding(
             ),
           }
         : {}),
-      ...(definition.family === "pie" &&
+      // A point's own paint: a pie's slice, a column or bar's single column.
+      ...((definition.family === "pie" || definition.family === "column" || definition.family === "bar") &&
       normalizePresentationChartSliceStyles(input.sliceStyles)
         ? {
             sliceStyles: normalizePresentationChartSliceStyles(

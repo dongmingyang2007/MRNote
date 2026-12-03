@@ -12,6 +12,12 @@ export interface ElementPictureOptions {
   /** Nodes of the element that are not part of the picture (editing controls). */
   readonly omit?: string;
   /**
+   * Which of the element's elements are in the picture; false leaves an element and everything inside it out,
+   * its styles never read (a desk window's picture keeps only what the window shows: a document's pages past its
+   * edge cost most of the picture's time). All are kept when not given.
+   */
+  readonly keep?: (element: Element) => boolean;
+  /**
    * Edit the styled clone before its resources are gathered (drop nodes,
    * place it); `false` means there is no picture to make.
    */
@@ -300,6 +306,8 @@ interface StyledClone {
   readonly pseudoRules: string[];
   readonly families: Set<string>;
   readonly text: string[];
+  /** The live elements left out by `keep` (with everything inside them). */
+  readonly skipped?: ReadonlySet<Element>;
 }
 
 function familyNames(stack: string): string[] {
@@ -316,6 +324,7 @@ function familyNames(stack: string): string[] {
 export function cloneWithComputedStyle(
   root: Element,
   omit?: string,
+  keep?: (element: Element) => boolean,
 ): StyledClone {
   const doc = root.ownerDocument;
   const view = doc.defaultView;
@@ -418,8 +427,18 @@ export function cloneWithComputedStyle(
     };
   };
 
+  const skipped = new Set<Element>();
   lives.forEach((live, index) => {
     const copy = copies[index];
+    // left out by `keep`: the element and all inside it (only the outermost copy is removed)
+    if (keep && live !== root) {
+      const parentSkipped = live.parentElement !== null && skipped.has(live.parentElement);
+      if (parentSkipped || !keep(live)) {
+        skipped.add(live);
+        if (!parentSkipped) removed.push(copy as Element);
+        return;
+      }
+    }
     if (!(copy instanceof HTMLElement) && !(copy instanceof SVGElement)) return;
     if (removed.some((gone) => gone.contains(copy))) return;
     const cs = view.getComputedStyle(live);
@@ -484,7 +503,7 @@ export function cloneWithComputedStyle(
   }
   clone.removeAttribute("tabindex");
   text.push(clone.textContent ?? "");
-  return { clone, pseudoRules, families, text };
+  return { clone, pseudoRules, families, text, skipped };
 }
 
 // ── resources ───────────────────────────────────────────────────────────────
@@ -598,11 +617,12 @@ async function embedPictures(
   live: Element,
   clone: HTMLElement,
   signal?: AbortSignal,
+  skipped?: ReadonlySet<Element>,
 ): Promise<void> {
   const doc = live.ownerDocument;
   const tasks: Promise<void>[] = [];
-  // Canvases and videos first, matched to the live element they copy.
-  const liveCanvases = Array.from(live.querySelectorAll("canvas"));
+  // Canvases and videos first, matched to the live element they copy (those left out have no copy).
+  const liveCanvases = Array.from(live.querySelectorAll("canvas")).filter((canvas) => !skipped?.has(canvas));
   const cloneCanvases = Array.from(clone.querySelectorAll("canvas"));
   if (liveCanvases.length === cloneCanvases.length) {
     cloneCanvases.forEach((copy, index) => {
@@ -614,7 +634,7 @@ async function embedPictures(
       copy.replaceWith(picture);
     });
   }
-  const liveVideos = Array.from(live.querySelectorAll("video"));
+  const liveVideos = Array.from(live.querySelectorAll("video")).filter((video) => !skipped?.has(video));
   const cloneVideos = Array.from(clone.querySelectorAll("video"));
   if (liveVideos.length === cloneVideos.length) {
     cloneVideos.forEach((copy, index) => {
@@ -728,13 +748,51 @@ function faceKey(family: string, weight: string, style: string, ranges: readonly
   ].join("|");
 }
 
-interface DeclaredFace {
+export interface DeclaredFace {
   readonly src: string;
   readonly base: string;
 }
 
-/** The stylesheet faces of a document, by family / weight / style / range. */
-function stylesheetFaces(doc: Document): Map<string, DeclaredFace> {
+
+
+
+
+
+
+const stylesheetFaceCache = new WeakMap<Document, { sheets: readonly CSSStyleSheet[]; counts: readonly number[]; faces: ReadonlyMap<string, DeclaredFace> }>();
+const fontsWatched = new WeakSet<Document>();
+
+function sheetRuleCount(sheet: CSSStyleSheet): number {
+  try {
+    return sheet.cssRules.length;
+  } catch {
+    return -1; // another origin's sheet keeps its rules to itself
+  }
+}
+
+/** The stylesheet faces of a document, by family / weight / style / range: read once while its sheets stand. */
+export function stylesheetFaces(doc: Document): ReadonlyMap<string, DeclaredFace> {
+  const sheets = Array.from(doc.styleSheets) as CSSStyleSheet[];
+  const counts = sheets.map(sheetRuleCount);
+  const cached = stylesheetFaceCache.get(doc);
+  if (
+    cached &&
+    cached.sheets.length === sheets.length &&
+    cached.sheets.every((sheet, index) => sheet === sheets[index] && cached.counts[index] === counts[index])
+  ) {
+    return cached.faces;
+  }
+  const faces = readStylesheetFaces(doc);
+  stylesheetFaceCache.set(doc, { sheets, counts, faces });
+  const fonts = doc.fonts as (FontFaceSet & { addEventListener?: unknown }) | undefined;
+  if (fonts && typeof fonts.addEventListener === "function" && !fontsWatched.has(doc)) {
+    fontsWatched.add(doc);
+    fonts.addEventListener("loadingdone", () => stylesheetFaceCache.delete(doc));
+  }
+  return faces;
+}
+
+function readStylesheetFaces(doc: Document): Map<string, DeclaredFace> {
   const faces = new Map<string, DeclaredFace>();
   const visit = (rules: CSSRuleList | undefined, base: string) => {
     if (!rules) return;
@@ -919,9 +977,9 @@ export async function captureElementPicture(
   const height = Math.ceil(options.height ?? measured.height);
   if (!(width > 0) || !(height > 0)) throw new ElementPictureError("empty");
   if (width > MAX_SIDE || height > MAX_SIDE) throw new ElementPictureError("too_large");
-  const { clone, pseudoRules, families, text } = cloneWithComputedStyle(root, options.omit);
+  const { clone, pseudoRules, families, text, skipped } = cloneWithComputedStyle(root, options.omit, options.keep);
   if (options.edit?.(clone) === false) throw new ElementPictureError("empty");
-  await embedPictures(root, clone, options.signal);
+  await embedPictures(root, clone, options.signal, skipped);
   aborted(options.signal);
   const fontRules =
     options.embedFonts === false

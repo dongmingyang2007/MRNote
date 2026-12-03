@@ -26,6 +26,7 @@
  * - other links open in the default browser; nothing else loads.
  */
 
+import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -37,15 +38,18 @@ import {
   ipcMain,
   Menu,
   net as electronNet,
+  Notification,
   powerMonitor,
   session,
   shell,
   type BrowserWindowConstructorOptions,
   type Session,
   type WebContents,
+  webContents,
 } from "electron";
 
 import { showContextMenu } from "../context-menu";
+import { answerSystemAudioRequest, installSystemAudioBridge } from "../system-audio";
 import { configureDefaultApp, defaultAppExtensions, defaultAppState, makeDefaultApp } from "../default-app";
 import { LaunchOffer, readDefaultAppChoice, shouldOfferDefaultApp, writeDefaultAppChoice } from "../default-app-offer";
 import { isOpenablePath, MAX_OPEN_FILE_PART_BYTES, openablePathsFromArgv, readOpenedFiles, readOpenFilePart } from "../files";
@@ -85,7 +89,9 @@ import {
   installUpdateNow,
   isLocalFeedBuild,
   onUpdateStatus,
+  quittingToInstall,
   setBetaUpdates,
+  setReopenInBackground,
   setSettleBeforeInstall,
   startUpdateChecks,
   updateStatus,
@@ -149,6 +155,11 @@ import {
   webEnv,
 } from "./services";
 import { stopWasAsked } from "./service-stops";
+import { endLeftovers, endProcessTree, reapLater, recordProcess } from "./service-leftovers";
+import { setProcessGuardLog } from "./process-guards";
+import { maximizeAsShown, maximizeAtCreation } from "./remembered-maximize";
+import { serviceExitAction, type ServiceExitAction } from "./service-exit-policy";
+import { handoverKeyHold, handsOverWordDocument, type HandoverKeyHold } from "./handover-keys";
 import { printerEnabled, startPrinter } from "./printer";
 import { PRODUCT, productDisplayName, productWords } from "./product";
 import { integrateLinuxDesktop, linuxDesktopId } from "./linux-desktop";
@@ -166,8 +177,18 @@ import {
   prelaunchAvailable,
   prelaunchEnabled,
 } from "./prelaunch";
-import { backgroundRestartAllowed, backgroundRestartArgs } from "./prelaunch-agent";
-import { keepInTrayOnClose, relabelTray, setKeepInTrayOnClose, showTray, trayAvailable } from "./tray";
+import { backgroundRestartAllowed, backgroundRestartArgs, noteReopenInBackground, takeReopenInBackground } from "./prelaunch-agent";
+import { destroyTray, keepInTrayOnClose, relabelTray, setKeepInTrayOnClose, showTray, trayAvailable } from "./tray";
+import { markQuitCancelled, markQuitUnderWay, quitUnderWay } from "../quit-state";
+import { LeavePrompts } from "../leave-prompt";
+import {
+  lastPageWindowAction,
+  livePageWindows,
+  OpenAtReady,
+  relaunchArgsOf,
+  reopenAction,
+  startFailureNotice,
+} from "./window-lifecycle";
 import { launchCacheKey, usableLaunchCache } from "./launch-cache";
 import {
   coverWindow,
@@ -179,6 +200,7 @@ import {
   registerInstantScheme,
   saveHomeSnapshot,
 } from "./instant-view";
+import { applyWindowFrameSwitches, guardWindowFrames } from "../vibe-frame-guard";
 
 export const APP_NAME = PRODUCT.displayName.en;
 /**
@@ -311,11 +333,9 @@ function appTrayActions(): Parameters<typeof showTray>[0] {
     name: APP_NAME,
     openLabel: say(`打开 ${appName()}`, `Open ${APP_NAME}`),
     quitLabel: say("退出", "Quit"),
-    open: () => {
-      const window = pageWindows.target();
-      if (window) bringForward(window);
-      else if (ready) openHomeWindow();
-    },
+    // Before the app is ready (a start in the background at login): the
+    // window opens as it is; while it quits: nothing (./window-lifecycle.ts).
+    open: () => reopenApp(),
     quit: () => app.quit(),
   };
 }
@@ -323,8 +343,12 @@ function appTrayActions(): Parameters<typeof showTray>[0] {
 /** Started at login to be ready in the background (./prelaunch.ts), with
  * nothing to open: the services only, no window until the app is opened. */
 function startedInBackground(): boolean {
-  return launchedInBackground() && !pendingAtLaunch.length && !linksAtLaunch.length;
+  return (launchedInBackground() || reopenedInBackground) && !pendingAtLaunch.length && !linksAtLaunch.length;
 }
+
+/** Windows: opened by an update's installer after an update installed while
+ * the app was in its tray: back in the tray, no window (../updates.ts). */
+let reopenedInBackground = false;
 
 function isAppUrl(url: string): boolean {
   if (!launch) return false;
@@ -478,15 +502,21 @@ ipcMain.handle("mrai:instant-save", (event, html: unknown) =>
  */
 let spare: BrowserWindow | null = null;
 let spareTimer: NodeJS.Timeout | null = null;
-let leaving = false;
+/** The system is ending the session (shutdown, sign-out): for good. */
+let sessionEnding = false;
+/** The app is on its way out: a quit under way (not called off: ../quit-state.ts), or the session ending. */
+const leavingNow = () => quitUnderWay() || sessionEnding;
 const SPARE_AFTER_MS = 1_500;
 const SPARE_REFRESH_MS = 30 * 60_000;
 
 function prepareSpare(): void {
-  if (spare || spareTimer || leaving || !ready) return;
+  if (spare || spareTimer || leavingNow() || !ready) return;
   spareTimer = setTimeout(() => {
     spareTimer = null;
-    if (spare || leaving || BrowserWindow.getAllWindows().some((window) => window !== splash && !window.isDestroyed())) return;
+    // A page window opened meanwhile. Only those: a helper window of the
+    // shell's (the AI's browser, hidden; a download's progress) is no reason
+    // to go without the spare (./window-lifecycle.ts).
+    if (spare || leavingNow() || openPageWindows().length) return;
     const window = createWindow(HOME_ROUTE, [], { spare: true });
     spare = window;
     const refresh = setInterval(() => {
@@ -515,7 +545,7 @@ const START_SETTLE_MAX_MS = 120_000;
 async function untilApiStartSettled(): Promise<void> {
   if (!launch) return;
   const started = Date.now();
-  while (Date.now() - started < START_SETTLE_MAX_MS && !leaving) {
+  while (Date.now() - started < START_SETTLE_MAX_MS && !leavingNow()) {
     try {
       const response = await fetch(`${launch.apiOrigin}/api/v1/desktop/start-up`, {
         headers: { origin: launch.webOrigin, "x-mrai-desktop-launch": launch.launchToken },
@@ -555,6 +585,106 @@ function openHomeWindow(route = HOME_ROUTE): void {
   createWindow(route);
 }
 
+/** The app's page windows open (the spare included), not its helper windows (./window-lifecycle.ts). */
+function openPageWindows(): BrowserWindow[] {
+  const pages = new Set(pageWindows.live());
+  return livePageWindows(BrowserWindow.getAllWindows(), (window) => pages.has(window));
+}
+
+/** A window asked for before the app was ready (a start in the background): made at the ready. */
+const openAtReady = new OpenAtReady();
+/**
+ * A launch made while the app quits (``argv``: its arguments; ``open``: the
+ * documents it was given): the app opens again once the quit is certain
+ * (will-quit: app.relaunch then), or, should the quit be called off (a page's
+ * Stay), opens them now. Asked of Electron at once, a quit called off later
+ * would still have reopened the app at the next quit, by itself.
+ */
+let pendingRelaunch: { argv: readonly string[]; open: string[] } | null = null;
+let relaunched = false;
+
+/**
+ * The person opens the app with nothing to open: its tray icon's Open, a
+ * second launch (``relaunch``: its arguments, should the app be quitting),
+ * the Dock (``visible``: a page window is on screen, which macOS brings
+ * forward itself). ./window-lifecycle.ts reopenAction.
+ */
+function reopenApp(options: { relaunch?: string[]; visible?: boolean } = {}): void {
+  const target = pageWindows.target();
+  const live = spare && !spare.isDestroyed() ? spare : null;
+  const action = reopenAction({
+    quitting: leavingNow(),
+    installingUpdate: quittingToInstall() || sessionEnding,
+    relaunchable: options.relaunch !== undefined,
+    ready,
+    spare: Boolean(live),
+    pageWindow: Boolean(target && target !== live),
+    visible: options.visible,
+  });
+  if (action === "at-ready") openAtReady.ask();
+  else if (action === "take-spare" || action === "new-window") openHomeWindow();
+  else if (action === "bring-forward" && target) bringForward(target);
+  else if (action === "relaunch-after-quit") relaunchAfterQuit(options.relaunch ?? process.argv, []);
+}
+
+/** A launch made while the app quits: noted (``pendingRelaunch``). */
+function relaunchAfterQuit(argv: readonly string[], open: readonly string[]): void {
+  if (relaunched) return;
+  if (!pendingRelaunch) {
+    pendingRelaunch = { argv, open: [] };
+    console.log("[classic] opened while quitting: the app opens again once it has quit");
+  }
+  for (const item of open) if (!pendingRelaunch.open.includes(item)) pendingRelaunch.open.push(item);
+}
+
+/** The quit is certain (will-quit): a launch made meanwhile opens the app again after it. */
+function relaunchIfAsked(): void {
+  // An update's installer opens the app itself (or leaves it closed, as asked).
+  if (!pendingRelaunch || relaunched || quittingToInstall()) return;
+  relaunched = true;
+  app.relaunch({ args: relaunchArgsOf(pendingRelaunch.argv, pendingRelaunch.open, BACKGROUND_ARG, Boolean(process.defaultApp)) });
+}
+
+/** The quit was called off: what was opened meanwhile opens now. */
+function openWhatWaitedForQuit(): void {
+  const waiting = pendingRelaunch;
+  pendingRelaunch = null;
+  if (!waiting || relaunched) return;
+  setImmediate(() => {
+    if (waiting.open.length) openDocuments(waiting.open);
+    else reopenApp();
+  });
+}
+
+/**
+ * A window has closed or hidden: when no page window is left (the spare
+ * counts) and no other window of the app's is on screen, the app stays in
+ * the Dock or the tray, or quits (./window-lifecycle.ts). Electron's
+ * window-all-closed alone never came while a hidden helper window lived.
+ */
+function checkLastWindow(): void {
+  // After the window's own "closed" handlers (pageWindows forgets it there).
+  setImmediate(() => {
+    const pages = new Set(pageWindows.live());
+    const othersShown = BrowserWindow.getAllWindows().some(
+      (window) => !window.isDestroyed() && window !== splash && window.isVisible() && !pages.has(window),
+    );
+    if (othersShown) return;
+    const action = lastPageWindowAction({
+      platform: process.platform,
+      keepInTray: keepInTrayOnClose(),
+      ready,
+      quitting: leavingNow(),
+      pagesOpen: openPageWindows().length,
+    });
+    if (action === "keep-in-dock") prepareSpare();
+    else if (action === "keep-in-tray") {
+      void showAppTray();
+      prepareSpare();
+    } else if (action === "quit") app.quit();
+  });
+}
+
 function createWindow(route: string, documents: string[] = [], options: { load?: boolean; spare?: boolean } = {}): BrowserWindow {
   // Another window: the spare is not needed (and must not take its documents).
   if (!options.spare && spare && !spare.isDestroyed()) {
@@ -566,7 +696,9 @@ function createWindow(route: string, documents: string[] = [], options: { load?:
   // with the first window shown (the spare, hidden, brings it when taken).
   if (!options.spare) showDockIcon();
   const state = readWindowState();
-  const others = BrowserWindow.getAllWindows().filter((window) => window !== splash).length;
+  // The app's page windows only: a hidden helper window (the AI's browser)
+  // made the first page window a further one (./window-lifecycle.ts).
+  const others = openPageWindows().length;
   const window = new BrowserWindow({
     width: state.width,
     height: state.height,
@@ -580,7 +712,9 @@ function createWindow(route: string, documents: string[] = [], options: { load?:
     webPreferences: { ...securePreferences(), backgroundThrottling: !HIDDEN },
     paintWhenInitiallyHidden: true,
   });
-  if (state.maximized && others === 0) window.maximize();
+  // A hidden one (the spare, an automated run's) is maximized when it is
+  // shown, never as it is made: maximize() shows it (./remembered-maximize.ts).
+  maximizeAtCreation(window, { maximized: Boolean(state.maximized), first: others === 0, hidden: Boolean(options.spare) || HIDDEN });
   const contents = window.webContents;
   if (documents.length) {
     pendingByContents.set(contents.id, documents);
@@ -592,6 +726,9 @@ function createWindow(route: string, documents: string[] = [], options: { load?:
   });
   window.on("close", (event) => {
     rememberWindowState(window);
+    // What its page's "Leave" replays when it asks to stay (leavePrompts):
+    // the quit under way, or this close. Both already settled the edits.
+    leavePrompts.expect(contents.id, quitSettled ? replayQuit : () => replayClose(window));
     // Its page's edits settled before it goes (a quit has settled them all).
     if (quitSettled || closeSettled.has(contents.id) || !settlesEdits.has(contents.id)) return;
     event.preventDefault();
@@ -614,7 +751,9 @@ function createWindow(route: string, documents: string[] = [], options: { load?:
     reopenedByContents.delete(contents.id);
     settlesEdits.delete(contents.id);
     closeSettled.delete(contents.id);
+    leavePrompts.forget(contents.id);
   });
+  contents.on("did-navigate", () => leavePrompts.committed(contents.id));
   // A new document in the window: its page says again whether it takes
   // documents in place once it is there.
   contents.on("did-start-navigation", (details) => {
@@ -666,6 +805,21 @@ function showSplash(): void {
 // --- every page --------------------------------------------------------------
 
 function guardContents(contents: WebContents): void {
+  // The app's own pages only (its session). The shell's helpers that browse
+  // or print in sessions of their own -- the AI's web window
+  // (./agent-browser.ts), the print pages (./printer.ts) -- keep their own
+  // rules: these sent every link the AI followed in its web window, and every
+  // redirect of a page it opened (http to https, a sign-in), to the person's
+  // own browser, which came up by itself; and a page there with unsaved-form
+  // warnings put up "Changes may not be saved" from a window not on screen,
+  // its Stay calling off the app's quit.
+  if (contents.session !== session.defaultSession) {
+    contents.on("will-attach-webview", (event) => event.preventDefault());
+    // Nobody to ask in a helper's window: it leaves.
+    contents.on("will-prevent-unload", (event) => event.preventDefault());
+    contents.on("context-menu", (_event, params) => showContextMenu(contents, params));
+    return;
+  }
   const route = (url: string, event: { preventDefault(): void }) => {
     if (isAppUrl(url) && PRODUCT.surface === "office" && launch) {
       // MR Office: a page that leads off the office surface, or to a page
@@ -687,6 +841,8 @@ function guardContents(contents: WebContents): void {
   contents.on("will-redirect", (event) => {
     if (event.isMainFrame) route(event.url, event);
   });
+  // an AI window may not leave its own document: nothing it holds goes out (../vibe-frame-guard.ts)
+  guardWindowFrames(contents, () => launch?.webOrigin ?? "");
   contents.on("will-attach-webview", (event) => event.preventDefault());
   contents.setWindowOpenHandler(({ url }) => {
     // A page's own scratch window: a blank one it writes into (Docs Print,
@@ -713,23 +869,23 @@ function guardContents(contents: WebContents): void {
     }
     return { action: "deny" };
   });
+  // A page asking to stay (its edits not saved): the close, the quit or the
+  // document opened into it stays for now, and the person is asked on the
+  // window (a sheet, ../leave-prompt.ts): the rest of the app goes on
+  // meanwhile; Leave replays it. Only an unload with nothing recorded to
+  // replay (the page navigating on its own) is asked at once, as before.
   contents.on("will-prevent-unload", (event) => {
+    const verdict = leavePrompts.preventUnload(contents.id);
+    if (verdict === "leave") {
+      event.preventDefault();
+      return;
+    }
+    if (verdict === "asking") return;
     const owner = BrowserWindow.fromWebContents(contents);
-    const options = {
-      type: "question" as const,
-      buttons: [say("离开", "Leave"), say("留下", "Stay")],
-      defaultId: 1,
-      cancelId: 1,
-      message: say("更改可能尚未保存", "Changes may not be saved"),
-      detail: say("现在离开，尚未保存的更改可能会丢失。", "If you leave now, changes that haven't been saved may be lost."),
-    };
+    const options = leaveOptions();
     const choice = owner ? dialog.showMessageBoxSync(owner, options) : dialog.showMessageBoxSync(options);
     if (choice === 0) event.preventDefault();
-    else {
-      // Stay: the close or the quit is off; the next one settles again.
-      closeSettled.delete(contents.id);
-      quitCancelled();
-    }
+    else stayedOnPage(contents.id);
   });
   contents.on("context-menu", (_event, params) => showContextMenu(contents, params));
 }
@@ -739,6 +895,9 @@ function fromApp(event: Electron.IpcMainInvokeEvent): boolean {
   return Boolean(frame && frame === event.sender.mainFrame && isAppUrl(frame.url));
 }
 
+// An AI meeting note's computer sound (../system-audio.ts): the only display media this app gives.
+installSystemAudioBridge(fromApp);
+
 // --- documents from the system -------------------------------------------------
 
 /** ``into``: the window that asked (a document chosen in its sidebar's
@@ -747,6 +906,12 @@ function fromApp(event: Electron.IpcMainInvokeEvent): boolean {
 function openDocuments(paths: string[], into?: BrowserWindow | null): void {
   const documents = paths.filter((item) => fs.existsSync(item));
   if (!documents.length) return;
+  // Opened while the app quits: not into a window the quit closes; the app
+  // opens them once it has quit (./window-lifecycle.ts).
+  if (leavingNow()) {
+    if (!quittingToInstall() && !sessionEnding) relaunchAfterQuit(process.argv, documents);
+    return;
+  }
   for (const document of documents) countOpened(document);
   if (!ready) {
     pendingAtLaunch.push(...documents);
@@ -819,12 +984,30 @@ function handDocumentsTo(target: BrowserWindow, documents: string[], known: bool
     // 1.5 s of every document opened before its import began (MR Office
     
     if (covered) coverForDocument(target, documents);
+    // What is typed for a Word document from now on is held here until the
+    // page's own hold takes it (./handover-keys: a busy page handled the
+    // first keys before the hand-over, and they were lost).
+    if (handsOverWordDocument(documents)) handoverKeysOf(contents).start();
     contents.send("mrai:documents-opened");
     return;
   }
-  target.loadURL(appUrl(OPEN_ROUTE)).catch(() => {
-    // Stayed on the page (unsaved changes) or the load was replaced.
-  });
+  loadAskingToLeave(target, appUrl(OPEN_ROUTE));
+}
+
+/** ``url`` into ``target``; its page asking to stay first (unsaved changes)
+ * and the person choosing Leave loads it then (./leave-prompt.ts). */
+function loadAskingToLeave(target: BrowserWindow, url: string): void {
+  if (target.isDestroyed()) return;
+  const contents = target.webContents;
+  const id = contents.id;
+  const load = () => {
+    if (target.isDestroyed()) return;
+    leavePrompts.expect(id, load);
+    target.loadURL(url).catch(() => {
+      // Stayed on the page (unsaved changes) or the load was replaced.
+    }).finally(() => leavePrompts.settled(id, load));
+  };
+  load();
 }
 
 
@@ -880,12 +1063,33 @@ function bringForward(window: BrowserWindow): void {
   }
   if (window.isMinimized()) window.restore();
   showDockIcon();
+  maximizeAsShown(window);
   window.show();
   window.focus();
   if (process.platform === "darwin") app.focus({ steal: true });
 }
 
 const openFileTokens = new Map<string, { path: string; size: number; contentsId: number }>();
+
+/** Each page's hold of the keys typed for a Word document handed to it (./handover-keys). */
+const handoverKeyHolds = new Map<number, HandoverKeyHold>();
+function handoverKeysOf(contents: Electron.WebContents): HandoverKeyHold {
+  let hold = handoverKeyHolds.get(contents.id);
+  if (!hold) {
+    hold = handoverKeyHold(contents);
+    handoverKeyHolds.set(contents.id, hold);
+    const id = contents.id;
+    contents.once("destroyed", () => handoverKeyHolds.delete(id));
+  }
+  return hold;
+}
+
+/** The page's hold for the handed-over document has started: it takes what
+ * the app held since the hand-over (once; none if nothing was handed over). */
+ipcMain.handle("mrai:take-handover-keys", (event) => {
+  if (!fromApp(event)) return [];
+  return handoverKeyHolds.get(event.sender.id)?.take() ?? [];
+});
 
 ipcMain.handle("mrai:take-open-files", async (event, keep: unknown) => {
   if (!fromApp(event)) return [];
@@ -1041,11 +1245,57 @@ function quitWhenSettled(event: Electron.Event): void {
   });
 }
 
+function leaveOptions(): Electron.MessageBoxOptions {
+  return {
+    type: "question",
+    buttons: [say("离开", "Leave"), say("留下", "Stay")],
+    defaultId: 1,
+    cancelId: 1,
+    message: say("更改可能尚未保存", "Changes may not be saved"),
+    detail: say("现在离开，尚未保存的更改可能会丢失。", "If you leave now, changes that haven't been saved may be lost."),
+  };
+}
+
+/** Stay: the close or the quit is off; the next one settles again. */
+function stayedOnPage(contentsId: number): void {
+  closeSettled.delete(contentsId);
+  quitCancelled();
+}
+
+/** Each page's "Leave / Stay", asked on its window without holding the app
+ * (../leave-prompt.ts). */
+const leavePrompts = new LeavePrompts({
+  ask: async (contentsId) => {
+    const owner = BrowserWindow.getAllWindows().find((window) => !window.isDestroyed() && window.webContents.id === contentsId);
+    const options = leaveOptions();
+    const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
+    return response === 0;
+  },
+  stayed: stayedOnPage,
+});
+
+/** Leave, for a window whose close its page held: it closes (its edits were settled already). */
+function replayClose(window: BrowserWindow): void {
+  if (window.isDestroyed()) return;
+  closeSettled.add(window.webContents.id);
+  window.close();
+}
+
+/** Leave, for a quit a page held: the quit goes on (every page was settled already). */
+function replayQuit(): void {
+  quitSettling = false;
+  quitSettled = true;
+  markQuitUnderWay();
+  app.quit();
+}
+
 /** A page that asked to stay (its edits not saved): the quit is off, and the
  * next one settles again. */
 function quitCancelled(): void {
   quitSettling = false;
   quitSettled = false;
+  markQuitCancelled();
+  openWhatWaitedForQuit();
 }
 
 ipcMain.handle("mrai:documents-in-place", (event, takes: unknown, reopensFor: unknown) => {
@@ -1615,6 +1865,8 @@ function handleLink(url: string): void {
     linksAtLaunch.push(url);
     return;
   }
+  // A sign-in coming back while the app quits: nothing waits for it any more.
+  if (leavingNow()) return;
   const window = pageWindows.target();
   if (window) bringForward(window);
   const code = codeFromLink(url);
@@ -1820,6 +2072,17 @@ function startServices(known: Promise<void>, early: boolean): { spawned: Promise
     spawnedReject = reject;
   });
   spawned.catch(() => undefined);
+  // The last launch's services still running, their app gone (a crash, an
+  // End task): ended now, the web server's port freed for this launch
+  // (./service-leftovers.ts). Not waited on: the port's wait below sees it go.
+  void endLeftovers(launchRecordFile(), (line) => console.warn(`[classic] ${line}`));
+  /** Each process this launch starts, recorded once it holds the app's lock (another copy's record is never touched). */
+  const record = (name: string, child: ChildProcess) => {
+    const startedAt = Date.now();
+    const pid = child.pid;
+    if (!pid) return;
+    void known.then(() => recordProcess(launchRecordFile(), { name, pid, startedAt, group: process.platform !== "win32" }), () => undefined);
+  };
   const webReady = (async () => {
     const remembered = rememberedWebPort();
     launch = await withStableWebPort(await prepareLaunch(remembered), remembered);
@@ -1872,7 +2135,10 @@ function startServices(known: Promise<void>, early: boolean): { spawned: Promise
         ...(ready ? {} : { lateEnv: facts.then((known) => splitLateEnv(known.api, API_LATE_ENV).late) }),
         ready: { url: `${at.apiOrigin}/health` },
         timeoutMs: 300_000,
-        onSpawn: (child) => children.push({ name: "api", child, log: "" }),
+        onSpawn: (child) => {
+          children.push({ name: "api", child, log: "" });
+          record("api", child);
+        },
       },
     );
     const webEntry = path.join(where.webDir, "desktop-server.mjs");
@@ -1885,6 +2151,7 @@ function startServices(known: Promise<void>, early: boolean): { spawned: Promise
       onSpawn: (child) => {
         children.push({ name: "web", child, log: "" });
         recordWebServer(child.pid, at.webPort);
+        record("web", child);
       },
     });
     apiStarting.catch(() => undefined);
@@ -1925,16 +2192,27 @@ function startServices(known: Promise<void>, early: boolean): { spawned: Promise
 }
 
 function watchService(service: Service): void {
-  service.child.once("exit", (code) => {
-    // A stop this app asked for (a Windows quit asks the API first, before
-    // it is marked quitting: ./service-stops.ts) is not a crash.
-    if (quitting || stopWasAsked(service)) return;
+  service.child.once("exit", (code, signal) => {
+    // A stop this app asked for (./service-stops.ts), or any end while the
+    // app is leaving (before-quit, will-quit, the session ending), is not a
+    // crash; nor is a clean end (./service-exit-policy.ts).
+    const action = serviceExitAction({
+      leaving: quitting || leavingNow(),
+      askedToStop: stopWasAsked(service),
+      code,
+      signal,
+      somethingShown: somethingShown(),
+    });
+    if (action === "ignore") {
+      if (!quitting && !leavingNow() && !stopWasAsked(service)) console.error(`[classic] ${service.name} ended (${signal ?? code})`);
+      return;
+    }
     countUsage("service_crashes");
-    void serviceStopped(service.name, code);
+    serviceStopped(service.name, signal ?? code, action);
   });
 }
 
-async function serviceStopped(name: string, code: number | null): Promise<void> {
+function serviceStopped(name: string, code: number | string | null, action: Exclude<ServiceExitAction, "ignore">): void {
   console.error(`[classic] ${name} stopped (${code})`);
   if (HIDDEN) {
     app.quit();
@@ -1942,23 +2220,27 @@ async function serviceStopped(name: string, code: number | null): Promise<void> 
   }
   // Nothing of the app on screen (started in the background at login, or
   // every window closed): started again quietly, in the background, so the
-  // next file opened finds the services ready instead of a dialog nobody
+  // next file opened finds the services ready instead of a notice nobody
   
-  if (!somethingShown() && restartQuietly()) return;
-  const choice = await dialog.showMessageBox({
-    type: "error",
-    buttons: [say("重新启动", "Restart"), say("退出", "Quit")],
-    defaultId: 0,
-    message: say(`${appName()} 的后台服务意外停止了`, `A background part of ${appName()} stopped`),
-    detail: say(
-      `「${name}」已退出（${code ?? "?"}）。重新启动后会回到刚才打开的文件，已保存的内容不会丢失。日志在：${app.getPath("logs")}`,
-      `"${name}" exited (${code ?? "?"}). Restarting returns you to your pages; saved work is kept. Logs: ${app.getPath("logs")}`,
+  if (action === "restart-quietly" && restartQuietly()) return;
+  showServiceStoppedNotice(name, code);
+}
+
+/** A notice the person can dismiss (never a modal dialog): clicking it restarts the app. */
+function showServiceStoppedNotice(name: string, code: number | string | null): void {
+  if (!Notification.isSupported()) return;
+  const notice = new Notification({
+    title: say(`${appName()} 的后台服务停止了`, `A background part of ${appName()} stopped`),
+    body: say(
+      `「${name}」已退出（${code ?? "?"}）。点这里重新启动，已保存的内容不会丢失。`,
+      `"${name}" exited (${code ?? "?"}). Click to restart; saved work is kept.`,
     ),
   });
-  if (choice.response === 0) {
+  notice.on("click", () => {
     app.relaunch();
-  }
-  app.quit();
+    app.quit();
+  });
+  notice.show();
 }
 
 /** Whether any window of the app is on screen (not the spare, which waits
@@ -2000,6 +2282,12 @@ let apiAskedToStop = false;
 /** How long a quit waits for the API to stop on its own (Windows). */
 const API_STOP_MS = 7_000;
 
+/** Where this launch records the processes it starts (./service-leftovers.ts). */
+const launchRecordFile = () => path.join(app.getPath("userData"), "launch-processes.json");
+
+/** How long after the quit's SIGTERM what still runs of the services is killed (macOS, Linux). */
+const REAP_AFTER_MS = 8_000;
+
 function stopServices(): void {
   quitting = true;
   stopVibeChecker?.();
@@ -2007,6 +2295,13 @@ function stopServices(): void {
   for (const service of [web, api]) if (service) stopService(service);
   // Quit while the API was still starting: it goes as soon as it has.
   if (!api && apiStarting) void apiStarting.then(stopService, () => undefined);
+  // macOS, Linux: the SIGTERM's last step, the whole group's SIGKILL, by a
+  // reaper that outlives the app (its own timer died with it). Windows ended
+  // the trees outright (taskkill /T /F).
+  reapLater(
+    [web, api].filter((service): service is Service => Boolean(service?.child.pid)).map((service) => ({ pid: service.child.pid as number, group: true })),
+    REAP_AFTER_MS,
+  );
 }
 
 /** The app menu, in the app's language (built again when it changes). */
@@ -2105,6 +2400,12 @@ async function configureSession(ses: Session): Promise<void> {
     ),
   );
   ses.setDevicePermissionHandler(() => false);
+  // getDisplayMedia: only an AI meeting note's computer sound, asked for by the page first (no screen is shared)
+  ses.setDisplayMediaRequestHandler((request, callback) => {
+    const requester = request.frame ? webContents.fromFrame(request.frame) : undefined;
+    if (isAppUrl(request.securityOrigin) && answerSystemAudioRequest(request, callback, requester?.id)) return;
+    callback({});
+  });
   // Exports: the save dialog starts at the file the window opened (saving
   // back over it, after the system asks to replace), else in Documents.
   ses.on("will-download", (_event, item, contents) => {
@@ -2143,6 +2444,8 @@ function pinOfficeSurface(ses: Session): void {
 {
   // Before the app is ready, as Electron requires (./instant-view.ts).
   registerInstantScheme();
+  // no DNS prefetching, sandboxed frames in processes of their own (../vibe-frame-guard.ts)
+  applyWindowFrameSwitches(app);
   app.setName(APP_RUNTIME_NAME);
   // Its own folder: never the online app's (cookies, window state, data).
   // An unpackaged run (automated checks, benchmarks), or a packed test build
@@ -2201,21 +2504,32 @@ function pinOfficeSurface(ses: Session): void {
     if (links.length || documents.length) return;
     // The login's background start, the app already running: nothing to do.
     if (args.includes(BACKGROUND_ARG)) return;
-    // Started again with nothing to open: this app comes forward.
-    const window = pageWindows.target();
-    if (window) bringForward(window);
-    else if (ready) openHomeWindow();
+    // Started again with nothing to open: this app comes forward -- once it
+    // is ready, when it is still starting in the background; once it has
+    // quit, when it is quitting (./window-lifecycle.ts).
+    reopenApp({ relaunch: argv });
   });
+  // A quit begins (../quit-state.ts): a page asking to stay calls it off (quitCancelled).
+  app.on("before-quit", markQuitUnderWay);
   app.on("before-quit", quitWhenSettled);
   // Every window closed (each page settled or its person chose to leave):
   // only now do the services stop.
   app.on("will-quit", (event) => {
     // No AI app reaches a quitting app: its endpoint and discovery file go first.
     aiScreen.stop();
+    // The tray icon goes now, not when the process ends (Windows left it in
+    // the notification area until the pointer passed over it, and it could
+    // still open a window while the services stopped).
+    destroyTray();
+    // Opened again while it quit: once it has.
+    relaunchIfAsked();
     // Windows has no SIGTERM: the API is asked to stop and given a moment,
     // so its shutdown runs as on macOS (the launch cache is kept there:
     // ./launch-cache.ts) instead of a forced kill.
-    if (process.platform === "win32" && api && launch && !apiAskedToStop) {
+    // Not when an update's installer is about to replace the app: it ends
+    // whatever still runs from the app's folder 1-2 s after the quit (and
+    // the services' files must be free for it), so they are ended at once.
+    if (process.platform === "win32" && api && launch && !apiAskedToStop && !quittingToInstall()) {
       apiAskedToStop = true;
       event.preventDefault();
       const service = api;
@@ -2230,33 +2544,38 @@ function pinOfficeSurface(ses: Session): void {
     }
     stopServices();
   });
+  setReopenInBackground(() => noteReopenInBackground(app.getPath("userData")));
   setSettleBeforeInstall(async () => {
     await settleEdits(BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed()).map((window) => window.webContents));
     quitSettled = true;
   });
   // Ended by a signal (a launcher, a terminal): the same orderly quit.
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => app.quit());
-  app.on("before-quit", () => {
-    leaving = true;
+  // The system ending the session (shutdown, sign-out, an installer closing
+  // the app) ends the services too, before any quit of the app's own: their
+  // ends are not crashes (./service-exit-policy.ts).
+  void app.whenReady().then(() => powerMonitor.on("shutdown", () => {
+    sessionEnding = true;
+  }));
+  app.on("browser-window-created", (_event, window) => {
+    window.on("session-end", () => {
+      sessionEnding = true;
+    });
+    // The last page window gone, or the last other window on screen hidden
+    // or closed: the app stays in the Dock or the tray, or quits.
+    window.on("closed", checkLastWindow);
+    window.on("hide", checkLastWindow);
   });
-  app.on("window-all-closed", () => {
-    // macOS keeps the app (and its services) until Quit, like a document app.
-    if (process.platform === "darwin") {
-      prepareSpare();
-      return;
-    }
-    // Windows keeps it in the tray, unless the person turned that off
-    // (./tray.ts): opened again, it is there at once.
-    if (keepInTrayOnClose()) {
-      void showAppTray();
-      prepareSpare();
-      return;
-    }
-    app.quit();
-  });
+  // macOS keeps the app (and its services) until Quit, like a document app;
+  // Windows keeps it in the tray, unless the person turned that off
+  // (./tray.ts): opened again, it is there at once. Without a listener
+  // Electron would quit here itself; checkLastWindow decides.
+  app.on("window-all-closed", checkLastWindow);
+  // The Dock: the spare, a page window not on screen, or a new one; before
+  // the app is ready (a start in the background), its window at the ready.
   app.on("activate", () => {
-    if (!ready || takeSpare()) return;
-    if (!BrowserWindow.getAllWindows().some((window) => window !== splash)) createWindow(HOME_ROUTE);
+    const live = spare && !spare.isDestroyed() ? spare : null;
+    reopenApp({ visible: openPageWindows().some((window) => window !== live && window.isVisible() && !window.isMinimized()) });
   });
 
   // macOS: the services are spawned now, as this code loads, not at the
@@ -2284,6 +2603,13 @@ function pinOfficeSurface(ses: Session): void {
   }
 
   void app.whenReady().then(async () => {
+    // Errors the process guards caught (./process-guards.ts, installed by
+    // ./entry.ts) are written beside the services' logs, never shown.
+    try {
+      setProcessGuardLog(path.join(app.getPath("logs"), "main-errors.log"));
+    } catch {
+      // No logs folder: they stay in memory (bounded).
+    }
     // One app per data folder: the lock lives in it, so another copy of the
     // app on the disk (an older one, the other processor's build, a mounted
     // disk image) that the system starts for a document finds this one too.
@@ -2297,6 +2623,9 @@ function pinOfficeSurface(ses: Session): void {
       app.quit();
       return;
     }
+    // The update's installer opened this launch, the app having been in its
+    // tray when the update installed: in the tray again (Windows).
+    reopenedInBackground = process.platform === "win32" && takeReopenInBackground(app.getPath("userData"), process.argv);
     if (!services) where = layout();
     // Linux: the AppImage's desktop entry and icons, the sign-in link scheme
     // (./linux-desktop.ts); off the launch's path.
@@ -2375,7 +2704,17 @@ function pinOfficeSurface(ses: Session): void {
       failed = true;
       const detail = error instanceof Error ? error.message : String(error);
       console.error(`[classic] could not start: ${detail}`);
-      if (!HIDDEN) {
+      // A dialog only for a launch the person waits for: not for the
+      // login's start in the background (a modal error at login for an app
+      // nobody opened; the next opening tries again and says why), nor while
+      // the app quits (a service still starting ends with the quit).
+      const notice = startFailureNotice({
+        hidden: HIDDEN,
+        quitting: leavingNow(),
+        background,
+        openedSince: somethingShown() || openAtReady.pending(),
+      });
+      if (notice === "dialog") {
         await dialog.showMessageBox({
           type: "error",
           message: say(`${appName()} 无法启动`, `${appName()} could not start`),
@@ -2402,7 +2741,22 @@ function pinOfficeSurface(ses: Session): void {
     if (printerEnabled()) void startPrinter(launch!);
     // The AI's windows checked, and shared windows' actions run, in this app's Chromium (./vibe-checker.ts).
     // In a process of its own, with the site checker's network rules (./vibe-checker-process.ts).
-    if (vibeCheckerEnabled()) stopVibeChecker = startVibeCheckerProcess(launch!, where.vibeRuntimeDir, where.pyodideDir);
+    if (vibeCheckerEnabled()) {
+      stopVibeChecker = startVibeCheckerProcess(launch!, where.vibeRuntimeDir, where.pyodideDir, {
+        onStart: (child) => {
+          if (child.pid) recordProcess(launchRecordFile(), { name: "window checker", pid: child.pid, startedAt: Date.now() });
+        },
+        endTree: (child) => {
+          // Its own Chromium's processes with it; then, should it not go on SIGTERM, a SIGKILL later.
+          if (!child.pid) return;
+          if (process.platform === "win32") endProcessTree({ pid: child.pid });
+          else {
+            child.kill();
+            reapLater([{ pid: child.pid }], REAP_AFTER_MS);
+          }
+        },
+      });
+    }
     void startAgentControl(launch!);
     ready = true;
     installAppMenu();
@@ -2428,7 +2782,9 @@ function pinOfficeSurface(ses: Session): void {
       const route = launchDocuments.length ? openRouteFor(launchDocuments) : made.route;
       if (!made.window.isDestroyed()) void made.window.loadURL(appUrl(route));
     } else if (launchDocuments.length) createWindow(openRouteFor(launchDocuments), launchDocuments);
-    else if (!background) createWindow(HOME_ROUTE);
+    // Started in the background and opened meanwhile (the tray's Open, the
+    // app's icon again, the Dock): its window now.
+    else if (openAtReady.take() || !background) createWindow(HOME_ROUTE);
     // Started in the background at login: the spare home window, made once
     // the API's start has settled, as after the last window has closed. The
     // first document opened after login then goes to a loaded notebook

@@ -103,6 +103,11 @@ export interface PageLocateTarget {
 
 
 
+  meetingLine?: number | null;
+  
+
+
+
 
 
 
@@ -121,14 +126,20 @@ interface PendingEntry {
 
 const pendingByPageId = new Map<string, PendingEntry>();
 
+/** Kill switch (on): a cell or range named by its sheet's id alone (an embed's address) is a place. */
+const LOCATE_CELL_BY_SHEET_ID = true;
+
 function normalizeLocateCell(
   cell: PageLocateCell | null | undefined,
 ): PageLocateCell | null {
   if (!cell || typeof cell !== "object") return null;
   const sheet = typeof cell.sheet === "string" ? cell.sheet.trim() : "";
   const ref = typeof cell.ref === "string" ? cell.ref.trim().toUpperCase() : "";
-  if (!sheet || !ref) return null;
   const sheetId = typeof cell.sheetId === "string" && cell.sheetId.trim() ? cell.sheetId.trim() : null;
+  // A place is a range on a sheet named by its name or by its id: an embed's address names the sheet by id only
+  // (locateTargetForAddress), and was read as no place at all -- double-clicking a range embed opened the workbook
+  
+  if (!ref || (!sheet && !(LOCATE_CELL_BY_SHEET_ID && sheetId))) return null;
   return sheetId ? { sheet, ref, sheetId } : { sheet, ref };
 }
 
@@ -202,6 +213,9 @@ export function requestPageLocate(target: PageLocateTarget): PageLocateRequest |
   if (Number.isInteger(target.pdfPage) && Number(target.pdfPage) >= 1) {
     request.pdfPage = Number(target.pdfPage);
   }
+  if (Number.isInteger(target.meetingLine) && Number(target.meetingLine) >= 1) {
+    request.meetingLine = Number(target.meetingLine);
+  }
   if (target.announceMiss) request.announceMiss = true;
   const entry = { request, expiresAt: Date.now() + PENDING_TTL_MS };
   pendingByPageId.set(pageId, entry);
@@ -249,9 +263,16 @@ export function pageLocateHasTarget(target: Omit<PageLocateTarget, "pageId">): b
       normalizeTableRange(target.table) ||
       (Number.isInteger(target.slideIndex) && Number(target.slideIndex) >= 0) ||
       Boolean(target.slideId?.trim()) ||
-      (Number.isInteger(target.pdfPage) && Number(target.pdfPage) >= 1),
+      (Number.isInteger(target.pdfPage) && Number(target.pdfPage) >= 1) ||
+      (Number.isInteger(target.meetingLine) && Number(target.meetingLine) >= 1),
   );
 }
+
+/**
+ * A meeting block's own event for a transcript line (the block's `MEETING_CITE_EVENT`): its Transcript tab opens
+ * at the lines `refs` (0-based) name, flashed. The same name the meeting block listens to.
+ */
+export const MEETING_LINE_CITE_EVENT = "mrai:meeting-cite";
 
 /** Shortest block text the snippet's head may stand for on its own. */
 const SNIPPET_HEAD_BLOCK_MIN = 6;
@@ -453,6 +474,8 @@ export interface LocatorForLocate {
     page_number?: number;
     line?: string | null;
     first_line?: number;
+     
+    transcript_line?: number;
   } | null;
 }
 
@@ -471,7 +494,15 @@ export function locateTargetForLocator(
     announceMiss: true,
   };
   const anchor = locator.anchor;
-  if (anchor?.kind === "code_lines") {
+  if (anchor?.kind === "meeting_line") {
+    // the line in the meeting's transcript: the block opens its Transcript tab there (no paragraph of the page)
+    if (Number.isInteger(anchor.transcript_line) && Number(anchor.transcript_line) >= 1) {
+      target.meetingLine = Number(anchor.transcript_line);
+      target.blockId = null;
+      target.paragraphIndex = null;
+      target.snippet = null;
+    }
+  } else if (anchor?.kind === "code_lines") {
     // A code page's own line wins over the source's snippet, which may be
     // another line of the same read.
     if (Number.isInteger(anchor.first_line) && Number(anchor.first_line) >= 1) {

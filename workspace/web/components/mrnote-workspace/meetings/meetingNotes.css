@@ -1,4 +1,4 @@
-
+ 
 
 .mr-meeting {
   margin: 10px 0;
@@ -236,7 +236,7 @@ input.mr-meeting__title {
   gap: 6px;
   cursor: pointer;
 }
-
+ 
 .mr-meeting__parts {
   padding: 2px 16px 8px;
 }
@@ -395,7 +395,7 @@ input.mr-meeting__title {
   cursor: pointer;
 }
 
-
+ 
 .mr-meeting__failure {
   display: flex;
   flex-wrap: wrap;
@@ -426,7 +426,7 @@ input.mr-meeting__title {
   text-underline-offset: 2px;
 }
 
-
+ 
 .mr-meeting {
   --mr-meeting-accent: var(--user-theme-accent, var(--console-accent, #0a7d72));
   --mr-meeting-muted: var(--console-text-secondary, #5c6f6c);
@@ -510,7 +510,7 @@ input.mr-meeting__title {
   color: #ff8589;
 }
 
-
+ 
 /* the meeting page's properties: 活动 / 已归档到 / 日期 / 参会人员 */
 .mr-meeting__props {
   display: grid;
@@ -780,7 +780,7 @@ input.mr-meeting__title {
 @media (prefers-reduced-motion: reduce) {
   .mr-meeting__icon--button { transition: none; }
 }
-
+ 
 .mr-meeting__part .mr-meeting__placeholder {
   position: relative;
   min-height: 4.6em;
@@ -840,7 +840,7 @@ input.mr-meeting__title {
   display: none;
 }
 
-
+ 
 .mr-meeting__note--action {
   align-items: center;
   justify-content: space-between;
@@ -849,7 +849,7 @@ input.mr-meeting__title {
   flex: 1 1 220px;
   min-width: 0;
 }
-
+ 
 .mr-meeting__gap {
   margin: 4px 4px;
   padding: 4px 10px;
@@ -873,7 +873,7 @@ input.mr-meeting__title {
   }
 }
 
-
+ 
 .mr-meeting:has(> .mr-meeting__chrome .mr-meeting__draft) > .mr-meeting__parts > .mr-meeting__part[data-mr-meeting-part="summary"] {
   display: none;
 }
@@ -960,7 +960,7 @@ input.mr-meeting__title {
   color: var(--office-text-muted, var(--console-text-secondary, #555));
 }
 
-
+ 
 .mr-meeting__pill {
   display: inline-flex;
   align-items: center;
@@ -1224,7 +1224,7 @@ input.mr-meeting__title {
   color: var(--console-text-primary, #0f172a);
 }
 
-
+ 
 /* the meeting page (a page of variant "meeting", laid out without paper): no card around it, the title as the page's
    own, the properties in one row, the content open in the page */
 .mr-meeting[data-meeting-mode="page"] {
@@ -1319,7 +1319,7 @@ input.mr-meeting__title {
   color: var(--mr-meeting-muted);
   font-size: 13px;
 }
-
+ 
 .mr-meeting__share--ask {
   margin: 6px 14px 2px;
   padding: 8px 12px;
@@ -1380,7 +1380,7 @@ input.mr-meeting__title {
   font-size: 12.5px;
 }
 
-
+ 
 .mr-meeting-bar__hold {
   border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
   border-radius: 999px;

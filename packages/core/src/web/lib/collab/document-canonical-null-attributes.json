@@ -145,7 +145,8 @@
       "source"
     ],
     "bookmarkPoint": [
-      "name"
+      "name",
+      "roomMarks"
     ],
     "rangePermission": [
       "columnFirst",
@@ -153,7 +154,8 @@
       "edge",
       "editor",
       "editorGroup",
-      "permissionId"
+      "permissionId",
+      "roomMarks"
     ],
     "taskList": [
       "block_id",
@@ -249,6 +251,7 @@
       "pictureStyle",
       "pictureVisualFormattingEditable",
       "relativeHeight",
+      "roomMarks",
       "size_bytes",
       "source",
       "src",
@@ -260,6 +263,7 @@
       "widthPercent"
     ],
     "documentMedia": [
+      "attachmentId",
       "block_id",
       "poster",
       "source",
@@ -318,6 +322,9 @@
       "trackObjectDeletion",
       "trackObjectInsertion"
     ],
+    "sourcePageBreak": [
+      "roomMarks"
+    ],
     "codeBlock": [
       "block_id",
       "filename",
@@ -349,6 +356,7 @@
       "tableLayoutPolicy",
       "tableLayoutType",
       "tablePositioning",
+      "tableRightToLeft",
       "tableShading",
       "tableStyleTheme",
       "trackTableFormatting"
@@ -415,6 +423,8 @@
       "mathDisplay",
       "mathJustification",
       "mathStyle",
+      "oleBox",
+      "roomMarks",
       "runStyle",
       "trackObjectDeletion",
       "trackedInsertion"
@@ -498,6 +508,7 @@
       "floatAnchor",
       "outlineAlign",
       "outlineDash",
+      "roomMarks",
       "source",
       "textAlign",
       "trackObjectDeletion",
@@ -521,6 +532,7 @@
       "categories",
       "chartSubtype",
       "data",
+      "roomMarks",
       "series",
       "source",
       "trackObjectDeletion",
@@ -577,6 +589,7 @@
     "footnoteRef": [
       "customMark",
       "noteId",
+      "roomMarks",
       "trackObjectDeletion",
       "trackedInsertion"
     ],
@@ -586,6 +599,7 @@
     ],
     "citation": [
       "nativeFieldAuthority",
+      "roomMarks",
       "segments",
       "sourceId"
     ],
@@ -595,18 +609,23 @@
       "source"
     ],
     "crossRef": [
+      "commentRanges",
       "referenceTo",
+      "roomMarks",
       "runStyle",
       "targetAnchorId"
     ],
     "documentField": [
+      "commentRanges",
       "preservedField",
+      "roomMarks",
       "runStyle",
       "trackObjectDeletion",
       "trackedInsertion"
     ],
     "mergeField": [
       "condition",
+      "roomMarks",
       "runStyle"
     ],
     "ruby": [
@@ -615,6 +634,7 @@
       "fontFamily",
       "fontSize",
       "offset",
+      "roomMarks",
       "runStyle"
     ],
     "caption": [
@@ -649,6 +669,36 @@
       "textBoxShadow",
       "trackObjectDeletion",
       "trackObjectInsertion"
+    ],
+    "mrLink": [
+      "roomMarks"
+    ],
+    "mrMirror": [
+      "align",
+      "block_id",
+      "scale",
+      "source"
+    ],
+    "mrCoedit": [
+      "align",
+      "block_id",
+      "scale",
+      "source"
+    ],
+    "mrLiveField": [
+      "roomMarks"
+    ],
+    "mrMention": [
+      "roomMarks"
+    ],
+    "mrButton": [
+      "block_id"
+    ],
+    "mrMeetingNotes": [
+      "block_id"
+    ],
+    "mrMeetingCite": [
+      "roomMarks"
     ]
   },
   "marks": {

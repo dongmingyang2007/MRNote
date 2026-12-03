@@ -381,16 +381,12 @@ export function installPopoverFit(): void {
     scrolled.clear();
     for (const menu of [...menus]) {
       if (!menu.isConnected) {
-        menus.delete(menu);
-        resizes?.unobserve(menu);
+        forget(menu);
         continue;
       }
       if (!whole && (dormant.has(menu) || !moved.includes(menu))) continue;
       dormant.delete(menu);
-      if (!fit(menu)) {
-        menus.delete(menu);
-        resizes?.unobserve(menu);
-      }
+      if (!fit(menu)) forget(menu);
     }
   };
   const schedule = () => {
@@ -418,16 +414,46 @@ export function installPopoverFit(): void {
     if (frame || scrolled.size === 0) return;
     frame = window.requestAnimationFrame(run);
   };
+  const onViewportScroll = () => scheduleScroll(null);
+  // an anchor scrolled under its open menu
+  const onScroll = (event: Event) => {
+    if (event.target instanceof Node && [...menus].some((menu) => menu.contains(event.target as Node))) return;
+    scheduleScroll(event.target);
+  };
   const resizes =
     typeof ResizeObserver === "undefined"
       ? null
       : // content arriving late (a list that loads) changes what fits; our
         // own bound settles at the same size on the next pass, so it stops
         new ResizeObserver(schedule);
+  // The window and viewport are listened to only while a menu is watched: a
+  // listener kept the page's menus alive after the window holding them had
+  
+  // stayed in `menus`, reached from the visual viewport's resize listener).
+  let listening = false;
+  const listen = (on: boolean) => {
+    if (listening === on) return;
+    listening = on;
+    const method = on ? "addEventListener" : "removeEventListener";
+    window[method]("resize", schedule, { passive: true } as AddEventListenerOptions);
+    window.visualViewport?.[method]("resize", schedule, { passive: true } as AddEventListenerOptions);
+    window.visualViewport?.[method]("scroll", onViewportScroll, { passive: true } as AddEventListenerOptions);
+    window[method]("scroll", onScroll, { capture: true, passive: true } as AddEventListenerOptions);
+  };
+  const forget = (menu: HTMLElement) => {
+    menus.delete(menu);
+    scrolled.delete(menu);
+    resizes?.unobserve(menu);
+    if (menus.size === 0) listen(false);
+  };
+  // whether a menu was added since the mutation callback last looked
+  let grew = false;
   const track = (element: HTMLElement) => {
     if (menus.has(element)) return;
+    grew = true;
     menus.add(element);
     resizes?.observe(element);
+    listen(true);
   };
   const look = (node: Node, depth: number) => {
     if (!(node instanceof HTMLElement)) return;
@@ -436,8 +462,9 @@ export function installPopoverFit(): void {
     for (const child of node.children) look(child, depth + 1);
   };
   const mutations = new MutationObserver((records) => {
-    const before = menus.size;
+    grew = false;
     let changed = false;
+    let removed = false;
     for (const record of records) {
       if (record.type === "attributes") {
         if (record.target instanceof HTMLElement && isCandidate(record.target)) {
@@ -448,8 +475,14 @@ export function installPopoverFit(): void {
         continue;
       }
       for (const node of record.addedNodes) look(node, 0);
+      if (record.removedNodes.length > 0) removed = true;
     }
-    if (changed || menus.size !== before) schedule();
+    // a menu taken out of the page (its window closed) is let go now, not at
+    // the next pass: a placed menu asks for none
+    if (removed) {
+      for (const menu of [...menus]) if (!menu.isConnected) forget(menu);
+    }
+    if (changed || grew) schedule();
   });
   mutations.observe(document.documentElement, {
     childList: true,
@@ -457,15 +490,6 @@ export function installPopoverFit(): void {
     attributes: true,
     attributeFilter: ["hidden", "data-state", "open"],
   });
-  window.addEventListener("resize", schedule, { passive: true });
-  window.visualViewport?.addEventListener("resize", schedule, { passive: true });
-  window.visualViewport?.addEventListener("scroll", () => scheduleScroll(null), { passive: true });
-  // an anchor scrolled under its open menu
-  const onScroll = (event: Event) => {
-    if (event.target instanceof Node && [...menus].some((menu) => menu.contains(event.target as Node))) return;
-    scheduleScroll(event.target);
-  };
-  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
   again = schedule;
   for (const element of document.querySelectorAll(CANDIDATE_SELECTOR)) {
     if (isCandidate(element)) track(element);

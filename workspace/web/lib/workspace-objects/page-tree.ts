@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiPost } from "@/lib/api";
 
 export interface TreePage {
@@ -16,6 +19,12 @@ export interface TreeRow<T> {
   children: number;
 }
 
+/**
+ * `pages` in tree order: each page followed by its children (in the list's
+ * own order). A page whose parent is not in the list (in a folder, another
+ * owner's group, not readable) is drawn at the top level, where it is in
+ * the list. A parent loop (never written by the server) is drawn flat.
+ */
 export function treeOrder<T extends TreePage>(pages: readonly T[], closed: ReadonlySet<string> = new Set()): TreeRow<T>[] {
   const present = new Set(pages.map((page) => page.id));
   const under = new Map<string, T[]>();

@@ -36,6 +36,12 @@ import { officeTextOutlineLineOfFields, type OfficeTextOutlineLine } from "./off
 import { officeDashUnits } from "./office-stroke-dash";
 import { officeFaceIsEastAsian } from "./office-fonts/office-east-asian-faces";
 import { fontScriptClusters } from "../components/office-ribbon/officeFontScriptSlots";
+import {
+  normalizeRunScriptFaces,
+  presentationRunsInDisplayFaces,
+  runScriptFacesEqual,
+  type RunScriptFaces,
+} from "./presentation-run-script-faces";
 
 /** A theme colour on a run: its slot, Office's modifiers, and the RGB it resolved to. */
 export interface RunColorScheme {
@@ -161,6 +167,17 @@ export interface RunStyle {
    * meaning.
    */
   themeFontRole?: "heading" | "body";
+  /**
+   * The faces the run's East Asian (`ea`) and complex-script (`cs`) words
+   * draw from, where `fontFamily` is its Latin slot's face (PPTX reading row
+   * 1053; DrawingML's `a:latin` / `a:ea` / `a:cs`, the shape of a table
+   * cell's `scriptFaces`). Each character draws from the slot of its script
+   * (`presentationRunFacePieces`); a slot the run does not state draws in
+   * `fontFamily`. The font box sets a Latin face on `fontFamily` alone and
+   * keeps these, as PowerPoint writes `a:latin` and leaves `a:ea`. Kept only
+   * beside a `fontFamily`.
+   */
+  scriptFaces?: RunScriptFaces;
   /**
    * Which of its list level's formatting the run's FILE leaves to the level
    * (PPTX reading row 518): those keys follow Increase / Decrease List Level
@@ -400,7 +417,16 @@ export interface RunNormalizationOptions {
   readonly maxRuns?: number;
   /** Per-run text cap; `MAX_RUN_TEXT_LENGTH` when omitted. */
   readonly maxTextLength?: number;
+  /**
+   * Keep an explicit `false` of bold, italic, underline and strike: a run stating "not bold" (`a:rPr@b="0"`, as the
+   * import reads it) over a bold level, layout or master. A deck's load passes it (consistency recon K6); every
+   * other caller -- the spreadsheet's and the document's shapes among them -- drops it as before.
+   */
+  readonly keepExplicitFalse?: boolean;
 }
+
+/** The flags whose explicit `false` a deck keeps (`RunNormalizationOptions.keepExplicitFalse`). */
+export const RUN_FALSE_KEPT_KEYS = ["bold", "italic", "underline", "strike"] as const;
 
 /**
  * A curated, whitelisted per-run font family. Like the deck-theme whitelist, each
@@ -742,6 +768,11 @@ export function normalizeRunStyle(
   for (const key of BOOLEAN_STYLE_KEYS) {
     if (record[key] === true) style[key] = true;
   }
+  if (options?.keepExplicitFalse) {
+    for (const key of RUN_FALSE_KEPT_KEYS) {
+      if (record[key] === false) style[key] = false;
+    }
+  }
   // Mutually-exclusive baselines: never persist both. Superscript wins.
   if (style.superscript && style.subscript) delete style.subscript;
   // Font dialog > Underline Style / Double Strikethrough: every DrawingML
@@ -800,6 +831,8 @@ export function normalizeRunStyle(
   if (typeof record.fontFamily === "string" && record.fontFamily.trim()) {
     style.fontFamily = record.fontFamily.slice(0, 200);
     if (record.themeFontRole === "heading" || record.themeFontRole === "body") style.themeFontRole = record.themeFontRole;
+    const scriptFaces = normalizeRunScriptFaces(record.scriptFaces);
+    if (scriptFaces) style.scriptFaces = scriptFaces;
   }
   if (
     typeof record.symbolFont === "string" && record.symbolFont.trim() && record.symbolFont.length <= 64 &&
@@ -878,6 +911,7 @@ export function runStyleEquals(a: RunStyle | undefined, b: RunStyle | undefined)
     (left.fontSize ?? undefined) === (right.fontSize ?? undefined) &&
     (left.fontFamily ?? undefined) === (right.fontFamily ?? undefined) &&
     (left.themeFontRole ?? undefined) === (right.themeFontRole ?? undefined) &&
+    runScriptFacesEqual(left.scriptFaces, right.scriptFaces) &&
     (left.symbolFont ?? undefined) === (right.symbolFont ?? undefined) &&
     (left.textOutline ?? undefined) === (right.textOutline ?? undefined) &&
     (left.textOutlineWidthPt ?? undefined) === (right.textOutlineWidthPt ?? undefined) &&
@@ -1023,6 +1057,21 @@ export function isFlatEquivalentRuns(
  * flat-equivalent (≤1 styled-less run) collapses to `undefined` so a block
  * without real inline structure stays a flat-text block (byte-stable).
  */
+/**
+ * {@link normalizeRuns} as the runs are DRAWN: a run stating script faces
+ * (reading row 1053) cut into the pieces it draws, each of one `fontFamily`
+ * (`presentationRunsInDisplayFaces`). What every painter and measurer of a
+ * text body reads; the model, the editing commands and the save keep
+ * {@link normalizeRuns}.
+ */
+export function normalizeDisplayRuns(
+  value: unknown,
+  options?: RunNormalizationOptions,
+): TextRun[] | undefined {
+  const runs = normalizeRuns(value, options);
+  return runs ? [...presentationRunsInDisplayFaces(runs)] : runs;
+}
+
 export function normalizeRuns(
   value: unknown,
   options?: RunNormalizationOptions,
@@ -1350,16 +1399,50 @@ export function applyFontBoxRunFormat(
   const text = textFromRuns(out);
   const from = Math.min(Math.max(Math.round(start), 0), text.length);
   const to = Math.min(Math.max(Math.round(end), 0), text.length);
-  const stretches: Array<[number, number]> = [];
-  for (const cluster of fontScriptClusters(text)) {
-    if (cluster.slot === "eastAsia" || cluster.to <= from || cluster.from >= to) continue;
-    const a = Math.max(cluster.from, from);
-    const b = Math.min(cluster.to, to);
-    const last = stretches[stretches.length - 1];
-    if (last && last[1] === a) last[1] = b;
-    else stretches.push([a, b]);
+  // The face goes on the Latin slot of EVERY run in the range, as PowerPoint
+  // writes `a:latin` on a Japanese run too (lf13-fontbox; reading row 1053):
+  // a run's East Asian (complex-script) words keep the face they draw in --
+  // its script face, else the one `fontFamily` it had, which becomes its
+  // script face -- so they look as before, and words typed into the run
+  // later draw in the new face. A run that names no face for such words
+  // (they draw in the box's) keeps them as they are, as before the row: the
+  // face goes on its other characters only.
+  const slotsOf = (words: string): Set<"eastAsia" | "cs"> => {
+    const slots = new Set<"eastAsia" | "cs">();
+    for (const cluster of fontScriptClusters(words)) if (cluster.slot !== "primary") slots.add(cluster.slot);
+    return slots;
+  };
+  let offset = 0;
+  const ranges: Array<[number, number, Partial<RunStyle> | null]> = [];
+  for (const run of out) {
+    const a = Math.max(offset, from);
+    const b = Math.min(offset + run.text.length, to);
+    offset += run.text.length;
+    if (a >= b) continue;
+    const slots = slotsOf(text.slice(a, b));
+    const style = run.style;
+    const faces: { ea?: string; cs?: string } = { ...(style?.scriptFaces ?? {}) };
+    let known = true;
+    if (slots.has("eastAsia") && !faces.ea) {
+      if (style?.fontFamily) faces.ea = style.fontFamily;
+      else known = false;
+    }
+    if (slots.has("cs") && !faces.cs && !style?.scriptFaces) {
+      if (style?.fontFamily) faces.cs = style.fontFamily;
+      else known = false;
+    }
+    ranges.push([a, b, known ? { ...face, ...(faces.ea || faces.cs ? { scriptFaces: faces } : {}) } : null]);
   }
-  for (const [a, b] of stretches) out = applyRunFormat(out, a, b, face, options);
+  for (const [a, b, made] of ranges) {
+    if (made) {
+      out = applyRunFormat(out, a, b, made, options);
+      continue;
+    }
+    // No face to keep for its East Asian / complex-script words: the Latin ones only.
+    for (const cluster of fontScriptClusters(text.slice(a, b))) {
+      if (cluster.slot === "primary") out = applyRunFormat(out, a + cluster.from, a + cluster.to, face, options);
+    }
+  }
   return out;
 }
 
@@ -1577,6 +1660,17 @@ export function applyStylePatch(
     } else {
       next[key] = value;
     }
+  }
+  // A run stating script faces (reading row 1053) keeps them under a new
+  // `fontFamily`, which is its Latin slot's -- except an East Asian face
+  // set by name, which PowerPoint's font box puts on `a:latin` and `a:ea`
+  // alike (lf13-fontbox): it is the East Asian words' face too. A patch that
+  // states `scriptFaces` itself says what it means.
+  if (
+    Object.hasOwn(patch, "fontFamily") && !Object.hasOwn(patch, "scriptFaces") && !isLatinTextFontPatch(patch) &&
+    typeof patch.fontFamily === "string" && base?.scriptFaces?.ea && officeFaceIsEastAsian(patch.fontFamily)
+  ) {
+    next.scriptFaces = { ...base.scriptFaces, ea: patch.fontFamily };
   }
   // A level key the patch CHANGES is the run's own from now on (PowerPoint
   // writes it on the run, and so does the save), unless the patch says which

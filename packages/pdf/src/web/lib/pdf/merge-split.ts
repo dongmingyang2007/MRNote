@@ -21,7 +21,7 @@
 
 import { PDFDocument } from "pdf-lib";
 
-import { loadPdfForMutation } from "./encrypted-guard";
+import { loadPdfForMutation } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 
 import {
   parseRangeGroups,

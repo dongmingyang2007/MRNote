@@ -41,7 +41,15 @@ export const PRESENTATION_MEDIA_MAX_BYTES = 256 * MIB;
 
 
 
-export const PDF_EDITABLE_MAX_BYTES = 128 * MIB;
+
+
+
+
+
+
+
+
+export const PDF_EDITABLE_MAX_BYTES = (process.env.NEXT_PUBLIC_MRAI_DESKTOP === "classic" ? 256 : 128) * MIB;
 
 export type DocumentTotalEditor = "presentation" | "pdf";
 

@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Niestandardowe",
  "zoom.levels": "Poziomy powiększenia",
+ "webBuild.staleTitle": "Witryna została zaktualizowana",
+ "webBuild.reload": "Załaduj stronę ponownie",
  "dialog.close": "Zamknij",
  "toast.close": "Zamknij powiadomienie",
  "button.confirm": "OK",

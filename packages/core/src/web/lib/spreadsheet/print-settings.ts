@@ -704,6 +704,26 @@ export const SPREADSHEET_PAPER_SIZES = [
   { id: "japanese-postcard", nativeId: 43, width: 283.465, height: 419.528, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.japanese-postcard" },
   { id: "double-japanese-postcard", nativeId: 69, width: 566.929, height: 419.528, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.double-japanese-postcard" },
   { id: "quarto", nativeId: 15, width: 609.449, height: 779.528, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.quarto" },
+  { id: "envelope-9", nativeId: 19, width: 279, height: 639, unit: "in", labelKey: "spreadsheet.helperCopy.print.paper.envelope-9" },
+  { id: "ansi-c", nativeId: 24, width: 1224, height: 1584, unit: "in", labelKey: "spreadsheet.helperCopy.print.paper.ansi-c" },
+  { id: "ansi-d", nativeId: 25, width: 1584, height: 2448, unit: "in", labelKey: "spreadsheet.helperCopy.print.paper.ansi-d" },
+  { id: "ansi-e", nativeId: 26, width: 2448, height: 3168, unit: "in", labelKey: "spreadsheet.helperCopy.print.paper.ansi-e" },
+  { id: "envelope-b4", nativeId: 33, width: 708.661, height: 1000.63, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.envelope-b4" },
+  { id: "b4-iso", nativeId: 42, width: 708.661, height: 1000.63, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.b4-iso" },
+  { id: "tabloid-extra", nativeId: 52, width: 864, height: 1296, unit: "in", labelKey: "spreadsheet.helperCopy.print.paper.tabloid-extra" },
+  { id: "a4-transverse", nativeId: 55, width: 595.276, height: 841.89, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.a4-transverse" },
+  { id: "a5-transverse", nativeId: 61, width: 419.528, height: 595.276, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.a5-transverse" },
+  { id: "b5-transverse", nativeId: 62, width: 515.906, height: 728.504, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.b5-transverse" },
+  { id: "a2", nativeId: 66, width: 1190.551, height: 1683.78, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.a2" },
+  { id: "a3-transverse", nativeId: 67, width: 841.89, height: 1190.551, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.a3-transverse" },
+  { id: "japanese-envelope-kaku-2", nativeId: 71, width: 680.315, height: 941.102, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.japanese-envelope-kaku-2" },
+  { id: "japanese-envelope-kaku-3", nativeId: 72, width: 612.283, height: 785.197, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.japanese-envelope-kaku-3" },
+  { id: "japanese-envelope-chou-3", nativeId: 73, width: 340.157, height: 666.142, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.japanese-envelope-chou-3" },
+  { id: "japanese-envelope-chou-4", nativeId: 74, width: 255.118, height: 581.102, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.japanese-envelope-chou-4" },
+  { id: "japanese-envelope-you-4", nativeId: 91, width: 297.638, height: 666.142, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.japanese-envelope-you-4" },
+  { id: "prc-envelope-5", nativeId: 100, width: 311.811, height: 623.622, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.prc-envelope-5" },
+  { id: "prc-envelope-9", nativeId: 104, width: 649.134, height: 918.425, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.prc-envelope-9" },
+  { id: "prc-envelope-10", nativeId: 105, width: 918.425, height: 1298.268, unit: "mm", labelKey: "spreadsheet.helperCopy.print.paper.prc-envelope-10" },
 ] as const;
 
 export const PAPER_SIZE_POINTS = Object.fromEntries(
@@ -731,9 +751,28 @@ export const OOXML_PAPER_SIZES: Readonly<Record<number, PrintPaperSize>> = {
   18: "letter", // Existing Note alias.
 };
 
+/**
+ * The stocks after Quarto in SPREADSHEET_PAPER_SIZES: the rest of the
+ * SpreadsheetML paperSize catalog that Windows Excel prints on its own stock
+ * with the default PDF printer (lookwin p148paper: A2 = 66, the transverse
+ * ISO/JIS sheets, ANSI C–E, Japanese and PRC envelopes ...). Codes it prints
+ * on the printer's default paper (A4 Rotated, the fanfolds, the PRC sizes
+ * ...) are not stocks here: their sheet keeps its native code and prints on
+ * the regional default, as Excel does.
+ */
+const PAGE_SETUP_ONLY_PAPER_START = SPREADSHEET_PAPER_SIZES.findIndex(({ id }) => id === "quarto") + 1;
+
 export function spreadsheetPaperSizeOptions(selected?: PrintPaperSize) {
-  // Quarto remains supported and visible when imported/selected, but is not
-  // added to the screenshot's 25-choice authoring list.
+  // Quarto and the page-setup-only stocks remain supported and visible when
+  // imported/selected, but are not added to the screenshot's 25-choice
+  // authoring list.
+  return SPREADSHEET_PAPER_SIZES.filter(
+    ({ id }, index) => (id !== "quarto" && index < PAGE_SETUP_ONLY_PAPER_START) || id === selected,
+  );
+}
+
+/** Page Setup's Paper size list: the authoring stocks, then the rest of the catalog. */
+export function spreadsheetPageSetupPaperSizeOptions(selected?: PrintPaperSize) {
   return SPREADSHEET_PAPER_SIZES.filter(({ id }) => id !== "quarto" || id === selected);
 }
 
@@ -1044,6 +1083,17 @@ export function normalizePrintSettings(raw: unknown): PrintSettings | undefined 
     ) {
       out.paperSizeNativeId = r.paperSizeNativeId;
     }
+  } else if (
+    r.paperSize === undefined &&
+    typeof r.paperSizeNativeId === "number" &&
+    Number.isInteger(r.paperSizeNativeId) &&
+    r.paperSizeNativeId >= 0 &&
+    r.paperSizeNativeId <= 4_294_967_295 &&
+    OOXML_PAPER_SIZES[r.paperSizeNativeId] === undefined
+  ) {
+    // A code with no stock here (A4 Rotated = 77, 0, a driver's own code):
+    // the regional default prints it and the save writes the code back.
+    out.paperSizeNativeId = r.paperSizeNativeId;
   }
 
   // margins
@@ -1688,12 +1738,23 @@ export interface PaginateInput {
    * column wider than the page they print a blank page of their own
    * (paginateAxis ``hiddenTail``; the API's hidden_tail_cols). */
   hiddenTailCols?: boolean;
+  /** A drawing runs on past the last column with a width, every column after
+   * it to XFD zero-wide or hidden: one band of blank pages more (paginateAxis
+   * ``blankTail``; the API's paginate_axis blank_tail). */
+  blankTailCols?: boolean;
   /** Page Setup > Sheet > Row and column headings: the column-letter band's
    * height and the row-number column's width, in points at the same scale as
    * the rows and columns. They print inside the margins, so they take their
    * room from every page (0 or absent when the sheet does not print them). */
   headingHeight?: number;
   headingWidth?: number;
+  /** The page's left margin, points. A margin under eight printer dots still
+   * prints the grid eight dots off the paper's edge (printedLeftEdgeFloor),
+   * and a percent scale's columns give that floor up from their room too
+   * (R534-X32, margins 0: Excel breaks before the column whose right edge
+   * leaves the 7 spare dots but not the floor's 8 more). Fit To fits in the
+   * stated margins' room. Absent: no floor. The API's writer ``col_spare``. */
+  marginLeft?: number;
   /** Parsed printSettings for this sheet. */
   settings: PrintSettings;
 }
@@ -1707,6 +1768,7 @@ function paginateAxis(
   manualBreaks: readonly number[] | undefined,
   hiddenLed?: ReadonlySet<number>,
   hiddenTail = false,
+  blankTail = false,
 ): Array<[number, number]> {
   const sizeAt = (index: number) => {
     const candidate = sizes?.[index];
@@ -1751,6 +1813,10 @@ function paginateAxis(
   // blank (lookwin p223-lw w6h, R460-X20's Readme: A 742 pt wide, its text
   // past the 511 pt page, B:XFD hidden). The API's paginate_axis ``hidden_tail``.
   if (hiddenTail && overflowed && ranges.length) ranges.push([total, total - 1]);
+  // A drawing past the sheet's last column with a width, every one after it
+  // zero-wide or hidden: one band of blank pages more, however far it runs
+  // (lookwin 166 probes zw). The API's paginate_axis ``blank_tail``.
+  else if (blankTail && ranges.length) ranges.push([total, total - 1]);
   return ranges;
 }
 /**
@@ -1805,12 +1871,13 @@ export function paginateSheet(input: PaginateInput): PageBreakResult {
   const colRanges = paginateAxis(
     totalCols,
     repeatColCount,
-    dataAreaWidth - headingWidth - spare,
+    dataAreaWidth - headingWidth - spare - printPageLeftFloorPoints(settings.scaling, input.marginLeft),
     colWidth,
     colSizes,
     printManualBreaksApply(settings.scaling, "col") ? settings.manualColBreaks : undefined,
     input.hiddenLedCols?.length ? new Set(input.hiddenLedCols) : undefined,
     input.hiddenTailCols === true,
+    input.blankTailCols === true,
   );
 
   return { rowRanges, colRanges, repeatRowCount, repeatColCount };
@@ -1833,6 +1900,14 @@ export const PRINT_FIT_SPARE_POINTS = (8.25 * 72) / 600;
 
 export function printPageSparePoints(scaling: PrintScaling | undefined): number {
   return !scaling || scaling.kind === "percent" ? PRINT_PAGE_SPARE_POINTS : PRINT_FIT_SPARE_POINTS;
+}
+
+/** The share of a percent scale's column room the 8-dot left-edge floor takes
+ * (PaginateInput.marginLeft): eight printer dots less the left margin, none
+ * under Fit To or without a margin. */
+export function printPageLeftFloorPoints(scaling: PrintScaling | undefined, marginLeft: number | undefined): number {
+  if ((scaling && scaling.kind !== "percent") || marginLeft === undefined || !Number.isFinite(marginLeft)) return 0;
+  return Math.max(0, (8 * 72) / 600 - marginLeft);
 }
 
 /** A row wants more than PRINT_PAGE_SPARE_POINTS free, a column that much

@@ -29,6 +29,8 @@ export const DOCS_INSERT_ICON_NAMES = [
   "chart",
   "screenshot",
   "media",
+  // Insert > Video > This Device: the frame on a screen's stand (the file is on this computer).
+  "localVideo",
   "link",
   "tableOfContents",
   "bookmark",
@@ -311,6 +313,31 @@ function glyph(name: DocsInsertIconName) {
             cx="12"
             cy="12"
             r="3"
+          />
+        </>
+      );
+    case "localVideo":
+      return (
+        <>
+          <rect
+            className="docs-home-icon__paper"
+            x="2.7"
+            y="3.4"
+            width="18.6"
+            height="12.8"
+            rx="1.4"
+          />
+          <path
+            className="docs-home-icon__accent-soft-fill"
+            d="m10.2 6.8 5.2 3-5.2 3z"
+          />
+          <path
+            className="docs-home-icon__accent docs-insert-icon__emphasis"
+            d="m10.2 6.8 5.2 3-5.2 3z"
+          />
+          <path
+            className="docs-home-icon__ink docs-insert-icon__emphasis"
+            d="M12 16.2v3.4M8.4 20.1h7.2"
           />
         </>
       );

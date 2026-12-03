@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 export interface FuzzyCandidate {
   /** What the user sees. */
   label: string;
@@ -64,7 +67,7 @@ function scoreOne(form: string, query: string): number {
   if (form.startsWith(query)) return 800 - Math.min(form.length - query.length, 200);
   const at = form.indexOf(query);
   // One Han character found inside a Han word ("表" in "列表") is a weak match: Chinese words are not spaced, and a
-
+  
   if (at > 0 && query.length === 1 && HAN.test(query) && HAN.test(form[at - 1])) return WEAK_MATCH;
   if (at >= 0) {
     const wordStart = at === 0 || /[\s\-_/·.]/u.test(form[at - 1]);

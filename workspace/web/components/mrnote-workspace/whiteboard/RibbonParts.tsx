@@ -1,5 +1,16 @@
 "use client";
 
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { OfficeHomeCommand, OfficeHomeRibbonGroup } from "@/components/office-ribbon/OfficeHomeRibbon";
@@ -18,7 +29,7 @@ const FOLDED_WIDTH_GUESS = 72;
 export function RibbonParts({ parts }: { parts: readonly RibbonPart[] }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const openWidths = useRef(new Map<string, number>());
-  // the room and the width a part folded at: it opens again only into a different layout (round 6: judged by another
+  
   // folded part's width it opened, overflowed and folded again without end, "Maximum update depth exceeded")
   const foldedAt = useRef(new Map<string, { available: number; content: number }>());
   const [folded, setFolded] = useState<readonly string[]>([]);

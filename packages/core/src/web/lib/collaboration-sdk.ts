@@ -13,7 +13,8 @@ import {
   apiPost,
   personalWorkspaceId,
 } from "./api";
-import { registerNotebookMountGate } from "./notebook-mount-gate";
+import { NOTEBOOK_PLACED_FROM_MEMORY, registerNotebookMountGate } from "./notebook-mount-gate";
+import { forgetOwnNotebook, ownNotebookRemembered } from "./own-notebook-placement";
 import {
   collaborationRequestAbortError,
   runCollaborationRequestWithTimeout,
@@ -860,6 +861,9 @@ export interface SharedWithMeNotebook {
   coverPreference: unknown | null;
   notebookType: string;
   sharedAt: string;
+  /** The first people and their number, as the list sent them (parse with workspaceStackFromWire). */
+  memberPreview?: unknown[];
+  memberTotal?: number | null;
 }
 
 export interface SharedNotebooksView {
@@ -891,6 +895,9 @@ type SharedNotebookWire = {
   owner_avatar_url_small?: string | null;
   member_count?: number | null;
   page_count?: number | null;
+  /** The first people (the owner first) and how many there are, for a row's avatar stack. */
+  member_preview?: unknown[];
+  member_total?: number | null;
 };
 
 /** Keys a newer server adds to a shared notebook; an older one omits them. */
@@ -901,6 +908,8 @@ const SHARED_NOTEBOOK_OPTIONAL_KEYS = [
   "owner_avatar_url_small",
   "member_count",
   "page_count",
+  "member_preview",
+  "member_total",
 ] as const;
 
 type SharedByMeWire = { id: string; member_count: number };
@@ -989,6 +998,8 @@ function parseSharedNotebookWire(value: unknown): SharedNotebookWire {
     owner_avatar_url_small: optionalString(value.owner_avatar_url_small),
     member_count: optionalCount(value.member_count),
     page_count: optionalCount(value.page_count),
+    ...(Array.isArray(value.member_preview) ? { member_preview: value.member_preview } : {}),
+    member_total: optionalCount(value.member_total),
   };
 }
 
@@ -1063,12 +1074,20 @@ async function fetchSharedNotebooksFresh(
       coverPreference: wire.cover_preference ?? null,
       notebookType: wire.notebook_type || "personal",
       sharedAt: wire.shared_at,
+      ...(wire.member_preview ? { memberPreview: wire.member_preview, memberTotal: wire.member_total ?? null } : {}),
     })),
     sharedByMe: data.sharedByMe.map((wire) => ({
       id: wire.id,
       memberCount: wire.member_count,
     })),
   };
+  // A notebook this browser remembered as the user's own and the list names
+  // as shared with them from another workspace: the memory did not hold
+  // (lib/own-notebook-placement). The mount map below places it from now on.
+  const ownWorkspaceId = personalWorkspaceId();
+  for (const item of view.sharedWithMe) {
+    if (item.workspaceId && item.workspaceId !== ownWorkspaceId) forgetOwnNotebook(item.id);
+  }
   // `shared_with_me` is a complete cross-workspace snapshot for this user.
   reconcileSharedNotebookMounts(
     view.sharedWithMe.map((item) => ({
@@ -1147,14 +1166,32 @@ export function awaitNotebookMountReady(notebookId: string): Promise<boolean> {
   ) {
     return Promise.resolve(false);
   }
+  // Last confirmed as the user's own (lib/own-notebook-placement): placed at
+  // once, in their own workspace. The list is read all the same, behind it:
+  // it is what withdraws a memory that no longer holds.
+  if (ownNotebookRemembered(id, personalWorkspaceId())) {
+    void fetchSharedNotebooks().catch(() => undefined);
+    return Promise.resolve(false);
+  }
   return fetchSharedNotebooks().then(
     () => true,
     () => true,
   );
 }
 
+/** Whether `awaitNotebookMountReady` answers for this notebook from memory alone, now. */
+function notebookPlacedFromMemory(notebookId: string): boolean {
+  const id = notebookId.trim();
+  return Boolean(id) && id !== "guest" && !sharedNotebookListLoaded() && !mountWorkspaceFor(id) &&
+    ownNotebookRemembered(id, personalWorkspaceId());
+}
+
 // Requests addressed to a notebook wait for this before choosing a workspace.
-registerNotebookMountGate(awaitNotebookMountReady);
+// One placed from memory says so: the API client withdraws it if refused.
+registerNotebookMountGate((notebookId) => {
+  const fromMemory = notebookPlacedFromMemory(notebookId);
+  return awaitNotebookMountReady(notebookId).then((waited) => (fromMemory ? NOTEBOOK_PLACED_FROM_MEMORY : waited));
+});
 
 export async function deleteWorkspace(
   workspaceId: string,

@@ -41,6 +41,7 @@ import {
   type TextRun,
 } from "./presentation-point-runs";
 import { officeSentenceCase } from "./office-text-case";
+import { isLayoutGraphicOnSlide } from "./presentation-master";
 
 // ===========================================================================
 // CHANGE CASE — pure string transforms (ported from documentTextTransforms.ts)
@@ -687,13 +688,17 @@ export function canReorderBlock(
   return canEditBlockContent(block);
 }
 
-/**
- * Whether typing into the object is refused: never by Lock; by the file's
- * `noTextEdit` (Designer's design elements), and on an object the import
- * keeps read-only. PURE.
- */
+
+
+
+
+
+
+
+
+
 export function isTextEditLocked(block: { locked?: unknown; source?: unknown } | null | undefined): boolean {
-  return isBlockKeptReadOnly(block) || isLockedFor(block, "textEdit");
+  return isBlockKeptReadOnly(block) || isLockedFor(block, "textEdit") || isLayoutGraphicOnSlide(block);
 }
 
 /**

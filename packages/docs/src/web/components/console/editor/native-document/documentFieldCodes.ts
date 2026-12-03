@@ -142,6 +142,10 @@ export type DocumentFieldCodeError = "empty" | "keyword" | "unsafe" | "nested" |
 /** What the editor knows when it computes a typed field's first result. */
 export interface DocumentFieldCodeContext extends FieldContext {
   readonly doc?: ProseMirrorNode;
+  /** An update (F9) of a field already in the document, not a new one: a
+   * date only the package knows, on a page read without it, keeps the
+   * field's result (`""`). */
+  readonly updating?: boolean;
 }
 
 function quotedOrBare(tokens: readonly string[], index: number): string {
@@ -258,6 +262,69 @@ function dateResult(code: string, now: Date): string {
   return `${formatFieldDate(now, "M/d/yyyy")} ${now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
 
+/** The package's dates the page read (`documentDates`: created, lastPrinted). */
+function documentDatesRead(doc: ProseMirrorNode | undefined): boolean {
+  const value = (doc?.attrs as Record<string, unknown> | undefined)?.documentDates;
+  return Boolean(value) && typeof value === "object";
+}
+
+function documentDate(doc: ProseMirrorNode | undefined, key: "created" | "lastPrinted"): Date | null {
+  const value = (doc?.attrs as Record<string, unknown> | undefined)?.documentDates as Record<string, unknown> | null | undefined;
+  const raw = value && typeof value === "object" ? value[key] : null;
+  if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(raw)) return null;
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Word's zero date in a field's picture: every number of the date and time
+ * is zero (PRINTDATE of a file never printed, cp2-datesave: "0000-00-00").
+ * The picture's literal text and separators stay; a picture-less field's
+ * zero is the default picture's (M/d/yyyy h:mm am/pm) with zeros.
+ */
+export function zeroDateResult(code: string): string {
+  const picture = switchArgument(code, "@");
+  const source = picture && isDocumentDateTimePicture(picture) ? picture : "M/d/yyyy h:mm AM/PM";
+  let out = "";
+  let quoted = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === "'") {
+      quoted = !quoted;
+      continue;
+    }
+    if (quoted) {
+      out += char;
+      continue;
+    }
+    if (/^(AM\/PM|am\/pm)/.test(source.slice(index))) {
+      out += source.slice(index, index + 2);
+      index += 4;
+      continue;
+    }
+    if (/[yMdHhms]/.test(char)) {
+      let run = 1;
+      while (source[index + run] === char) run += 1;
+      out += "0".repeat(char === "y" ? (run <= 2 ? 2 : 4) : Math.min(run, 2));
+      index += run - 1;
+      continue;
+    }
+    out += char;
+  }
+  return out;
+}
+
+/**
+ * What a PRINTDATE field shows on a printed or exported copy: the moment of
+ * the print, in its own picture (Word 16, cp1-datefield: a PDF export shows
+ * today's date while the field's stored result stays as it was and the
+ * document is not dirtied). Null for any other field.
+ */
+export function printDateFieldResult(code: string, now: Date = new Date()): string | null {
+  const keyword = (KEYWORD_RE.exec(code)?.[1] ?? "").toUpperCase();
+  return keyword === "PRINTDATE" ? dateResult(code, now) : null;
+}
+
 /** The result the editor can give a Word field it does not model; Word
  * recomputes it on open. `""` when only Word can compute it. */
 export function computeNativeFieldResult(code: string, context: DocumentFieldCodeContext = {}): string {
@@ -293,7 +360,28 @@ export function computeNativeFieldResult(code: string, context: DocumentFieldCod
         .filter(Boolean)
         .map((part) => [...part][0]?.toUpperCase() ?? "")
         .join("");
-    case "CREATEDATE":
+    case "CREATEDATE": {
+      // Word 16 (cp2-datesave): the package's dcterms:created; a package
+      // that states none is created now. A page read before its package's
+      // dates were (no documentDates: every Word page while
+      // MRAI_DOCX_DOCUMENT_DATES is off, and every one imported before it is
+      // on) does not know when its file was created: F9 keeps the result
+      // Word last wrote there, as PRINTDATE does, rather than write today
+      // where Word shows the file's creation date. A field inserted here
+      // still shows now.
+      const created = documentDate(context.doc, "created");
+      if (!created && context.updating && !documentDatesRead(context.doc)) return "";
+      return dateResult(code, created ?? now);
+    }
+    case "PRINTDATE": {
+      // The package's cp:lastPrinted, Word's zero date when it was never
+      // printed (cp2-datesave: 0000-00-00 under \@ "yyyy-MM-dd"). A page
+      // read before its package's dates were (no documentDates) keeps its
+      // result: only Word knows it.
+      if (!documentDatesRead(context.doc)) return "";
+      const printed = documentDate(context.doc, "lastPrinted");
+      return printed ? dateResult(code, printed) : zeroDateResult(code);
+    }
     case "SAVEDATE":
       return dateResult(code, now);
     case "EDITTIME":
@@ -423,7 +511,11 @@ export function nativeFieldIsPlain(attrs: Record<string, unknown>): boolean {
   const value = attrs.preservedField as { code?: unknown; result?: unknown; inert?: unknown } | null | undefined;
   if (!value || typeof value !== "object" || value.inert) return false;
   const code = Array.isArray(value.code) ? value.code : [];
-  return code.every((item) => item && typeof item === "object" && "text" in item && !("style" in item));
+  // A code carrying a tracked change (the API's read_code_revision, reading
+  // 472) is Word's record of an update: editing it would drop the change.
+  return code.every(
+    (item) => item && typeof item === "object" && "text" in item && !("style" in item) && !("revision" in item),
+  );
 }
 
 /** Word's own fields the Field dialog lists beside the ones the editor

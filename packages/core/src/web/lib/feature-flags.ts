@@ -126,6 +126,21 @@ export const WORKSPACE_EXPORT_ENABLED =
 export const WORKSPACE_IMPORT_ENABLED =
   process.env.NEXT_PUBLIC_WORKSPACE_IMPORT_ENABLED !== "0";
 
+
+
+
+
+
+export const PLUS_GATEWAY_ENABLED = process.env.NEXT_PUBLIC_PLUS_GATEWAY === "1";
+
+
+
+
+
+
+
+export const AI_DECK_ENABLED = false;
+
 /**
  * Notebook starter templates in the empty-workspace onboarding. Defaults to
  * ``false`` (dark-launch). Template creation currently performs incremental
@@ -283,6 +298,21 @@ export function longWordSourceRoadEnabled(): boolean {
     // storage unavailable: the build decides
   }
   return process.env.NEXT_PUBLIC_LONG_WORD_SOURCE_ROAD !== "0";
+}
+
+/** A workbook with a long worksheet goes the source-import road, whose page
+ * opens from the sheet's first rows (`xlsx_progressive_import` on the server).
+ * Rollback: ``NEXT_PUBLIC_XLSX_LONG_SHEET_SOURCE_ROAD=0`` for a build;
+ * ``localStorage["mrai.xlsxLongSheetSourceRoad"]`` "0" or "1" for one browser. */
+export function xlsxLongSheetSourceRoadEnabled(): boolean {
+  try {
+    const browser = typeof window !== "undefined" ? window.localStorage?.getItem("mrai.xlsxLongSheetSourceRoad") : null;
+    if (browser === "0") return false;
+    if (browser === "1") return true;
+  } catch {
+    // storage unavailable: the build decides
+  }
+  return process.env.NEXT_PUBLIC_XLSX_LONG_SHEET_SOURCE_ROAD !== "0";
 }
 
 export function pptxLongDeckSourceRoadEnabled(): boolean {

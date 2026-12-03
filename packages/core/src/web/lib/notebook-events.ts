@@ -9,6 +9,8 @@
 /* eslint-disable */
 import { inertClass, inertComponent, inertFunction, inertHook, inertValue } from "@mrnote/core/host/inert.ts";
 
+export const COLLAB_WRITE_REFUSED_EVENT: any = "mrn:collab-write-refused";
+export type COLLAB_WRITE_REFUSED_EVENT = any;
 export const DECK_PART_READY_EVENT: any = "mrn:deck-part-ready";
 export type DECK_PART_READY_EVENT = any;
 export const DECK_PART_ROOM_NOT_SAVED_EVENT: any = "mrn:deck-part-room-not-saved";

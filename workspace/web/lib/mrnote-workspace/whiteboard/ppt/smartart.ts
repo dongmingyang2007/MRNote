@@ -1,3 +1,8 @@
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 /**
  * SmartArt on the canvas is the deck's (CANVAS-PPT-PORT P2). PURE.
  *
@@ -111,6 +116,11 @@ export function scaledMemberBox(member: XYWH, from: XYWH, to: XYWH): XYWH {
   ];
 }
 
+
+
+
+
+
 export function smartArtScaledOps(
   board: { get(id: string): BoardElement | undefined; order(): readonly string[] },
   groupId: string,
@@ -169,4 +179,75 @@ export function outlineFromNodes(nodes: unknown, before: readonly OutlineRow[], 
   };
   walk(nodes, 0);
   return rows;
+}
+
+function blockText(block: Record<string, unknown>): string {
+  if (Array.isArray(block.paragraphs) && block.paragraphs.length) {
+    return (block.paragraphs as { text?: unknown }[]).map((paragraph) => (typeof paragraph?.text === "string" ? paragraph.text : "")).join("\n");
+  }
+  return typeof block.text === "string" ? block.text : "";
+}
+
+/** Whether a board element is a SmartArt graphic's label (the words of one of its shapes). */
+export function isSmartArtLabel(element: BoardElement | undefined): boolean {
+  const block = element?.kind === "block" ? (element.data.block as Record<string, unknown> | undefined) : undefined;
+  return Boolean(element?.group_id) && block?.type === "text" && block.smartArtRole === "label";
+}
+
+/** What a graphic's one text size is worked out from: its labels' boxes, words and sizes (a key that changes with them). */
+export function smartArtFitKey(members: readonly BoardElement[]): string {
+  return JSON.stringify(
+    members.filter(isSmartArtLabel).map((member) => {
+      const block = member.data.block as { text?: unknown; paragraphs?: unknown; style?: { fontSize?: unknown }; smartArtAuthorTextSize?: unknown; autofit?: unknown; smartArtHidden?: unknown };
+      return [member.id, member.xywh[2], member.xywh[3], block.text, block.paragraphs, block.style?.fontSize, block.smartArtAuthorTextSize, block.autofit, block.smartArtHidden];
+    }),
+  );
+}
+
+/**
+ * A graphic's members as the deck's blocks on its slide, each in its box (EMU), a label being written with the words
+ * it has so far (`drafts`, by id) -- what the deck sizes a graphic's words from: one size for all of its labels, the
+ * largest at which every label's words fit its shape (`smartArtLabelFitScale`; PowerPoint's SmartArt autofit).
+ */
+export function smartArtSlideBlocks(members: readonly BoardElement[], drafts?: ReadonlyMap<string, string>, prompt?: string): PresentationBlock[] {
+  return members.flatMap((member) => {
+    const block = member.data.block as Record<string, unknown> | undefined;
+    if (!block || typeof block !== "object") return [];
+    const [x, y, w, h] = member.xywh;
+    // an empty shape shows its prompt ("[Text]") at the graphic's one size, so its prompt is fitted with the rest
+    // (PowerPoint draws an empty shape's [Text] at the size the graphic's words share)
+    const written = drafts?.get(member.id) ?? blockText(block);
+    const draft = prompt && isSmartArtLabel(member) && !written.trim() ? prompt : drafts?.get(member.id);
+    const { paragraphs: _paragraphs, ...plain } = block;
+    void _paragraphs;
+    const words = draft === undefined ? block : { ...plain, text: draft, runs: draft ? [{ text: draft }] : [] };
+    return [
+      {
+        ...words,
+        id: member.id,
+        left: Math.round(x * EMU_PER_PX),
+        top: Math.round(y * EMU_PER_PX),
+        width: Math.round(Math.max(1, w) * EMU_PER_PX),
+        height: Math.round(Math.max(1, h) * EMU_PER_PX),
+      } as unknown as PresentationBlock,
+    ];
+  });
+}
+
+/** PowerPoint's smallest SmartArt text size the fit goes down to (the engine's SMARTART_MIN_FITTED_FONT_PT), in px. */
+const SMALLEST_FITTED_PX = (6 * 4) / 3;
+
+
+
+
+
+
+export function smartArtFitFloor(blocks: readonly PresentationBlock[]): number {
+  let largest = 0;
+  for (const block of blocks) {
+    const record = block as unknown as { type?: unknown; smartArtRole?: unknown; style?: { fontSize?: unknown }; textFontSizeUnit?: unknown };
+    if (record.type !== "text" || record.smartArtRole !== "label" || typeof record.style?.fontSize !== "number") continue;
+    largest = Math.max(largest, record.textFontSizeUnit === "point" ? (record.style.fontSize * 4) / 3 : record.style.fontSize);
+  }
+  return largest > SMALLEST_FITTED_PX ? Math.max(0.01, SMALLEST_FITTED_PX / largest) : 1;
 }

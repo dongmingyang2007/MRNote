@@ -1,35 +1,8 @@
 "use client";
-
 /*!
  * MR Office - https://mroffice.ai
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
- */
-/**
- * CodeMirror 6 code editor — Stage 2 of the textarea -> CM6 migration.
- *
- * Drop-in compatible with {@link CodeEditor} (same prop contract): it can be
- * swapped in wherever `CodeEditor` is rendered, and the call sites pick between
- * the two via {@link USE_CODEMIRROR_EDITOR}. Shipping this is additive; flipping
- * the flag routes the Code surface through CodeMirror.
- *
- * Parity features layered on top of `basicSetup`:
- *  - per-language syntax highlighting through the shared lazy grammar loader
- *  - line-number gutter, bracket matching/auto-close, folding, comment toggle
- *  - multiple cursors + rectangular/column selection (Alt-drag)
- *  - FIND / REPLACE bar driving @codemirror/search, reusing the textarea
- *    editor's find-bar markup + data-testids (case, prev/next, replace,
- *    replace-all, match count, close) so existing find tests keep passing
- *  - GO-TO-LINE bar + Ctrl/Cmd+G, dispatching a selection/scroll to the line
- *  - AUTOCOMPLETE from the project completion source (language keywords +
- *    document identifiers), ported from lib/code-runner/autocomplete.ts
- *  - MINIMAP sibling driven purely from CM6 scroll metrics (no new dep);
- *    click/drag scrubs the editor; toggle preserved
- *  - LINT diagnostics + gutter: compiler/runtime checks for JS/TS/Python plus
- *    bounded grammar diagnostics for JSON/CSS/HTML/PHP/SQL
- *  - light + dark theme via `isDark`; Cmd/Ctrl+Enter -> onRun, Shift+Enter ->
- *    notebook run-and-advance or selected source/current line, and Alt+Enter ->
- *    notebook run-and-insert, as chosen by the host
  */
 import {
   memo,
@@ -326,11 +299,7 @@ import {
   type EditorPerformanceModeReason,
   type EditorPerformanceProfile,
 } from "../../../lib/code-runner/editor-performance-mode";
-import {
-  codeSourceEncodingLabel,
-  nextCodeSourceEncoding,
-  type CodeSourceEncoding,
-} from "../../../lib/code-runner/code-file-import";
+import { codeSourceEncodingLabel, nextCodeSourceEncoding, type CodeSourceEncoding } from "../../../lib/code-runner/code-file-import";
 import { CodeSnippetManager } from "./CodeSnippetManager";
 import CodeOutlinePanel from "./CodeOutlinePanel";
 import {
@@ -536,6 +505,11 @@ export interface CodeMirrorEditorProps {
   /** Host-controlled source encoding metadata for faithful local file round-trips. */
   sourceEncoding?: CodeSourceEncoding;
   onSourceEncodingChange?: (encoding: CodeSourceEncoding) => void;
+  
+
+
+
+  statusLanguage?: { value: string; label: string; options: ReactNode; onChange: (language: string) => void; disabled?: boolean };
   /**
    * Optional document/cell name shown as the LEADING crumb of the breadcrumb
    * strip (VSCode parity), e.g. the code page title or a notebook cell label.
@@ -690,6 +664,21 @@ export interface CodeMirrorEditorProps {
    * reference counts so sibling-file uses are included.
    */
   crossFileCodeLenses?: () => Promise<CodeLens[] | null>;
+  
+
+
+
+  labExtensions?: readonly Extension[];
+  
+
+
+
+  hostPaletteCommands?: readonly CodeHostPaletteCommand[];
+  
+
+
+
+  sizeToContent?: boolean;
   /** Monotonic peer-source revision that refreshes project visual intelligence. */
   crossFileIntelligenceRefreshKey?: number;
   /**
@@ -1743,6 +1732,19 @@ const MINIMAP_WIDTH = 64;
 // inline `fontSize: 13` the editor shipped with, so the default editor is
 // byte-for-byte unchanged until the user zooms.
 const BASE_FONT_SIZE = 13;
+/** Stable identity for "no lab extensions", so the extension list does not rebuild. */
+const NO_LAB_EXTENSIONS: readonly Extension[] = Object.freeze([]);
+ 
+export interface CodeHostPaletteCommand {
+  readonly id: string;
+  readonly label: string;
+  readonly run: () => void;
+  readonly disabled?: boolean;
+  readonly title?: string;
+  /** The ribbon control this command stands for (not listed a second time from the ribbon's catalog). */
+  readonly ribbonId?: string;
+}
+const NO_HOST_PALETTE_COMMANDS: readonly CodeHostPaletteCommand[] = Object.freeze([]);
 const VIEW_STATE_SAVE_DELAY_MS = 180;
 // Cursor chrome is useful feedback, but rebuilding the full editor shell for
 // every typed character is not. Keep the visible line/column + breadcrumb
@@ -2016,6 +2018,7 @@ function CodeMirrorEditorMounted({
   onLineEndingChange,
   sourceEncoding = "utf8",
   onSourceEncodingChange,
+  statusLanguage,
   documentName,
   collab,
   crossFileGoToDefinition,
@@ -2033,6 +2036,9 @@ function CodeMirrorEditorMounted({
   crossFileProjectCompletions,
   crossFileInlayHints,
   crossFileCodeLenses,
+  labExtensions = NO_LAB_EXTENSIONS,
+  hostPaletteCommands = NO_HOST_PALETTE_COMMANDS,
+  sizeToContent = false,
   crossFileIntelligenceRefreshKey,
   crossFileComplete,
   crossFileRename,
@@ -9328,10 +9334,17 @@ function CodeMirrorEditorMounted({
     ],
   );
 
-  const allPaletteCommands = useMemo(
-    () => [...paletteCommands, ...extensionPaletteCommands],
-    [paletteCommands, extensionPaletteCommands],
-  );
+  
+  // -- the shared catalog every editor's command search reads, the file's Rename and Encoding among them -- and
+  // choosing one presses the ribbon's own control. A command the palette already names stays the palette's.
+  // The host window's own commands (the Code window's views, brief 6) come first; the ribbon controls they stand
+  // for are not listed twice.
+  const allPaletteCommands = useMemo(() => {
+    const own: PaletteCommand[] = hostPaletteCommands.length
+      ? [...hostPaletteCommands.map(({ ribbonId: _ribbonId, ...command }) => ({ ...command })), ...paletteCommands, ...extensionPaletteCommands]
+      : [...paletteCommands, ...extensionPaletteCommands];
+    return own;
+  }, [hostPaletteCommands, paletteCommands, extensionPaletteCommands, paletteOpen]);
 
   // Case-insensitive substring filter over the command labels, preserving the
   // catalogue order. An empty query lists every command.
@@ -12180,6 +12193,8 @@ function CodeMirrorEditorMounted({
       // Empty array on the flag-OFF (default) path — no yCollab loaded, the
       // extension list is identical to the pre-collab editor.
       ...collabExtensions,
+      
+      ...labExtensions,
     ],
     [
       language,
@@ -12217,6 +12232,7 @@ function CodeMirrorEditorMounted({
       debugPausedLineExt,
       displayExtensions,
       collabExtensions,
+      labExtensions,
       indentCompartment,
       indentStyle,
       grammarGapExtension,
@@ -12233,12 +12249,17 @@ function CodeMirrorEditorMounted({
   // it tracks the font size, and minimap/sticky geometry read live metrics.
   const theme = useMemo<Extension>(() => {
     const base = themeExtension(isDark);
-    if (fontScale === FONT_SCALE_DEFAULT) return base;
+    
+    // it -- the same number a code block in a document, the side panel and the export picture are laid out with
+    // (lib/code-objects/code-block-metrics.json), so their heights are known exactly in every engine (WebKit rounded
+    // the 1.4 ratio's 18.2 px line boxes to 18 px: a 20-line block drew 4 px short of its box). Off the switch: as before.
+    const wholeLines = null;
+    if (fontScale === FONT_SCALE_DEFAULT) return wholeLines ? [base, wholeLines] : base;
     const px = Math.round(BASE_FONT_SIZE * fontScale * 100) / 100;
     const zoom = EditorView.theme({
       ".cm-content, .cm-gutters": { fontSize: `${px}px` },
     });
-    return [base, zoom];
+    return wholeLines ? [base, zoom, wholeLines] : [base, zoom];
   }, [isDark, fontScale]);
 
   const applyLineNavigationRequest = useCallback(
@@ -12929,8 +12950,46 @@ function CodeMirrorEditorMounted({
   const performanceBadgeReason = lightweightMode
     ? (performanceProfile.reason ?? undefined)
     : undefined;
+  const statusLanguageRef = useRef(statusLanguage);
+  statusLanguageRef.current = statusLanguage;
   const statusBar = useMemo(
-    () => (
+    () => {
+      
+      const statusCursor = (
+        <CodeCaretChromeSubscriber store={caretRenderStore}>
+          {(caret) => (
+          <span
+          data-testid="code-status-cursor"
+          data-line={caret.line}
+          data-column={caret.col}
+          className={chrome.statusCursor}
+        >
+          {t("code.statusBar.cursor", {
+            line: caret.line,
+            col: caret.col,
+          })}
+          {/* "(N selected)" — VSCode parity: total chars across all ranges.
+              Shown only when something is actually selected. */}
+          {selSummary.selectedChars > 0 ? (
+            <span data-testid="code-status-selection">
+              {t("code.statusBar.selectedChars", {
+                count: selSummary.selectedChars,
+              })}
+            </span>
+          ) : null}
+          {/* "N selections" — shown only with >1 cursor (multi-caret). */}
+          {selSummary.cursorCount > 1 ? (
+            <span data-testid="code-status-selection-count">
+              {t("code.statusBar.selectionCount", {
+                count: selSummary.cursorCount,
+              })}
+            </span>
+          ) : null}
+        </span>
+          )}
+        </CodeCaretChromeSubscriber>
+      );
+      return (
       <OfficeStatusBar
         testId="code-status-bar"
         docked
@@ -13064,6 +13123,7 @@ function CodeMirrorEditorMounted({
         }
         right={
           <>
+        {null}
         <button
           type="button"
           data-testid="code-status-indent"
@@ -13079,6 +13139,7 @@ function CodeMirrorEditorMounted({
         >
           {indentText}
         </button>
+        {null}
         {onSourceEncodingChange ? (
           <button
             type="button"
@@ -13111,43 +13172,18 @@ function CodeMirrorEditorMounted({
         >
           {eol}
         </button>
-        <CodeCaretChromeSubscriber store={caretRenderStore}>
-          {(caret) => (
-          <span
-          data-testid="code-status-cursor"
-          data-line={caret.line}
-          data-column={caret.col}
-          className={chrome.statusCursor}
-        >
-          {t("code.statusBar.cursor", {
-            line: caret.line,
-            col: caret.col,
-          })}
-          {/* "(N selected)" — VSCode parity: total chars across all ranges.
-              Shown only when something is actually selected. */}
-          {selSummary.selectedChars > 0 ? (
-            <span data-testid="code-status-selection">
-              {t("code.statusBar.selectedChars", {
-                count: selSummary.selectedChars,
-              })}
-            </span>
-          ) : null}
-          {/* "N selections" — shown only with >1 cursor (multi-caret). */}
-          {selSummary.cursorCount > 1 ? (
-            <span data-testid="code-status-selection-count">
-              {t("code.statusBar.selectionCount", {
-                count: selSummary.cursorCount,
-              })}
-            </span>
-          ) : null}
-        </span>
-          )}
-        </CodeCaretChromeSubscriber>
+        {null}
+        {statusCursor}
           </>
         }
       />
-    ),
+      );
+    },
     [
+      // (the host hands a new object each render: the bar is drawn again only when what it shows changes)
+      statusLanguage?.value,
+      statusLanguage?.label,
+      statusLanguage?.disabled,
       applyIndentStyle,
       caretRenderStore,
       commitFontZoomPercent,
@@ -13185,13 +13221,16 @@ function CodeMirrorEditorMounted({
     <div
       ref={editorRootRef}
       data-testid={editorTestId}
+      
+      // picture of it is taken with the bar it will keep. Only with sizeToContent (a block): absent otherwise.
+      data-code-outline-settled={sizeToContent && !outlineSymbolsLoading ? "" : undefined}
       style={{
         flex: 1,
         // A three-way review needs both merge panes AND the conflict decisions.
         // A short host (a 3-line multi-buffer host cell) would otherwise squeeze the
         // previews to a sliver, so the overlay claims a workable height for as
         // long as it is open and gives it straight back on close.
-        minHeight: compareOpen && compareThreeWayActive ? 380 : 160,
+        minHeight: compareOpen && compareThreeWayActive ? 380 : sizeToContent ? 0 : 160,
         display: "flex",
         flexDirection: "column",
         position: "relative",
@@ -14647,7 +14686,9 @@ function CodeMirrorEditorMounted({
         (reusing the same selection-dispatch as the Go-to-Symbol picker); the
         leading file crumb just names the file segment.
       */}
-      {breadcrumbSymbols.length > 0 ? (
+      {
+}
+      {breadcrumbSymbols.length > 0 || sizeToContent ? (
         <CodeCaretChromeSubscriber store={caretRenderStore}>
           {({ offset }) => (
           <nav
@@ -14658,6 +14699,9 @@ function CodeMirrorEditorMounted({
           // status bar at its foot, in every theme.
           data-office-status-docked="true"
           className={`${officeStatusBarStyles.bar} ${chrome.breadcrumbs}`}
+          
+          // 0.4 px off its box); the same in the Code window, a block, the side panel and the export picture.
+          style={undefined}
         >
           <span
             data-testid="code-breadcrumb-file"

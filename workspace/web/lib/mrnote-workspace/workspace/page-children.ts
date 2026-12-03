@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 type PageLike = { readonly id: string; readonly parent_page_id?: string | null; readonly title?: string | null; readonly page_type?: string | null; readonly updated_at?: string | null };
 
 let counts: ReadonlyMap<string, number> = new Map();
@@ -33,6 +37,7 @@ export function subscribePageChildren(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+ 
 export const SUBPAGES_EVENT = "mrai:mrnote-workspace:subpages";
 
 export interface SubpagesEventDetail {

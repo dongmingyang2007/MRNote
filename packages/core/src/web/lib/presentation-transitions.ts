@@ -534,10 +534,19 @@ export const SLIDE_TRANSITION_EIGHT_DIRECTION_OPTIONS = [
   ...SLIDE_TRANSITION_DIRECTIONS,
   ...SLIDE_TRANSITION_CORNER_OPTIONS,
 ] as const;
+/**
+ * Shape's Effect Options as PowerPoint's gallery lists them: Circle, Diamond,
+ * Plus, In, Out. In / Out are the 2006 `p:zoom` (ppEffectBoxIn saves
+ * `<p:zoom dir="in"/>`, ppEffectBoxOut a bare `<p:zoom/>`; truth
+ * transition-remainder), read as Shape from reading row 1324 on. PowerPoint's
+ * own Zoom is `p14:warp` and stays Zoom.
+ */
 export const SLIDE_TRANSITION_SHAPE_OPTIONS = [
   "circle",
   "diamond",
   "plus",
+  "in",
+  "out",
 ] as const;
 export type SlideTransitionShapeOption =
   (typeof SLIDE_TRANSITION_SHAPE_OPTIONS)[number];

@@ -270,6 +270,9 @@ export function sheetWithHyperlinkAreaEdited<S extends object>(
 interface LaidLinkCell extends LinkedCell {
   /** The link the cell shows is one over an area, not its own. */
   hyperlinkInArea?: boolean;
+  
+
+  inertHyperlink?: string;
   /** The place in the file of the link the cell shows. */
   hyperlinkRank?: number;
   /** The area's link beneath the cell's own, which the file lists first. */
@@ -376,6 +379,7 @@ export function laidAreaLinksClearedBy(cells: LaidCells | null | undefined, rang
 
 const LAID_LINK_KEYS = [
   "hyperlink",
+  "inertHyperlink",
   "hyperlinkTooltip",
   "hyperlinkDisplay",
   "hyperlinkInArea",
@@ -435,6 +439,7 @@ export function cellsWithoutLaidAreaLinks<C extends LaidCells>(
     const left = Object.keys(plain);
     const empty =
       !plain.hyperlink &&
+      !plain.inertHyperlink &&
       (plain.value === "" || plain.value === undefined || plain.value === null) &&
       left.every((name) => name === "value" || name === "kind");
     if (empty) delete next[key];
@@ -475,9 +480,18 @@ export function clearedCellsWithAreaLinksKept<C extends LaidCells>(
     for (const name of LAID_LINK_KEYS) delete plain[name];
     const shown = was.hyperlinkInArea === true ? was.hyperlinkRank : undefined;
     const beneath = was.hyperlink && was.hyperlinkInArea !== true ? was.hyperlinkArea : undefined;
-    let kept: { hyperlink?: string; hyperlinkTooltip?: string; hyperlinkDisplay?: string; hyperlinkRank?: number } | undefined;
+    let kept:
+      | { hyperlink?: string; inertHyperlink?: string; hyperlinkTooltip?: string; hyperlinkDisplay?: string; hyperlinkRank?: number }
+      | undefined;
     if (typeof shown === "number" && Number.isInteger(shown) && !ranks.has(shown)) {
-      kept = { hyperlink: was.hyperlink, hyperlinkTooltip: was.hyperlinkTooltip, hyperlinkDisplay: was.hyperlinkDisplay, hyperlinkRank: shown };
+      kept = {
+        hyperlink: was.hyperlink,
+        
+        ...(!was.hyperlink && was.inertHyperlink ? { inertHyperlink: was.inertHyperlink } : {}),
+        hyperlinkTooltip: was.hyperlinkTooltip,
+        hyperlinkDisplay: was.hyperlinkDisplay,
+        hyperlinkRank: shown,
+      };
     } else if (
       beneath &&
       typeof beneath.hyperlinkRank === "number" &&
@@ -492,11 +506,16 @@ export function clearedCellsWithAreaLinksKept<C extends LaidCells>(
       if (kept.hyperlinkDisplay) plain.hyperlinkDisplay = kept.hyperlinkDisplay;
       plain.hyperlinkInArea = true;
       plain.hyperlinkRank = kept.hyperlinkRank;
+    } else if (kept && typeof kept.inertHyperlink === "string" && kept.inertHyperlink) {
+      plain.inertHyperlink = kept.inertHyperlink;
+      plain.hyperlinkInArea = true;
+      plain.hyperlinkRank = kept.hyperlinkRank;
     }
     const current = cells[key] as Record<string, unknown> | undefined;
     const left = Object.keys(plain);
     const empty =
       !plain.hyperlink &&
+      !plain.inertHyperlink &&
       (plain.value === "" || plain.value === undefined || plain.value === null) &&
       left.every((name) => name === "value" || name === "kind");
     if (empty ? current === undefined : current !== undefined && sameFields(current, plain)) continue;
@@ -571,6 +590,8 @@ export function sheetWithLaidAreaLinkEdited<S extends object>(
       delete link.hyperlinkTooltip;
       delete link.hyperlinkDisplay;
     }
+    
+    delete link.inertHyperlink;
     link.hyperlink = href;
     if (tooltip !== undefined) {
       if (tooltip) link.hyperlinkTooltip = tooltip;
@@ -595,6 +616,7 @@ export function sheetWithLaidAreaLinkEdited<S extends object>(
 
 const CELL_LINK_KEYS = [
   "hyperlink",
+  "inertHyperlink",
   "hyperlinkTooltip",
   "hyperlinkDisplay",
   "hyperlinkUnderArea",
@@ -669,7 +691,7 @@ export function sheetWithLinksFilled<S extends object>(
   if (inside !== filled || laidAround.size > 0) {
     for (const key of Object.keys(next)) {
       const cell = next[key];
-      if (!cell?.hyperlink) continue;
+      if (!cell?.hyperlink && !cell?.inertHyperlink) continue;
       const separator = key.indexOf(":");
       const row = Number(key.slice(0, separator));
       const col = Number(key.slice(separator + 1));
@@ -695,6 +717,19 @@ export function sheetWithLinksFilled<S extends object>(
           const own = unlinked(copy);
           own.hyperlink = from.hyperlink;
           if (from.hyperlinkTooltip) own.hyperlinkTooltip = from.hyperlinkTooltip;
+          next[key] = own;
+          changed = true;
+        } else if (
+          copy &&
+          !from?.hyperlink &&
+          typeof from?.inertHyperlink === "string" &&
+          from.inertHyperlink &&
+          laidAreaRank(from) !== undefined
+        ) {
+          // The same for an area's link held inert (R512-X07 LINKFILLOUT: L67
+          
+          const own = unlinked(copy);
+          own.inertHyperlink = from.inertHyperlink;
           next[key] = own;
           changed = true;
         }

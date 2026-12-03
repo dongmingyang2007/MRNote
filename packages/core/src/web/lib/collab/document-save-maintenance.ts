@@ -80,3 +80,49 @@ export function isDocumentSaveMaintenance(original: unknown, requested: unknown,
   };
   return visit(original, requested);
 }
+
+
+
+
+
+
+
+
+
+
+
+export function isDerivedIdentityFillOnly(original: unknown, requested: unknown): boolean {
+  let filled = false;
+  const visit = (before: unknown, after: unknown): boolean => {
+    if (equal(before, after)) return true;
+    if (Array.isArray(before) || Array.isArray(after)) {
+      return Array.isArray(before) && Array.isArray(after) && before.length === after.length &&
+        before.every((item, index) => visit(item, after[index]));
+    }
+    if (!record(before) || !record(after) || before.type !== after.type) return false;
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (key === "attrs") {
+        if (!visitAttrs(before, after, after.type === "doc")) return false;
+      } else if (key === "content") {
+        if (!visit(before.content ?? [], after.content ?? [])) return false;
+      } else if (!equal(before[key], after[key])) return false;
+    }
+    return true;
+  };
+  const visitAttrs = (before: Record<string, unknown>, after: Record<string, unknown>, isDoc: boolean): boolean => {
+    const left = before.attrs ?? {}, right = after.attrs ?? {};
+    if (!record(left) || !record(right)) return false;
+    for (const attr of new Set([...Object.keys(left), ...Object.keys(right)])) {
+      if (equal(left[attr] ?? null, right[attr] ?? null)) continue;
+      if (!isDoc && attr === "anchor_id" && (left[attr] === undefined || left[attr] === null) &&
+          typeof right[attr] === "string" && (right[attr] as string).length > 0) {
+        filled = true;
+        continue;
+      }
+      return false;
+    }
+    return true;
+  };
+  return visit(original, requested) && filled;
+}
+

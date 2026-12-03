@@ -25,6 +25,7 @@ import {
   type SfntGlyph,
   type SfntProgram,
 } from "../pdf/engine/native/sfnt/sfnt-reader";
+import type { SfntInstancedGlyph } from "../pdf/engine/native/sfnt/sfnt-variation";
 
 type Point = readonly [number, number];
 /** One closed contour: a start point and its segments (a line to a point,
@@ -55,9 +56,10 @@ const F2DOT14 = 1 / 16384;
  * matching, which this does not follow (the caller draws no band of its own
  * for that glyph).
  */
-export function glyphContours(program: SfntProgram, glyphId: number): GlyphContour[] | null {
+export function glyphContours(program: SfntProgram, glyphId: number, instanced?: InstancedGlyphs): GlyphContour[] | null {
+  const read = instanced ?? ((id: number) => program.glyph(id));
   const out: GlyphContour[] = [];
-  const walk = (glyph: SfntGlyph | null, m: Affine, depth: number): boolean => {
+  const walk = (glyph: SfntGlyph | SfntInstancedGlyph | null, m: Affine, depth: number): boolean => {
     if (!glyph) return true;
     if (depth > 8) return false;
     if (glyph.kind === "simple") {
@@ -69,18 +71,21 @@ export function glyphContours(program: SfntProgram, glyphId: number): GlyphConto
       }
       return true;
     }
-    for (const component of glyph.components) {
+    for (const [index, component] of glyph.components.entries()) {
       if (!(component.flags & COMPOSITE_ARGS_ARE_XY_VALUES)) return false;
       const t = component.transform.map((value) => value * F2DOT14);
       let linear: Affine = IDENTITY;
       if (component.flags & COMPOSITE_WE_HAVE_A_SCALE) linear = [t[0], 0, 0, t[0], 0, 0];
       else if (component.flags & COMPOSITE_WE_HAVE_AN_X_AND_Y_SCALE) linear = [t[0], 0, 0, t[1], 0, 0];
       else if (component.flags & COMPOSITE_WE_HAVE_A_TWO_BY_TWO) linear = [t[0], t[1], t[2], t[3], 0, 0];
-      // The offset is not scaled (Microsoft's default, SCALED_COMPONENT_OFFSET unset).
-      const placed: Affine = [linear[0], linear[1], linear[2], linear[3], component.arg1, component.arg2];
-      let child: SfntGlyph | null;
+      // The offset is not scaled (Microsoft's default, SCALED_COMPONENT_OFFSET
+      // unset); at an instance, the offset its gvar deltas moved.
+      const dx = "dxs" in glyph ? glyph.dxs[index] : component.arg1;
+      const dy = "dys" in glyph ? glyph.dys[index] : component.arg2;
+      const placed: Affine = [linear[0], linear[1], linear[2], linear[3], dx, dy];
+      let child: SfntGlyph | SfntInstancedGlyph | null;
       try {
-        child = program.glyph(component.glyphIndex);
+        child = read(component.glyphIndex);
       } catch {
         return false;
       }
@@ -88,14 +93,19 @@ export function glyphContours(program: SfntProgram, glyphId: number): GlyphConto
     }
     return true;
   };
-  let glyph: SfntGlyph | null;
+  let glyph: SfntGlyph | SfntInstancedGlyph | null;
   try {
-    glyph = program.glyph(glyphId);
+    glyph = read(glyphId);
   } catch {
     return null;
   }
   return walk(glyph, IDENTITY, 0) ? out : null;
 }
+
+/** A variable face's glyphs at one instance (sfnt-variation.ts's instancer):
+ * the outline the browser draws at that weight, not the default master's
+ * (Google's Noto Sans SC is a variable font whose default is Thin). */
+export type InstancedGlyphs = (glyphId: number) => SfntInstancedGlyph | null;
 
 function simpleContour(
   xs: readonly number[], ys: readonly number[], on: readonly boolean[], first: number, last: number, m: Affine,
@@ -300,8 +310,10 @@ export interface GlyphOutline {
 }
 
 /** The outline a glyph's band follows; null when the glyph cannot be read. */
-export function glyphOutline(program: SfntProgram, glyphId: number, pathUnion: PathUnion | null): GlyphOutline | null {
-  const contours = glyphContours(program, glyphId);
+export function glyphOutline(
+  program: SfntProgram, glyphId: number, pathUnion: PathUnion | null, instanced?: InstancedGlyphs,
+): GlyphOutline | null {
+  const contours = glyphContours(program, glyphId, instanced);
   if (!contours) return null;
   if (!contours.length) return { d: "", overlaps: false, merged: false, bbox: null };
   const d = contoursPathData(contours);

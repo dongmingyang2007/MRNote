@@ -17,9 +17,11 @@
 import { useEffect, useRef } from "react";
 
 import {
+  acquireShowGlTransition,
   createGlTransitionRenderer,
   type GlTransitionKind,
 } from "../../../../lib/presentation-gl-transitions";
+import { holdShowBusy } from "../../../../lib/presentation-show-quiet";
 import { MORPH_FRAME_EVENT } from "./PresentationMorphOutline";
 
 export function PresentationGlTransition({
@@ -47,20 +49,38 @@ export function PresentationGlTransition({
   /** Recorded frame by frame: the recorder ends it, not a timer. */
   captured?: boolean;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const clockRef = useRef<HTMLDivElement | null>(null);
   const done = useRef({ onDone, onUnavailable });
   done.current = { onDone, onUnavailable };
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const host = hostRef.current;
     const clock = clockRef.current;
-    if (!canvas || !clock) return;
-    const renderer = createGlTransitionRenderer(canvas, from, to);
-    if (!renderer) {
+    if (!host || !clock) return;
+    // The show's one context, canvas and uploaded pictures (`acquireShowGlTransition`); a context of its own when
+    // that one is held or cannot be made.
+    const shared = acquireShowGlTransition(width, height, from, to);
+    let ownCanvas: HTMLCanvasElement | null = null;
+    if (!shared) {
+      ownCanvas = document.createElement("canvas");
+      ownCanvas.width = width;
+      ownCanvas.height = height;
+    }
+    const canvas = shared?.canvas ?? ownCanvas!;
+    const made = shared?.renderer ?? createGlTransitionRenderer(canvas, from, to);
+    if (!made) {
       done.current.onUnavailable();
       return;
     }
+    const renderer = made;
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
+    canvas.style.display = "block";
+    host.appendChild(canvas);
+    // Played live, the show is busy until it ends: a slide's picture is not drawn under it
+    // (`presentation-show-quiet`). A recording plays it frame by frame and waits for nothing.
+    const releaseBusy = captured ? () => {} : holdShowBusy();
     const animation = clock.animate([{ opacity: 0 }, { opacity: 1 }], { duration: Math.max(1, durationMs), fill: "forwards" });
     const progress = () => Math.min(1, Number(animation.currentTime ?? 0) / Math.max(1, durationMs));
     renderer.draw(kind, direction, 0);
@@ -73,15 +93,20 @@ export function PresentationGlTransition({
     const onFrame = () => renderer.draw(kind, direction, progress());
     window.addEventListener(MORPH_FRAME_EVENT, onFrame);
     if (!captured) {
-      animation.finished.then(() => done.current.onDone()).catch(() => {});
+      animation.finished.then(() => {
+        releaseBusy();
+        done.current.onDone();
+      }).catch(() => {});
     }
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener(MORPH_FRAME_EVENT, onFrame);
       animation.cancel();
       renderer.dispose();
+      canvas.remove();
+      releaseBusy();
     };
-  }, [kind, direction, durationMs, from, to, captured]);
+  }, [kind, direction, durationMs, from, to, captured, width, height]);
 
   return (
     <div
@@ -90,7 +115,7 @@ export function PresentationGlTransition({
       style={{ position: "absolute", inset: 0, zIndex: 6, pointerEvents: "none" }}
     >
       <div ref={clockRef} style={{ position: "absolute", width: 0, height: 0, opacity: 0 }} />
-      <canvas ref={canvasRef} width={width} height={height} style={{ width: "100%", height: "100%", display: "block" }} />
+      <div ref={hostRef} style={{ position: "absolute", inset: 0 }} />
     </div>
   );
 }

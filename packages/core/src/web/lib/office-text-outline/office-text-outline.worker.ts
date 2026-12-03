@@ -11,7 +11,7 @@
 // branch no bundle could resolve) as the package ships it, with importScripts.
 import { OutlineEngine, pathKitUnion, type FaceOutlines, type PathKitInit } from "./outline-engine";
 
-type Request = { id: number; url: string; glyphs: number[] } | { id: number; union: string[] } | { release: true };
+type Request = { id: number; url: string; glyphs: number[]; wght?: number } | { id: number; union: string[] } | { release: true };
 type Response = { ready: true } | { id: number; outlines?: FaceOutlines; union?: string[]; error?: string };
 
 const scope = self as unknown as {
@@ -54,7 +54,7 @@ scope.onmessage = (event) => {
     );
     return;
   }
-  void engine.outlines(data.url, data.glyphs).then(
+  void engine.outlines(data.url, data.glyphs, data.wght).then(
     (outlines) => scope.postMessage({ id: data.id, outlines }),
     (error: unknown) => scope.postMessage({ id: data.id, error: error instanceof Error ? error.message : String(error) }),
   );

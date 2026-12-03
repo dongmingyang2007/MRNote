@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 export const PLACE_ON_CANVAS_EVENT = "mrai:mrnote-workspace:place-on-canvas";
 
 export interface PlaceOnCanvasDetail {
@@ -72,6 +75,9 @@ export function subscribePlacements(listener: () => void): () => void {
   return () => placementListeners.delete(listener);
 }
 
+// ---- the tool the canvas's dock has chosen (CONTRACTS §16; one per page) -------------------
+
+ 
 /** "lasso": Lasso Select, a loop drawn round things selects them (the Draw tab's). */
 export type BoardTool = "select" | "sticky" | "shape" | "connector" | "pen" | "eraser" | "text" | "smartart" | "lasso";
 /** How a new connector is drawn: elbowed (the default), straight or curved. */
@@ -89,6 +95,10 @@ export interface BoardToolState {
   readonly wordart: string | null;
   /** The pen of the pen box (one of the shared DOCUMENT_INK_PRESETS: pen, pencil, highlighter, colours, widths). */
   readonly penId: string;
+  
+
+
+
 
   readonly locked: boolean;
   /** The connector's arrowheads (the Lines of the connector's menu): none, at its end, at both ends. */
@@ -142,6 +152,8 @@ export function subscribeBoardTool(listener: () => void): () => void {
   return () => toolListeners.delete(listener);
 }
 
+
+
 export interface ConnectorDefaults {
   /** Its ends (BoardEdgeEnd: none, arrow, triangle, ..., pin). */
   readonly start: string;
@@ -168,7 +180,7 @@ function cleanConnectorDefaults(value: unknown): ConnectorDefaults {
     start: typeof raw.start === "string" && CONNECTOR_END_VALUES.has(raw.start) ? raw.start : DEFAULT_CONNECTOR.start,
     end: typeof raw.end === "string" && CONNECTOR_END_VALUES.has(raw.end) ? raw.end : DEFAULT_CONNECTOR.end,
     dash: raw.dash === "dash" || raw.dash === "dot" ? raw.dash : "solid",
-
+    
     width: typeof raw.width === "number" && Number.isFinite(raw.width) ? Math.min(CONNECTOR_WIDTH_MAX, Math.max(CONNECTOR_WIDTH_MIN, Math.round(raw.width * 2) / 2)) : DEFAULT_CONNECTOR.width,
     color: typeof raw.color === "string" && /^#[0-9a-f]{6}$/iu.test(raw.color) ? raw.color.toLowerCase() : DEFAULT_CONNECTOR.color,
     sag: typeof raw.sag === "number" && raw.sag > 0 && raw.sag <= 400 ? raw.sag : 0,
@@ -349,7 +361,7 @@ export interface BoardCreateRequest {
   /** For a SmartArt graphic: its layout (the shared gallery's id) and its text tree (the layout's sample). */
   readonly layoutId?: string;
   readonly nodes?: readonly SmartArtTextNode[];
-
+   
   readonly attachmentId?: string;
   readonly natural?: { readonly w: number; readonly h: number };
   /** Where it was dropped (client px): its middle. Null: the middle of the view (an icon picked in the gallery). */
@@ -418,6 +430,7 @@ export function closeCanvasDockPanels(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(CANVAS_DOCK_CLOSE_PANELS_EVENT));
 }
 
+
 // A dock panel open (the connector's styles, the shapes, SmartArt ...) puts the selection's context ribbon away until
 // it closes; the selection stays.
 let dockPanelOpen = false;
@@ -438,6 +451,7 @@ export function subscribeCanvasDockPanel(listener: () => void): () => void {
   return () => dockPanelListeners.delete(listener);
 }
 
+
 // The dock's gallery arms the text tool for a new box; with text boxes selected, the style is applied to them instead
 // (PowerPoint's WordArt Styles act on the selection). The board layer provides the applier while it is shown.
 let wordArtApplier: ((style: string) => boolean) | null = null;
@@ -454,6 +468,23 @@ export function provideWordArtApplier(applier: (style: string) => boolean): () =
 export function applyWordArtToSelection(style: string): boolean {
   return wordArtApplier?.(style) ?? false;
 }
+
+
+let typingTarget: (() => boolean) | null = null;
+
+/** The board says whether a character typed now writes in its selection (one note, shape or text box selected). */
+export function provideBoardTypingTarget(reader: () => boolean): () => void {
+  typingTarget = reader;
+  return () => {
+    if (typingTarget === reader) typingTarget = null;
+  };
+}
+
+/** Whether a character typed now writes in the board's selection (the dock's letter keys leave it to the board). */
+export function boardTakesTyping(): boolean {
+  return typingTarget?.() ?? false;
+}
+
 
 // cards and the folders' frames (it alone writes the board), and takes them back on "Undo" ------------------------
 
@@ -554,6 +585,8 @@ export function subscribePageLinesShown(listener: () => void): () => void {
   return () => pageLineListeners.delete(listener);
 }
 
+
+
 export interface BoardFrameInfo {
   id: string;
   title: string;
@@ -603,9 +636,104 @@ export function subscribeBoardFrames(listener: () => void): () => void {
   return () => frameListeners.delete(listener);
 }
 
+/** Whether the frame tour is playing (the canvas shown as a show: what is drawn only for editing is not drawn). */
+let frameTourOn = false;
+const frameTourListeners = new Set<() => void>();
+export function setCanvasFrameTour(on: boolean): void {
+  if (frameTourOn === on) return;
+  frameTourOn = on;
+  frameTourListeners.forEach((listener) => listener());
+}
+export function canvasFrameTourOn(): boolean {
+  return frameTourOn;
+}
+export function subscribeCanvasFrameTour(listener: () => void): () => void {
+  frameTourListeners.add(listener);
+  return () => frameTourListeners.delete(listener);
+}
+
 /** Ask the canvas to show a box of the world (the frame tour's step): the canvas fits it in view. */
 export const CANVAS_FIT_RECT_EVENT = "mrai:mrnote-workspace:canvas-fit-rect";
 
 export function fitCanvasToWorldRect(rect: WorldRect): void {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<WorldRect>(CANVAS_FIT_RECT_EVENT, { detail: rect }));
+}
+
+
+
+export function showCanvasWorldRect(rect: WorldRect): void {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<WorldRect & { keepZoom: true }>(CANVAS_FIT_RECT_EVENT, { detail: { ...rect, keepZoom: true } }));
+}
+
+
+
+/** One thing on the board as the map draws it: its box in world coordinates, and a sticky's paper colour. */
+export interface BoardOutlineShape extends WorldRect {
+  readonly fill?: string;
+}
+
+/** The board's things (each one's box) and its lines (each one's points), in world coordinates. */
+export interface BoardOutline {
+  readonly shapes: readonly BoardOutlineShape[];
+  readonly wires: readonly (readonly { readonly x: number; readonly y: number }[])[];
+}
+
+/** The map is told at most this often while the board changes (a drag does not redraw it every frame). */
+export const BOARD_OUTLINE_THROTTLE_MS = 250;
+
+let outlineProvider: (() => BoardOutline | null) | null = null;
+const outlineListeners = new Set<() => void>();
+let outlineVersion = 0;
+let outlineTimer: ReturnType<typeof setTimeout> | null = null;
+let outlineDirty = false;
+
+/** What is on the board now (none: no board on this canvas). */
+export function boardOutline(): BoardOutline | null {
+  try {
+    return outlineProvider?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function provideBoardOutline(provider: () => BoardOutline | null): () => void {
+  outlineProvider = provider;
+  announceBoardOutline();
+  return () => {
+    if (outlineProvider === provider) {
+      outlineProvider = null;
+      announceBoardOutline();
+    }
+  };
+}
+
+function tellOutline(): void {
+  outlineVersion += 1;
+  outlineListeners.forEach((listener) => listener());
+}
+
+/** The board's things changed: the map hears it at once, then at most once per BOARD_OUTLINE_THROTTLE_MS. */
+export function announceBoardOutline(): void {
+  if (outlineTimer !== null) {
+    outlineDirty = true;
+    return;
+  }
+  tellOutline();
+  const settle = () => {
+    if (outlineDirty) {
+      outlineDirty = false;
+      tellOutline();
+      outlineTimer = setTimeout(settle, BOARD_OUTLINE_THROTTLE_MS);
+    } else outlineTimer = null;
+  };
+  outlineTimer = setTimeout(settle, BOARD_OUTLINE_THROTTLE_MS);
+}
+
+export function boardOutlineVersion(): number {
+  return outlineVersion;
+}
+
+export function subscribeBoardOutline(listener: () => void): () => void {
+  outlineListeners.add(listener);
+  return () => outlineListeners.delete(listener);
 }

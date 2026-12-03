@@ -14,6 +14,7 @@ import {
   CELL_MARGIN_SIDES,
   normalizeCellMargins,
   tableDefaultCellMargins,
+  tableInheritedCellMargins,
   type CellMargins,
 } from "./tableCellStyle";
 
@@ -100,15 +101,78 @@ function wordRowVerticalMargins(
   return result;
 }
 
+
+
+
+
+
+
+
+
+export const WORD_NORMAL_TABLE_CELL_MARGINS: CellMargins = Object.freeze({
+  top: 0,
+  right: 7.2,
+  bottom: 0,
+  left: 7.2,
+});
+
+function isDocxSourceTable(node: ProseMirrorNode): boolean {
+  const source: unknown = node.attrs.source;
+  return Boolean(source) && typeof source === "object" && !Array.isArray(source)
+    && typeof (source as Record<string, unknown>).adapter === "string";
+}
+
+/**
+ * The margins a table's cells take where neither they nor the table state one.
+ * An imported table: the file's (its `tableCellMargin` over the margins its
+ * style chain or Word's default gives it, the importer's `inheritedCellMargin`),
+ * unchanged, and so a table nested in an imported one. A table made in the
+ * editor: Word's Normal Table margins under its own.
+ */
+export function documentTableCellMargins(
+  node: ProseMirrorNode,
+  insideImportedTable: boolean,
+): CellMargins | null {
+  const margins = tableDefaultCellMargins(node.attrs);
+  if (insideImportedTable || isDocxSourceTable(node)) return margins;
+  return { ...WORD_NORMAL_TABLE_CELL_MARGINS, ...(margins ?? {}) };
+}
+
+/**
+ * The margins the table at `pos` gives cells where it states none, as Table
+ * Options shows them: an imported table's (and one nested in it) as the file
+ * gives them; Word's Normal Table margins for a table made in the editor.
+ */
+export function documentTableInheritedCellMargins(
+  doc: ProseMirrorNode,
+  pos: number,
+): CellMargins | null {
+  const table = doc.nodeAt(pos);
+  if (!table || table.type.name !== "table") return null;
+  const inherited = tableInheritedCellMargins(table.attrs);
+  if (isDocxSourceTable(table)) return inherited;
+  const $pos = doc.resolve(pos);
+  for (let depth = $pos.depth; depth > 0; depth -= 1) {
+    const ancestor = $pos.node(depth);
+    if (ancestor.type.name === "table" && isDocxSourceTable(ancestor)) return inherited;
+  }
+  return WORD_NORMAL_TABLE_CELL_MARGINS;
+}
+
 function tableCellMarginDecorations(doc: ProseMirrorNode): DecorationSet {
   const decorations: Decoration[] = [];
+  // Where the imported table being walked ends: a table before that stands in
+  // one of its cells and keeps the margins it came with.
+  let importedTableEnd = -1;
   // Every table is decorated from its OWN margins, nested tables included:
   // a table inside a cell has its own `w:tblCellMar`, and stopping at the
   // outer table left it without any. Descending is how a nested table is
   // reached; the outer table's padding is applied to its own cells only.
   HOLDS_TABLE.descendants(doc, (node, pos) => {
     if (node.type.name !== "table") return !node.isTextblock;
-    const tableMargins = tableDefaultCellMargins(node.attrs);
+    const insideImportedTable = pos < importedTableEnd;
+    if (isDocxSourceTable(node)) importedTableEnd = Math.max(importedTableEnd, pos + node.nodeSize);
+    const tableMargins = documentTableCellMargins(node, insideImportedTable);
     const rowMargins = wordRowVerticalMargins(node, tableMargins);
     if (!tableMargins && rowMargins.size === 0) return true;
 

@@ -15,7 +15,7 @@ interface IndexedCell {
   readonly value?: string;
   readonly display?: string;
   readonly style?: { readonly wrapText?: boolean; readonly backgroundColor?: string; readonly numberFormat?: unknown; readonly fontSize?: number | false; readonly textRotation?: unknown; readonly verticalText?: boolean;
-    readonly superscript?: boolean; readonly subscript?: boolean;
+    readonly superscript?: boolean; readonly subscript?: boolean; readonly bold?: boolean; readonly fontFamily?: unknown;
     readonly borderEdges?: { readonly top?: { readonly style?: unknown }; readonly bottom?: { readonly style?: unknown } } };
   readonly runs?: readonly { readonly style?: { readonly superscript?: boolean; readonly subscript?: boolean } }[];
   readonly locked?: unknown;
@@ -72,7 +72,14 @@ export function cellTextScripted(
 function autoHeightCandidate(cell: IndexedCell | undefined): boolean {
   return Boolean(cellTextWraps(cell?.style) || cell?.value?.startsWith("=") ||
     hasManualLineBreak(cell?.value) || hasManualLineBreak(cell?.display) ||
-    cellFontTallerThanDefault(cell?.style) || cellTextTurned(cell?.style) || cellTextScripted(cell));
+    cellFontTallerThanDefault(cell?.style) || cellTextTurned(cell?.style) || cellTextScripted(cell) || cellNamesOwnFace(cell?.style));
+}
+/** A cell naming a face of its own (a family, or bold): on a Windows grid its
+ * line can stand taller than the default row at the default size too (bold
+ * Arial 11, 20 px, in rows of Arial 11's 19; R510-X34), so the row's
+ * automatic height asks for it (the grid decides, autoRowCellEntries). */
+function cellNamesOwnFace(style: IndexedCell["style"]): boolean {
+  return style?.bold === true || (typeof style?.fontFamily === "string" && style.fontFamily.trim() !== "");
 }
 /** Any cell a formula scan may care about; consumers re-check the current cell. */
 const formulaCandidate = (cell: IndexedCell | undefined) =>

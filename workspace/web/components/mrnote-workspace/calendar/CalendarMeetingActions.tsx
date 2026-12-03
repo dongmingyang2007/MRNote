@@ -1,6 +1,18 @@
-
 "use client";
 
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 
@@ -12,6 +24,7 @@ import { isMeetingEvent, joinableMeetingUrl, meetingNoteKey, type MeetingEvent }
 
 import styles from "./CalendarMeetingActions.module.css";
 
+ 
 export function meetingEventOf(item: MemoryCalendarItem): MeetingEvent | null {
   if (item.source !== "plan" || !item.eventGroupId || !item.platformEventId) return null;
   const id = item.id.replace(/^calendar:/, "");
@@ -44,7 +57,7 @@ export function meetingEventOf(item: MemoryCalendarItem): MeetingEvent | null {
 export function CalendarMeetingActions({ item, notebookId }: { readonly item: MemoryCalendarItem; readonly notebookId: string }) {
   const t = useTranslations("console-notebooks");
   const tc = useTranslations("console");
-
+  
   const event = useMemo(() => {
     const candidate = meetingEventOf(item);
     return candidate && isMeetingEvent(candidate) ? candidate : null;

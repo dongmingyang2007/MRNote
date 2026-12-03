@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "自定义",
  "zoom.levels": "缩放级别",
+ "webBuild.staleTitle": "网站已更新",
+ "webBuild.reload": "刷新页面",
  "dialog.close": "关闭",
  "toast.close": "关闭通知",
  "button.confirm": "确定",

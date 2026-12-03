@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 /** No resource has arrived for this long: the page's own loading has stopped. */
 export const FIRST_SCREEN_QUIET_MS = 700;
 /** Callers are let through by now at the latest, however busy the network stays. */
@@ -121,6 +124,16 @@ export function afterFirstScreen(run: () => void): () => void {
     if (at >= 0) waiting.splice(at, 1);
   };
 }
+
+
+
+
+
+
+
+
+
+
 
 export function holdFirstScreen(): () => void {
   if (typeof window === "undefined" || isIn) return () => undefined;

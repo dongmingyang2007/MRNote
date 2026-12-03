@@ -1,10 +1,10 @@
 "use client";
-
 /*!
  * MR Office - https://mroffice.ai
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
+import { isRibbonCommandId, ribbonCommandDisabled, ribbonCommandEntries, ribbonCommandLabel, runRibbonCommand } from "../../lib/office-ribbon-commands";
 import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 import { X } from "./icons/houseIcons";
 
@@ -126,13 +126,42 @@ export function OfficeCommandSearch({
   testIdPrefix = "spreadsheet-command-search",
   open,
   onOpenChange,
-  onExecute,
-  items,
+  onExecute: executeGiven,
+  items: givenItems,
   translate,
   triggerRef,
   ownerRef,
   documentSearch,
 }: OfficeCommandSearchProps) {
+  
+  // the ones the single line leaves out included -- and choosing one presses the ribbon's own button. A command
+  // the editor's list already names is the editor's. Off: the editor's list alone, as on main.
+  const ribbonRoot = (): HTMLElement | null =>
+    (triggerRef?.current ?? ownerRef?.current)?.closest<HTMLElement>("[data-window-id]") ?? (typeof document === "undefined" ? null : document.body);
+  const ribbonKey = null;
+  const items: readonly OfficeCommandSearchItem[] = (() => {
+    if (!ribbonKey) return givenItems;
+    const root = ribbonRoot();
+    const named = new Set(givenItems.filter((item) => item.visible).map((item) => item.label.trim()));
+    const more = ribbonCommandEntries(ribbonKey)
+      .filter((entry) => !named.has(entry.label))
+      .map((entry): OfficeCommandSearchItem => ({
+        controlId: entry.id,
+        label: ribbonCommandLabel(entry),
+        group: entry.tabLabel,
+        keywords: [...(entry.keywords ?? []), (entry.path[entry.path.length - 1] ?? entry.id).replace(/[-._]/gu, " ")],
+        shortcut: entry.shortcut,
+        visible: true,
+        enabled: root ? !ribbonCommandDisabled(root, entry) : true,
+      }));
+    return more.length > 0 ? [...givenItems, ...more] : givenItems;
+  })();
+  const onExecute = (controlId: string): unknown => {
+    const root = ribbonRoot();
+    const key = null;
+    if (root && isRibbonCommandId(controlId, key)) return runRibbonCommand(root, key, controlId);
+    return executeGiven(controlId);
+  };
   const visibleItems = items.filter((item) => item.visible);
   const groups = Array.from(new Set(visibleItems.map((item) => item.group)));
   const wasOpenRef = useRef(false);

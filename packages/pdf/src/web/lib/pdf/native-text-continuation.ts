@@ -20,7 +20,18 @@ import { findPdfNativeTextBoxByLineId, pdfNativeTextLineIdOf, pdfNativeTextLineI
 export type PdfNativeTextContinuationCapture = ((
   target: HTMLElement,
   point: Readonly<{ clientX: number; clientY: number }>,
-  options?: Readonly<{ caret?: boolean }>,
+  options?: Readonly<{
+    caret?: boolean;
+    /** Where the caret stands in the words of the line asking for itself
+     * (a pause's write, the line opened again on the new revision): it opens
+     * there, the point aside -- the point is read on the line as it was, and
+     * a new text box's line had been drawn as its first letter alone. */
+    caretOffset?: number;
+    /** The words the line asking for itself is written with (a pause's
+     * write): what it reads once that write is in, whatever its box still
+     * shows -- a new text box's box read its first letter alone. */
+    committedText?: string;
+  }>,
 ) => ((accepted: boolean) => void) | null) & {
   /** The line left has let go of the page (its editor closed on staging an
    * edit): the line captured last opens queued now, in that same update,
@@ -138,6 +149,10 @@ export type PdfNativeTextAbandonedKeys = Readonly<{
   typed: string;
   /** Home or End pressed before the keys. */
   caretMove: "start" | "end" | null;
+  /** Where the caret stood in the line's words (`stagedText`, else `text`)
+   * when the keys were kept for it -- a pause's write knows it; null where
+   * only the press's point does. */
+  caretOffset: number | null;
   /** Where in its box the line was pressed (the reader's caret, for a line
    * they were typing in): fractions of the box. */
   x: number;
@@ -189,6 +204,9 @@ type ContinuationIntent = {
   typed: string;
   /** Home / End pressed before the box took the keyboard, ahead of `typed`. */
   caretMove: "start" | "end" | null;
+  /** The caret's place in the line's words when it asked to open again (a
+   * pause's write); null otherwise. */
+  caretOffset: number | null;
   /** The press was the second of a double click: the caret goes in. */
   caret: boolean;
   /** The box opened: the intent is spent, but its keys still wait for
@@ -202,7 +220,50 @@ type ContinuationIntent = {
   lookedFor?: boolean;
   /** A press came after this one, before it was settled. */
   pressedOver?: boolean;
+  /** Where and when the press was (client point, performance.now()): the
+   * second press of the same double click is this one's, not a newer one. */
+  press?: { x: number; y: number; at: number };
+  /** The reader was told the line waits (onPressWait "waiting"). */
+  waitNoticed?: boolean;
+  waitNoticeTimer?: ReturnType<typeof setTimeout>;
+  /** Given up because its wait ran out, not for a newer press. */
+  expired?: boolean;
 };
+
+/** A second press this close to the first, this soon, is the rest of the
+ * same double click (as queuePdfNativeTextRebuildClick reads it). */
+const SAME_DOUBLE_CLICK_MS = 500;
+const SAME_DOUBLE_CLICK_PX = 8;
+/** A press still waiting for the page's boxes this long is told it waits. */
+export const PRESS_WAIT_NOTICE_MS = 1_500;
+
+
+
+
+
+
+function takeSecondPressOf(intent: ContinuationIntent, event: Event): boolean {
+  const press = intent.press;
+  if (!press || !("clientX" in event) || !("clientY" in event)) return false;
+  if ("button" in event && (event as MouseEvent).button !== 0) return false;
+  if (performance.now() - press.at > SAME_DOUBLE_CLICK_MS ||
+    Math.hypot(Number(event.clientX) - press.x, Number(event.clientY) - press.y) > SAME_DOUBLE_CLICK_PX) return false;
+  intent.caret = true;
+  return true;
+}
+
+export type PdfNativeTextPressWait = "waiting" | "done" | "expired";
+
+/** The intent's wait is over: a reader told it waits hears how it ended. */
+function endPressWait(intent: ContinuationIntent, outcome: Exclude<PdfNativeTextPressWait, "waiting">,
+  notify: ((state: PdfNativeTextPressWait) => void) | undefined) {
+  clearTimeout(intent.waitNoticeTimer);
+  intent.waitNoticeTimer = undefined;
+  if (!intent.waitNoticed) return;
+  intent.waitNoticed = false;
+  if (process.env.NODE_ENV !== "production") markPdfTextLatency("open.press-wait", { state: outcome });
+  notify?.(outcome);
+}
 
 /** The intent's line in the page's current text layer, by its unchanged
  * page position (or, without one, its exact old identity), and where in it
@@ -285,7 +346,7 @@ function findPdfNativeTextIntentTarget(root: HTMLElement, intent: ContinuationIn
 export function usePdfNativeTextContinuation({
   rootRef, currentPage, dataItemId, sourceRevision, modeActive, writable,
   editingActive, interactive, activate, onCaptureChange,
-  workingSource, queued, readLine,
+  workingSource, queued, readLine, onPressWait,
 }: {
   rootRef: RefObject<HTMLElement | null>;
   currentPage: number;
@@ -313,8 +374,20 @@ export function usePdfNativeTextContinuation({
     open: (target: HTMLElement, point: Readonly<{clientX: number; clientY: number}>, selectObject: boolean,
       onSettled: (status: Outcome) => void) => boolean;
   }>;
+  /** A press kept for its line (the line left still saving before it lets
+   * go, the page's boxes held for the change going up, the revision read
+   * in): "waiting" once PRESS_WAIT_NOTICE_MS has passed with its line not
+   * open, then "done" (its line's input took the focus, or it was given up
+   * for a newer press) or "expired" (its wait ran out, the line never
+   * opened). It used to wait up to a minute without a word. */
+  onPressWait?: (state: PdfNativeTextPressWait) => void;
 }) {
   const sourceDocumentRevisionRef = useRef(sourceRevision);
+  const onPressWaitRef = useRef(onPressWait);
+  // Read by a press's wait notice when it falls due, not during render.
+  useLayoutEffect(() => {
+    onPressWaitRef.current = onPressWait;
+  });
   const workingSourceRef = useRef(workingSource);
   const queuedRef = useRef(queued);
   const readLineRef = useRef(readLine);
@@ -367,6 +440,7 @@ export function usePdfNativeTextContinuation({
     intent.stagedText = target.getAttribute(STAGED_TEXT) ?? intent.stagedText;
     intent.queued = true;
     intent.completed = true;
+    endPressWait(intent, "done", onPressWaitRef.current);
     intent.deliverUntil = Date.now() + 3_000;
     intent.deadline = Date.now() + 15_000;
     adoptionRef.current = intent;
@@ -395,7 +469,7 @@ export function usePdfNativeTextContinuation({
         itemIndex: target.getAttribute(ITEM_INDEX),
         layoutId: target.getAttribute("data-pdf-native-text-layout-id"), text: target.textContent ?? "",
         lineId: pdfNativeTextLineIdOf(target),
-        stagedText: target.getAttribute(STAGED_TEXT),
+        stagedText: options?.committedText ?? target.getAttribute(STAGED_TEXT),
         x: Math.max(0, Math.min(1, (point.clientX - rect.left) / rect.width)),
         y: Math.max(0, Math.min(1, (point.clientY - rect.top) / rect.height)),
         ready: false, deadline: 0, inFlight: false,
@@ -403,8 +477,25 @@ export function usePdfNativeTextContinuation({
         workingSessionId: workingSourceRef.current?.sessionId ?? null,
         workingRevision: workingSourceRef.current?.workingRevision ?? null,
         typed: "", caretMove: null, caret: options?.caret === true, completed: false, deliverUntil: 0, queued: false, queuedRefused: false,
+        caretOffset: options?.caret === true && Number.isInteger(options.caretOffset) && options.caretOffset! >= 0 ? options.caretOffset! : null,
+        press: { x: point.clientX, y: point.clientY, at: performance.now() },
       };
+      // A newer press: the one before it waits no more.
+      const before = nativeTextContinuationRef.current;
+      if (before) endPressWait(before, "done", onPressWaitRef.current);
       nativeTextContinuationRef.current = intent;
+      // Still not open a moment on -- the line left still saving before it
+      // lets go, its boxes held for the change going up, the revision read
+      // in -- the reader is told it waits: the press used to do nothing for
+      // as long as a slow save ran (random walk 2101). Its line's input
+      // taking the focus, or the press given up, ends the wait first.
+      intent.waitNoticeTimer = setTimeout(() => {
+        intent.waitNoticeTimer = undefined;
+        if (nativeTextContinuationRef.current !== intent || intent.completed) return;
+        intent.waitNoticed = true;
+        if (process.env.NODE_ENV !== "production") markPdfTextLatency("open.press-wait", { state: "waiting" });
+        onPressWaitRef.current?.("waiting");
+      }, PRESS_WAIT_NOTICE_MS);
       // Read now, while the page shown is the one it was pressed on: if the
       // boxes are held for the next revision when this line is to open, it
       // opens queued from this, at once.
@@ -432,6 +523,10 @@ export function usePdfNativeTextContinuation({
         // line, handed to the window to write there (PDF_NATIVE_TEXT_ABANDONED_EVENT),
         // never dropped -- 26 keys were lost when the reader moved on while
         
+        // Its line's input took the focus (the keys go there), or it was
+        // given up: the wait is over either way.
+        endPressWait(intent, reason === "abandon" && intent.expired && !intent.completed ? "expired" : "done",
+          onPressWaitRef.current);
         if (process.env.NODE_ENV !== "production") markPdfTextLatency("open.typeahead-stop", { reason: reason ?? null,
           keys: intent.typed.length, completed: intent.completed, current: nativeTextContinuationRef.current === intent });
         if (reason === "abandon" && intent.typed && !intent.completed) {
@@ -443,7 +538,7 @@ export function usePdfNativeTextContinuation({
             if (process.env.NODE_ENV !== "production") markPdfTextLatency("open.typeahead-abandoned", { found: Boolean(found) });
             root.dispatchEvent(new CustomEvent<PdfNativeTextAbandonedKeys>(PDF_NATIVE_TEXT_ABANDONED_EVENT, { bubbles: true, detail: Object.freeze({
               target: found?.target ?? null, pageRect: intent.pageRect, text: intent.text, stagedText: intent.stagedText,
-              lineId: intent.lineId, typed: intent.typed, caretMove: intent.caretMove,
+              lineId: intent.lineId, typed: intent.typed, caretMove: intent.caretMove, caretOffset: intent.caretOffset,
               x: intent.x, y: intent.y, caret: intent.caret, pageNumber: intent.pageNumber,
             }) }));
             intent.typed = "";
@@ -492,7 +587,17 @@ export function usePdfNativeTextContinuation({
         // what was typed there -- and the window writes them in it: typed
         // into a line being written under the caret and followed by Escape,
         // they were dropped with nothing said.
-        if (event.key === "Escape") { nativeTextContinuationRef.current = null; stopTypeAhead(intent.typed ? "abandon" : undefined); return; }
+        // It is the line's Escape, as it is in an open line: it leaves the
+        // line and nothing more. Passed on, the viewer took it for an Escape
+        // with nothing open and ended Edit Content -- the page's boxes went,
+        // the words waited two minutes for a box that never came back and
+        
+        if (event.key === "Escape") {
+          event.preventDefault();
+          nativeTextContinuationRef.current = null;
+          stopTypeAhead(intent.typed ? "abandon" : undefined);
+          return;
+        }
         if (event.key === "Backspace") {
           if (intent.typed) { intent.typed = intent.typed.slice(0, -1); event.preventDefault(); }
           return;
@@ -520,12 +625,22 @@ export function usePdfNativeTextContinuation({
       const deliverTo = (active: Element | null, at: "frame" | "focus") => {
         if (!(active instanceof HTMLTextAreaElement) || active.getAttribute(INLINE_INPUT) !== "true" ||
           active.readOnly || !(rootRef.current?.contains(active) ?? true)) return false;
+        // The caret where the line's words had it when it asked to be opened
+        // again (a pause): the keys kept meanwhile go in there. Placed by the
+        // point alone, a new text box's words typed on after a pause went in
+        
+        if (intent.caretOffset !== null && !intent.caretMove) {
+          const at = Math.min(intent.caretOffset, active.value.length);
+          active.setSelectionRange(at, at);
+          active.dispatchEvent(new Event(PDF_NATIVE_TEXT_CARET_SETTLED_EVENT, { bubbles: true }));
+        }
         if (intent.typed || intent.caretMove) {
           insertPdfNativeTextTypeAhead(active, intent.typed, intent.caretMove);
           markPdfTextLatency("open.typeahead-delivered", { at, keys: intent.typed.length, move: intent.caretMove });
         }
         intent.typed = "";
         intent.caretMove = null;
+        intent.caretOffset = null;
         stopTypeAhead();
         return true;
       };
@@ -559,6 +674,7 @@ export function usePdfNativeTextContinuation({
       const createdAt = performance.now();
       laterPress = (event: PointerEvent) => {
         if (event.timeStamp - createdAt < 50 && performance.now() - createdAt < 50) return;
+        if (takeSecondPressOf(intent, event)) return;
         intent.pressedOver = true;
         // After this press's own handlers: a capture they make replaces the
         // intent (and abandons it) first.
@@ -642,7 +758,7 @@ export function usePdfNativeTextContinuation({
         deadline: Date.now() + 15_000, inFlight: false, pageRect: pageRelativeRect(target, page),
         workingSessionId: workingSourceRef.current?.sessionId ?? null,
         workingRevision: workingSourceRef.current?.workingRevision ?? null,
-        typed: "", caretMove: null, caret: rect.width > 0, completed: true, deliverUntil: 0,
+        typed: "", caretMove: null, caretOffset: null, caret: rect.width > 0, completed: true, deliverUntil: 0,
         queued: true, queuedRefused: false,
       };
       setNativeTextContinuationEpoch(epoch => epoch + 1);
@@ -667,7 +783,10 @@ export function usePdfNativeTextContinuation({
     const root = rootRef.current;
     if (!intent?.ready || !root) return;
     const cancel = () => {
-      if (nativeTextContinuationRef.current === intent) { nativeTextContinuationRef.current = null; stopTypeAheadRef.current?.("abandon"); }
+      if (nativeTextContinuationRef.current !== intent) return;
+      nativeTextContinuationRef.current = null;
+      endPressWait(intent, intent.expired && !intent.completed ? "expired" : "done", onPressWaitRef.current);
+      stopTypeAheadRef.current?.("abandon");
     };
     let frame = 0;
     let disposed = false;
@@ -684,7 +803,7 @@ export function usePdfNativeTextContinuation({
         ? revision >= intent.sourceRevision && revision <= intent.sourceRevision + 1
         : revision === intent.sourceRevision;
       if (Date.now() >= intent.deadline || dataItemId !== intent.dataItemId || currentPage !== intent.pageNumber ||
-        !modeActive || !writable) { cancel(); return; }
+        !modeActive || !writable) { if (Date.now() >= intent.deadline) intent.expired = true; cancel(); return; }
       // A revision further on than the one the press was made on (the line
       // left was saved another way meanwhile: a text box written straight
       // to the file, the page read in again) no longer drops the press and
@@ -732,6 +851,7 @@ export function usePdfNativeTextContinuation({
           // Spent, except for the keys typed ahead: they still wait for
           // the opened box's input to take focus.
           intent.completed = true;
+          endPressWait(intent, "done", onPressWaitRef.current);
           intent.deliverUntil = Date.now() + 3_000;
           if (nativeTextContinuationRef.current === intent) nativeTextContinuationRef.current = null;
         } else if (status !== "transient-refusal") cancel();
@@ -759,13 +879,16 @@ export function usePdfNativeTextContinuation({
         timer = setTimeout(expire, Math.max(0, intent.deadline - Date.now()));
         return;
       }
+      intent.expired = true;
       cancel();
     };
     timer = setTimeout(expire, Math.max(0, intent.deadline - Date.now()));
-    // A newer real gesture supersedes this old intent, including a blank click.
-    document.addEventListener("pointerdown", cancel, true);
+    // A newer real gesture supersedes this old intent, including a blank click
+    // -- not the second press of the double click that made it.
+    const pressed = (event: Event) => { if (!takeSecondPressOf(intent, event)) cancel(); };
+    document.addEventListener("pointerdown", pressed, true);
     schedule();
-    return () => { disposed = true; observer.disconnect(); if (timer) clearTimeout(timer); if (frame) cancelAnimationFrame(frame); document.removeEventListener("pointerdown", cancel, true); };
+    return () => { disposed = true; observer.disconnect(); if (timer) clearTimeout(timer); if (frame) cancelAnimationFrame(frame); document.removeEventListener("pointerdown", pressed, true); };
   }, [nativeTextContinuationEpoch, currentPage, dataItemId, modeActive,
     writable, editingActive, interactive, activate, rootRef, sourceRevision, workingSource]);
   // The line opened queued is opened on the revision the moment its boxes are

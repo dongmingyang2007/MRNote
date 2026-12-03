@@ -41,10 +41,18 @@ function trailingRange(block: ProseMirrorNode, start: number): [number, number] 
     const text = child.text;
     let cut = text.length;
     while (cut > 0 && IGNORED_TRAILING.has(text[cut - 1])) cut -= 1;
+    const childEnd = from;
     from -= text.length - cut;
     if (cut > 0) {
-      // Words before the blanks: the line has a height of its own.
-      return from < end ? [from, end] : null;
+      // Words before the blanks: the line has a height of its own. Blanks in
+      // the words' own text node are set in the words' size and cannot raise
+      // it: they stay in that text, undecorated. Cut into a node of their own
+      // (a span of line-height 0 holding only the space just typed), WebKit
+      // typing the next letter at its end took the space out, put the letter
+      
+      // Only the blanks after it, in text nodes of their own (other marks,
+      // another size: R55-D06's 48 pt blanks), are drawn with no line height.
+      return childEnd < end ? [childEnd, end] : null;
     }
   }
   return null;

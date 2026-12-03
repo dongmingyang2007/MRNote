@@ -18,6 +18,7 @@
 import { PresentationTextEngineSurfaceContext } from "./PresentationEngineTextBody";
 import type { EditingHostHandover } from "./PresentationCanvasTextBlock";
 import { normalizeShapeKind } from "@mrnote/core/web/lib/presentation-shapes.ts";
+import { usePresentationEditRefusals } from "../../../../lib/presentation/edit-refused";
 import { isTextEditTarget } from "../../../../lib/presentation-a11y";
 import { readZoomTileMarker } from "../../../../lib/presentation-zoom";
 import { presentationShapeTextHost, presentationSmartArtFaceSpan } from "../../../../lib/presentation/selection-geometry";
@@ -54,7 +55,10 @@ import { holdOfficeTextBoxForChrome } from "@mrnote/core/web/lib/office-inactive
 import { ShapeTextOverlay } from "./PresentationShapeTextOverlay";
 import { emptyPlaceholderShapePrompt } from "../../../../lib/presentation/text-editing-host";
 import { Image as ImageIcon } from "lucide-react";
+import presentationChrome from "@mrnote/core/web/lib/presentation/presentation-window-shell.module.css";
+import { emptyPicturePlaceholderKind } from "@mrnote/core/web/lib/presentation-placeholder-picture.ts";
 import { useRichTextSelectionFollower } from "./useRichTextSelectionFollower";
+import { shapeFieldWords } from "../../../../lib/presentation/shape-field-words";
 import { PresentationTypingTextarea } from "./PresentationTypingTextarea";
 import { inputIsLetterInPlace, usePresentationRichTypingKey } from "./usePresentationRichTypingKey";
 import { browserReplacement } from "../../../../lib/presentation/collab-caret";
@@ -80,10 +84,16 @@ import { isTextEditLocked, isTextKeptReadOnly, isTextKeptReadOnlyTruncated } fro
 import { degradedObjectOf } from "@mrnote/core/web/lib/presentation-object-degraded.ts";
 import { presentationBlockWithGroupPaint } from "../../../../lib/presentation-group-fill";
 import { PresentationLiveGeometryContext } from "./PresentationLiveBlockFrame";
+import { PresentationChartThemeFontContext } from "./PresentationChartCanvas";
 
 /** The window bindings this tab reads, passed through unchanged. */
 export interface PresentationCanvasShapeBlockCtl {
   t: ReturnType<typeof useTranslations<"console-notebooks">>;
+  /** An imported empty picture placeholder's icon opens the picker; a picture file dropped on an empty picture or
+   * content placeholder of the file fills it (GAP K9r). */
+  fillContentPlaceholder?: (placeholderId: string, kind: "image" | "chart" | "table" | "media") => void;
+  fillPlaceholderWithFile?: (placeholderId: string, file: File) => void;
+  pasteCopiedPictureIntoPlaceholder?: (placeholderId: string) => boolean;
   setSelectedBlockId: Dispatch<SetStateAction<string | null>>;
   editingShapeTextId: string | null;
   setEditingShapeTextId: Dispatch<SetStateAction<string | null>>;
@@ -104,6 +114,7 @@ export interface PresentationCanvasShapeBlockCtl {
     blockId: string,
     event: { readonly currentTarget: HTMLTextAreaElement },
     composing?: boolean,
+    fieldBefore?: { text: string; start: number; end: number },
   ) => void;
   nudgeCropHandle: (blockId: string, edge: CropEdge, event: KeyboardEvent<HTMLElement>) => void;
   beginCropGesture: (blockId: string, edge: CropEdge | CropCorner | "pan", event: PointerEvent) => void;
@@ -192,12 +203,16 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
   // A stroke of ink another member is scaling is drawn where their hand has
   // it, at its size and its scaled line (PresentationLiveGeometryContext).
   const liveGeom = useContext(PresentationLiveGeometryContext);
+  // The deck's body face: a label naming none is typed in it, as it is drawn (consistency recon K4).
+  const deckBodyFace = useContext(PresentationChartThemeFontContext);
   const liveInkGeom =
     liveGeom && (ctl.block as { shape?: unknown }).shape === "ink" && !ctl.block.groupId ? liveGeom : null;
   // An IME's letters are not the label's words until they are characters.
   const richComposing = useRef(false);
   // The same for the plain field a label of one format is typed in.
   const fieldComposing = useRef(false);
+  // The plain field's words and selection at the last `beforeinput`.
+  const fieldBeforeInput = useRef<{ text: string; start: number; end: number } | null>(null);
   // The shape whose words this editing session types in their drawn body.
   const [richSession, setRichSession] = useState<string | null>(null);
   const {
@@ -234,7 +249,11 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
     fontSizeUnit,
     previewGeom,
     smartArtFlat2d: drawFlat2d = false,
+    fillContentPlaceholder,
+    fillPlaceholderWithFile,
+    pasteCopiedPictureIntoPlaceholder,
   } = ctl;
+  const pictureHolderKind = emptyPicturePlaceholderKind(block as unknown as Record<string, unknown>);
   // A shape whose words the file keeps (`noTextEdit`, or kept read-only)
   // opens no editor however it is asked to: keys typed into one showed in it
   
@@ -305,6 +324,7 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
   // The body keeps its key while its words change, the browser's own edits
   // put back before React draws the words (`usePresentationRichTypingKey`,
   // its commit guard rendered below).
+  const editRefusals = usePresentationEditRefusals(richHost as () => HTMLElement | null, richEditorBlock.text ?? "");
   const { key: richTypingKey, commitGuard: richTypingCommitGuard } = usePresentationRichTypingKey({
     blockId: block.id,
     text: richEditorBlock.text ?? "",
@@ -328,6 +348,51 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
                       style={shapeReflection ? ({ WebkitBoxReflect: shapeReflection } as CSSProperties) : undefined}
                       data-testid="presentation-shape-block"
                       data-shape={normalizeShapeKind(block.shape)}
+                      onDragOver={
+                        pictureHolderKind && fillPlaceholderWithFile
+                          ? (event) => {
+                              if (Array.from(event.dataTransfer.types).includes("Files")) {
+                                event.preventDefault();
+                                event.dataTransfer.dropEffect = "copy";
+                              }
+                            }
+                          : undefined
+                      }
+                      onPasteCapture={
+                        pictureHolderKind && fillPlaceholderWithFile
+                          ? (event) => {
+                              // A picture pasted with the caret in the empty
+                              // placeholder fills it, as PowerPoint's paste
+                              // into an active placeholder does (GAP K9q/K9r).
+                              const file = Array.from(event.clipboardData?.files ?? []).find((candidate) =>
+                                candidate.type.startsWith("image/"),
+                              );
+                              if (!file) {
+                                if (pasteCopiedPictureIntoPlaceholder?.(block.id)) {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                }
+                                return;
+                              }
+                              event.preventDefault();
+                              event.stopPropagation();
+                              fillPlaceholderWithFile(block.id, file);
+                            }
+                          : undefined
+                      }
+                      onDrop={
+                        pictureHolderKind && fillPlaceholderWithFile
+                          ? (event) => {
+                              const file = Array.from(event.dataTransfer.files).find((candidate) =>
+                                candidate.type.startsWith("image/"),
+                              );
+                              if (!file) return;
+                              event.preventDefault();
+                              event.stopPropagation();
+                              fillPlaceholderWithFile(block.id, file);
+                            }
+                          : undefined
+                      }
                       data-zoom-kind={readZoomTileMarker(block)?.zoomKind}
                       // Double-click a (non-zoom) shape to edit its centered text.
                       onDoubleClick={
@@ -504,7 +569,8 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
                           editor={{
                             // A letter typed in place keeps the body
                             // (usePresentationRichTypingKey).
-                            key: richTypingKey ?? `shape-rich:${block.id}:${richEditorBlock.text ?? ""}`,
+                            // A refused edit rebuilds the host (`usePresentationEditRefusals`).
+                            key: `${richTypingKey ?? `shape-rich:${block.id}:${richEditorBlock.text ?? ""}`}${editRefusals ? `:refused${editRefusals}` : ""}`,
                             ref: (host: HTMLElement | null) => {
                               const previous = richHostRef.current;
                               if (!host && previous?.isConnected && previous.contains(previous.ownerDocument.activeElement)) {
@@ -778,19 +844,33 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
                             keepRemoteCaret(element, block.id, { composing: fieldComposing.current });
                           }}
                           onInput={(event) => fitOfficeInlineTextEditor(event.currentTarget)}
-                          value={
-                            shapeTextBlankDraft?.blockId === block.id
-                              ? shapeTextBlankDraft.text
-                              : ((block as PresentationShapeBlock).text ?? "")
-                          }
-                          onChange={(event) =>
+                          // What the field shows and where its caret is as
+                          // each key goes in: a key typed while the field is
+                          // behind the label's words is read in these
+                          // (`carryKeystrokeToLive`, `fieldBefore`).
+                          onBeforeInput={(event) => {
+                            const el = event.currentTarget;
+                            const start = el.selectionStart ?? el.value.length;
+                            fieldBeforeInput.current = { text: el.value, start, end: el.selectionEnd ?? start };
+                          }}
+                          // The live words while a typing burst holds letters the
+                          // drawn deck does not (`shapeFieldWords`).
+                          value={shapeFieldWords(
+                            shapeTextBlankDraft?.blockId === block.id ? shapeTextBlankDraft.text : null,
+                            heldBlockWords(block.id),
+                            (block as PresentationShapeBlock).text,
+                          )}
+                          onChange={(event) => {
+                            const before = fieldBeforeInput.current;
+                            fieldBeforeInput.current = null;
                             handleShapeTextChange(
                               block.id,
                               event,
                               fieldComposing.current ||
                                 (event.nativeEvent as InputEvent).isComposing === true,
-                            )
-                          }
+                              before ?? undefined,
+                            );
+                          }}
                           // An IME's letters are typed through this field as
                           // they are composed: the caret is left to the IME
                           // until the composition ends, then the words and
@@ -977,7 +1057,7 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
                             // size, face and colour and its alignment, not
                             // only the shape's own style (the words jumped to
                             // a small centred default on entering editing).
-                            ...shapeLabelEditorTextCss(block, fontSizeUnit, fontDisplay.aliases),
+                            ...shapeLabelEditorTextCss(block, fontSizeUnit, fontDisplay.aliases, deckBodyFace),
                             // In the frame, not over the whole shape: as wide
                             // as the text box and as tall as its words. Words
                             // taller than the frame run past it as they do at
@@ -991,7 +1071,9 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
                             height: "auto",
                             flexShrink: 0,
                             overflow: "hidden",
-                            margin: 0,
+                            // (Its margins are shapeLabelEditorTextCss's four:
+                            // a `margin` shorthand here, after them, lost to
+                            // the space before on a later render.)
                             padding: 0,
                           }}
                         />
@@ -1023,6 +1105,7 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
                             const prompt = emptyPlaceholderShapePrompt(block, t);
                             if (!prompt) return null;
                             return (
+                              <>
                               <div
                                 aria-hidden="true"
                                 className="presentation-window__placeholder-prompt"
@@ -1036,7 +1119,7 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
                                   WebkitUserSelect: "none",
                                 }}
                               >
-                                {prompt.picture ? (
+                                {prompt.picture && !(pictureHolderKind === "picture" && fillContentPlaceholder) ? (
                                   <div
                                     data-testid="presentation-placeholder-prompt-picture-icon"
                                     style={{
@@ -1054,6 +1137,30 @@ function PresentationCanvasShapeBlockBody({ ctl }: { ctl: PresentationCanvasShap
                                   block={{ ...(block as PresentationShapeBlock), text: prompt.words, runs: undefined, paragraphs: undefined } as PresentationShapeBlock}
                                 />
                               </div>
+                              {prompt.picture && pictureHolderKind === "picture" && fillContentPlaceholder ? (
+                                  // The file's picture placeholder's icon opens
+                                  // the picker, as PowerPoint's does (GAP K9r).
+                                  <div
+                                    className={`${presentationChrome.contentPlaceholderActions} ${presentationChrome.picturePlaceholderAction}`}
+                                    role="toolbar"
+                                    aria-label={t("presentation.layoutPlaceholder.picture")}
+                                    data-testid="presentation-picture-placeholder-actions"
+                                    onClick={(event) => event.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      title={t("presentation.addImageBlock")}
+                                      aria-label={t("presentation.addImageBlock")}
+                                      data-testid="presentation-picture-placeholder-image"
+                                      data-kind="image"
+                                      onPointerDown={(event) => event.stopPropagation()}
+                                      onClick={() => fillContentPlaceholder(block.id, "image")}
+                                    >
+                                      <ImageIcon size={18} aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </>
                             );
                           })()}
                         </>

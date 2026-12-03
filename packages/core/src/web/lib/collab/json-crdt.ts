@@ -169,11 +169,43 @@ function commentMessageIdentity(
 }
 
 /** The stable per-item identities for a mergeable list, or null for LWW arrays. */
+
+
+
+
+
+
+let workbookListKeys = false;
+
+export function withWorkbookListKeys<T>(write: () => T): T {
+  const held = workbookListKeys;
+  workbookListKeys = true;
+  try {
+    return write();
+  } finally {
+    workbookListKeys = held;
+  }
+}
+
+function workbookListIds(value: unknown[], field?: string): string[] | null {
+  let ids: string[] | null = null;
+  if (field === "columns" && value.every((item) => isPlainObject(item) && Number.isInteger((item as { id?: unknown }).id))) {
+    ids = value.map((item) => String((item as { id: number }).id));
+  } else if (field === "rowIds" && value.every((item) => typeof item === "string" && item.length > 0)) {
+    ids = value as string[];
+  }
+  return ids && new Set(ids).size === ids.length ? ids : null;
+}
+
 function keyedListIds(value: unknown, field?: string): string[] | null {
   // NOTE: an EMPTY array is deliberately decided by the caller using the
   // existing container shape, so a list does not flip representation between
   // empty and non-empty and lose the first concurrently-added item.
   if (!Array.isArray(value) || value.length === 0) return null;
+  if (workbookListKeys) {
+    const ids = workbookListIds(value, field);
+    if (ids) return ids;
+  }
   if (field === "thread" && value.every(isPlainObject)) {
     const ids = value.map((item, index) =>
       commentMessageIdentity(item as Record<string, JsonValue>, index),
@@ -1372,13 +1404,46 @@ export function textContainerWithEditAt(
   const hasFormatting = (value: Record<string, JsonValue>) =>
     (hasJsonProperty(value, RUNS_KEY) && value[RUNS_KEY] !== undefined) ||
     (hasJsonProperty(value, PARAGRAPHS_KEY) && value[PARAGRAPHS_KEY] !== undefined);
-  if (!roomFormat && !nextFormat) {
+  if (!roomFormat) {
     // Plain words on both sides: nothing but the text to write.
-    return hasFormatting(room) || hasFormatting(next) ? null : out;
+    if (!hasFormatting(room)) return hasFormatting(next) ? null : out;
+    // The room's formatting is a value beside its words (rows holding a
+    // line break, `encodeFormatting`): it is moved to spell the words with
+    // the key in them, as every reader of the room moves it
+    // (`alignValueFormatting`) -- the typed characters take the format of
+    // the room's characters they were typed beside, the room's keep theirs.
+    // Without this a key typed while a collaborator formatted such a label
+    // could be written nowhere until the editor drew that format: it waited,
+    // and the publication that merged it by comparing words lost letters
+    
+    // " ", "Q" and "W" gone; the label's first row holds a line break).
+    const change = { start: at.start, end: at.end, insert: edit.insert };
+    const paragraphs = room[PARAGRAPHS_KEY];
+    if (Array.isArray(paragraphs) && paragraphs.length > 0) {
+      const aligned = alignParagraphs(paragraphs, text, change);
+      if (!aligned || !aligned.every((row) => isPlainObject(row) && typeof row.text === "string") ||
+          (aligned as Array<{ text: string }>).map((row) => row.text).join("\n") !== text) return null;
+      out[PARAGRAPHS_KEY] = aligned;
+    }
+    const runs = room[RUNS_KEY];
+    if (Array.isArray(runs)) {
+      const moved = spliceRuns(runs, roomText, change);
+      if (!moved) return null;
+      out[RUNS_KEY] = moved;
+    }
+    return out;
   }
-  if (!roomFormat || !nextFormat || roomFormat.kind !== nextFormat.kind) return null;
   const previousFormat = encodeFormatting(previous);
-  const typed = typedUnitsFollowingTheRoom(
+  // The author's formatting is of another kind than the room's, or a value
+  // (the editor has not drawn the room's yet): the typed characters take the
+  // format of the room's character they were typed beside. A line break
+  // typed so has no settings of a row to take: not carried.
+  const sameKind = nextFormat !== null && nextFormat.kind === roomFormat.kind;
+  if (!sameKind && (edit.insert.includes("\n") || !validTextEdit(edit, previous.text, next.text))) return null;
+  const beside = at.start > 0 ? roomFormat.units[at.start - 1] : roomFormat.units[at.end];
+  const typed = !sameKind
+    ? Array.from({ length: edit.insert.length }, () => runStyleOf(beside))
+    : typedUnitsFollowingTheRoom(
     nextFormat.units.slice(edit.start, edit.start + edit.insert.length),
     edit.insert,
     previousFormat?.kind === roomFormat.kind ? previousFormat.units : null,
@@ -1388,7 +1453,7 @@ export function textContainerWithEditAt(
   );
   if (typed.length !== edit.insert.length) return null;
   const units = [...roomFormat.units.slice(0, at.start), ...typed, ...roomFormat.units.slice(at.end)];
-  const tailChanged = previousFormat?.kind === nextFormat.kind &&
+  const tailChanged = sameKind && previousFormat?.kind === nextFormat.kind &&
     stableJson((previousFormat.tail ?? null) as JsonValue) !== stableJson((nextFormat.tail ?? null) as JsonValue);
   const tail = tailChanged ? nextFormat.tail : roomFormat.tail;
   const owned = ownedKey(roomFormat.kind);
@@ -1776,12 +1841,15 @@ function spliceRuns(runs: JsonValue[], before: string, { start, end, insert }: T
 
 /** The paragraphs of a text they no longer spell, moved to spell it: only those
  * the change touches, keeping their settings and the words' styles. */
-function alignParagraphs(paragraphs: JsonValue[], text: string): JsonValue[] | null {
+function alignParagraphs(paragraphs: JsonValue[], text: string, known?: TextSplice): JsonValue[] | null {
   if (!paragraphs.every((paragraph) => isPlainObject(paragraph) && typeof paragraph.text === "string")) return null;
   const list = paragraphs as Array<Record<string, JsonValue> & { text: string }>;
   const joined = list.map((paragraph) => paragraph.text).join("\n");
   if (joined === text) return null;
-  const change = textSplice(joined, text);
+  // The change where it was made, when the caller knows it (a key carried
+  // into these words); else the one change between the two texts.
+  const change = known && joined.slice(0, known.start) + known.insert + joined.slice(known.end) === text
+    ? known : textSplice(joined, text);
   let first = -1;
   let last = list.length - 1;
   let firstAt = 0;
@@ -2307,9 +2375,12 @@ export function createJsonCollaborationHistoryReplica(options: {
 export function applyJsonToYMap(
   target: Y.Map<unknown>,
   next: Record<string, JsonValue>,
+  /** Keys of `target` that are not this writer's: left as they are when
+   * `next` does not state them (a document attribute a newer build wrote). */
+  keep?: (key: string) => boolean,
 ): void {
   for (const key of Array.from(target.keys())) {
-    if (!hasJsonProperty(next, key)) target.delete(key);
+    if (!hasJsonProperty(next, key) && !keep?.(key)) target.delete(key);
   }
   for (const [key, value] of Object.entries(next)) {
     if (value !== undefined) applyJsonEntry(target, key, value);
@@ -2423,6 +2494,11 @@ function applyJsonEntry(
 
 /** Apply only what changed between `previous` and `next`. Returns true when
  *  anything was written. Must run inside a transaction. */
+/** `applyJsonDelta` for a workbook shard: its table's `columns` and `rowIds` merged entry by entry. */
+export function applyWorkbookJsonDelta(...args: Parameters<typeof applyJsonDelta>): ReturnType<typeof applyJsonDelta> {
+  return withWorkbookListKeys(() => applyJsonDelta(...args));
+}
+
 export function applyJsonDelta(
   target: Y.Map<unknown>,
   next: Record<string, JsonValue>,
@@ -2892,6 +2968,7 @@ function applyFormattedText(
   const previousText = previous && typeof previous.text === "string" ? previous.text : null;
   if (!(current instanceof Y.Text)) {
     const created = new Y.Text();
+    if (current === undefined) noteTextCreation(block, created);
     block.set(COLLABORATIVE_TEXT_KEY, created);
     current = created;
     touched = true;
@@ -2994,6 +3071,112 @@ interface KeyedCreationWatch {
   creations: KeyedCreation[];
   /** Keyed lists this member created where none was (`noteKeyedListCreation`). */
   lists: KeyedListCreation[];
+  /** Texts this member created in a container that held none (`noteTextCreation`). */
+  texts: TextCreation[];
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+interface TextCreation {
+  /** The container (a slide object's map, a table cell's). */
+  map: Y.Map<unknown>;
+  itemOf: string;
+  /** The text as the room holds it for this member now. */
+  value: Y.Text;
+  at: number;
+  /** The container as it last stood. */
+  last: Record<string, JsonValue>;
+  /** This member's own changes of the container since (and with) the
+   * creation, in order. */
+  steps: Array<{ before: Record<string, JsonValue>; after: Record<string, JsonValue> }>;
+  /** The transaction that created it, while it runs. */
+  transaction: Y.Transaction | null;
+}
+
+/** The container `map` is about to be given the text `created` where it
+ * holds none (called before the write, inside this member's transaction). */
+function noteTextCreation(map: Y.Map<unknown>, created: Y.Text): void {
+  const doc = map.doc;
+  const watch = doc ? keyedCreationWatches.get(doc) : undefined;
+  if (!doc || !watch || !doc._transaction || doc._transaction.origin !== watch.localOrigin) return;
+  if (isListMap(map)) return;
+  const path = jsonPathOf(map);
+  const n = path.length;
+  const itemOf = n >= 2 && path[n - 2] === "blocks" ? "blocks"
+    : n >= 5 && path[n - 3] === "rows" && path[n - 5] === "blocks" ? TABLE_CELL
+    : null;
+  if (!itemOf) return;
+  const before = yToJson(map);
+  if (!isPlainObject(before)) return;
+  // No words yet: the creation is this member's first change of them, read
+  // as typed into none (formatting of words that are not there is nothing).
+  const last: Record<string, JsonValue> = { ...before, [COLLABORATIVE_TEXT_KEY]: "" };
+  delete last[RUNS_KEY];
+  delete last[PARAGRAPHS_KEY];
+  watch.texts = watch.texts.filter((entry) => entry.map !== map);
+  watch.texts.push({ map, itemOf, value: created, at: Date.now(), last, steps: [], transaction: doc._transaction });
+}
+
+/**
+ * One of this member's steps of a container whose text was dropped, written
+ * again into the text kept. A change of the words is written as the key it
+ * was, where it now stands in the kept words: behind the character it was
+ * typed after, the peer's characters at that place kept after it
+ * (`carryTextEditThroughDeltas`; the peer's words are the one stretch the
+ * kept text holds beyond this member's, so the comparison that finds them
+ * is no guess). With its formatting when the two containers' formatting is
+ * of one kind, else as plain letters -- never left out. Any other change is
+ * written as a delta.
+ */
+function replayTextCreationStep(
+  entry: TextCreation,
+  step: { before: Record<string, JsonValue>; after: Record<string, JsonValue> },
+): void {
+  const { before, after } = step;
+  const map = entry.map;
+  const words = entry.value;
+  const was = typeof before.text === "string" ? before.text : "";
+  if (typeof after.text !== "string" || after.text === was) {
+    // No change of the words (a format, a frame grown): the other fields.
+    if (typeof after.text === "string") {
+      const room = yToJson(map) as Record<string, JsonValue>;
+      const rest = (value: Record<string, JsonValue>) => {
+        const out = { ...value };
+        for (const key of TEXT_CONTAINER_WORD_KEYS) delete out[key];
+        return out;
+      };
+      applyMapDelta(map, { ...room, ...rest(after) }, { ...room, ...rest(before) }, entry.itemOf);
+    }
+    return;
+  }
+  const room = yToJson(map) as Record<string, JsonValue>;
+  const roomText = words.toString();
+  const splice = textSplice(was, after.text);
+  const carried = roomText === was
+    ? { start: splice.start, end: splice.end }
+    : carryTextEditThroughDeltas(was, splice, [spliceAsDelta(textSplice(was, roomText))]);
+  // Words this member's own state does not explain (three windows at once):
+  // the key goes to the end of what it can still be placed in.
+  const at = carried ?? { start: Math.min(splice.start, roomText.length), end: Math.min(splice.start, roomText.length) };
+  const previous = { ...before, [COLLABORATIVE_TEXT_KEY]: was };
+  const roomNext = carried ? textContainerWithEditAt(room, previous, after, { base: was, ...splice }, at) : null;
+  if (roomNext &&
+      writeTextContainerMap(map, entry.itemOf, room, roomNext, { base: roomText, start: at.start, end: at.end, insert: splice.insert })) {
+    return;
+  }
+  writeSplices(words, [{ start: at.start, end: at.end, insert: splice.insert }]);
 }
 
 /**
@@ -3156,7 +3339,7 @@ export function watchConcurrentKeyedCreations(
   const doc = root.doc;
   if (!doc) throw new Error("watchConcurrentKeyedCreations requires an attached document.");
   const watch: KeyedCreationWatch = {
-    localOrigin: options.localOrigin, ttlMs: options.ttlMs ?? 120_000, creations: [], lists: [],
+    localOrigin: options.localOrigin, ttlMs: options.ttlMs ?? 120_000, creations: [], lists: [], texts: [],
   };
   keyedCreationWatches.set(doc, watch);
   let repairing = false;
@@ -3167,6 +3350,26 @@ export function watchConcurrentKeyedCreations(
       watch.lists = watch.lists.filter((list) => now - list.at <= watch.ttlMs);
       for (const list of watch.lists) {
         if (list.parent.get(list.key) === list.value) list.last = yToJson(list.value) as JsonValue[];
+      }
+    }
+    if (watch.texts.length > 0 && !repairing) {
+      const now = Date.now();
+      watch.texts = watch.texts.filter((entry) => now - entry.at <= watch.ttlMs);
+      for (const entry of watch.texts) {
+        const creating = entry.transaction === transaction;
+        if (creating) entry.transaction = null;
+        if (entry.map.get(COLLABORATIVE_TEXT_KEY) !== entry.value) {
+          // Its own later change took the text away (the label emptied), or
+          // gave the container another: nothing of it to write again. A
+          // peer's concurrent text is seen before the observers run.
+          if (transaction.local) watch.texts = watch.texts.filter((other) => other !== entry);
+          continue;
+        }
+        if (!creating && !transaction.changedParentTypes.has(entry.map as never)) continue;
+        const after = yToJson(entry.map) as Record<string, JsonValue>;
+        if (jsonEquals(after, entry.last)) continue;
+        if (transaction.local) entry.steps.push({ before: entry.last, after });
+        entry.last = after;
       }
     }
     if (watch.creations.length === 0 || repairing) return;
@@ -3224,9 +3427,38 @@ export function watchConcurrentKeyedCreations(
     }
     for (const { list } of writes) list.last = yToJson(list.value) as JsonValue[];
   };
+  const repairTexts = () => {
+    const writes: TextCreation[] = [];
+    for (const entry of watch.texts) {
+      const kept = entry.map.get(COLLABORATIVE_TEXT_KEY);
+      if (kept === entry.value) continue;
+      if (!(kept instanceof Y.Text) || !entry.map.doc || entry.map._item?.deleted) {
+        // Deleted by the peer (the label emptied, the object removed): no
+        // text to write into.
+        watch.texts = watch.texts.filter((other) => other !== entry);
+        continue;
+      }
+      entry.value = kept;
+      if (entry.steps.length > 0) writes.push(entry);
+      else entry.last = yToJson(entry.map) as Record<string, JsonValue>;
+    }
+    if (writes.length === 0) return;
+    repairing = true;
+    try {
+      doc.transact(() => {
+        for (const entry of writes) {
+          for (const step of entry.steps) replayTextCreationStep(entry, step);
+        }
+      }, watch.localOrigin);
+    } finally {
+      repairing = false;
+    }
+    for (const entry of writes) entry.last = yToJson(entry.map) as Record<string, JsonValue>;
+  };
   const beforeObserverCalls = (transaction: Y.Transaction) => {
     if (transaction.local) return;
     if (watch.lists.length > 0) repairLists();
+    if (watch.texts.length > 0) repairTexts();
     if (watch.creations.length === 0) return;
     const dropped = watch.creations.filter((entry) => entry.items.get(entry.id) !== entry.value);
     if (dropped.length === 0) return;
@@ -3263,6 +3495,7 @@ export function watchConcurrentKeyedCreations(
     if (keyedCreationWatches.get(doc) === watch) keyedCreationWatches.delete(doc);
     watch.creations = [];
     watch.lists = [];
+    watch.texts = [];
   };
 }
 
@@ -3640,6 +3873,8 @@ function applyTextDelta(
     parent.set(key, new Y.Text(choice === "mine" ? next : current as string));
     return true;
   }
-  parent.set(key, new Y.Text(merged));
+  const created = new Y.Text(merged);
+  if (current === undefined) noteTextCreation(parent, created);
+  parent.set(key, created);
   return true;
 }

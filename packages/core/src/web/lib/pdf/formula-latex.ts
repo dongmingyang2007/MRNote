@@ -3478,7 +3478,21 @@ function latexWithPositionedScripts(
  * symbols/scripts are normalized so KaTeX, AI, and users have a structured
  * starting point instead of flattened OCR-like text.
  */
+// The LaTeX of a text, kept by the text (bounded): line grouping asks it of
+
+// its text alone.
+const LATEX_OF_TEXT_LIMIT = 4096;
+const latexOfText = new Map<string, string>();
 export function latexFromPdfFormulaText(text: string): string {
+  const kept = latexOfText.get(text);
+  if (kept !== undefined) return kept;
+  const latex = latexFromPdfFormulaTextUncached(text);
+  if (latexOfText.size >= LATEX_OF_TEXT_LIMIT) latexOfText.clear();
+  latexOfText.set(text, latex);
+  return latex;
+}
+
+function latexFromPdfFormulaTextUncached(text: string): string {
   const rows = text
     .split(/\r?\n/g)
     .map((row) => latexForFormulaRow(row))

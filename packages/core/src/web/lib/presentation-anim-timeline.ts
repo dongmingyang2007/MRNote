@@ -1533,6 +1533,13 @@ export type TimelineAnimationAuthoringRequest = Readonly<{
    * step's object can be addressed, whatever its effect.
    */
   editsMotionPath?: true;
+  /**
+   * The step moves a whole group (GAP F4). On an imported slide the group is
+   * addressed as the save writes it -- the file's group by its shape id
+   * (`groupShapeId`), one the editor made by the id the save gives it -- so
+   * its first member need not be a shape of the file (one added here).
+   */
+  targetGroup?: true;
 }>;
 
 export type TimelineAnimationAuthoringCapability = Readonly<
@@ -1796,7 +1803,7 @@ export function timelineAnimationAuthoringCapability(
     };
   }
 
-  if (!local) {
+  if (!local && !(request.targetGroup === true && isRecord(request.slideSource) && !isRecord(request.blockSource))) {
     if (!isRecord(request.slideSource) || !isRecord(request.blockSource)) {
       return {
         enabled: false,
@@ -3042,8 +3049,46 @@ export function identifyRewrittenTimelineSteps(
   );
 }
 
-/** Build one menu-authored step only after the shared capability gate passes. */
+
+
+
+
+
+
+
+
+
+
+
+export const PRESENTATION_GROUP_EMPHASIS_PRESET_IDS: ReadonlySet<number> = new Set([6, 8, 9, 26, 32, 35]);
+
+/**
+ * Whether the gallery offers `kind` for a whole group (GAP F4): any entrance,
+ * exit or motion path, an emphasis of `PRESENTATION_GROUP_EMPHASIS_PRESET_IDS`;
+ * never a media call (a group is not a clip).
+ */
+export function presentationAnimationGroupEffectEligible(kind: unknown): boolean {
+  const effect = presentationAnimationEffect(kind);
+  if (!effect) return false;
+  if (effect.nativePresetClass === "mediacall") return false;
+  if (effect.nativePresetClass === "emph") return PRESENTATION_GROUP_EMPHASIS_PRESET_IDS.has(effect.nativePresetId);
+  return true;
+}
+
+/** Build one menu-authored step only after the shared capability gate passes.
+ * `targetGroup`: the step moves the whole group `blockId` (its first member)
+ * belongs to (row 1074, GAP F4). */
 export function createAuthorableTimelineStep(
+  blockId: string,
+  request: TimelineAnimationAuthoringRequest,
+  options: { readonly targetGroup?: boolean } = {},
+): TimelineStep | null {
+  const step = createAuthorableTimelineStepOn(blockId, request);
+  if (step && options.targetGroup) step.targetGroup = true;
+  return step;
+}
+
+function createAuthorableTimelineStepOn(
   blockId: string,
   request: TimelineAnimationAuthoringRequest,
 ): TimelineStep | null {
@@ -3345,6 +3390,162 @@ export function editTimelineStepTextSequence(
   return next.length > MAX_TIMELINE_STEPS ? null : next;
 }
 
+
+
+
+
+
+
+
+
+export type TimelineChartSequence =
+  | "as-one-object"
+  | "by-series"
+  | "by-category"
+  | "by-element-in-series"
+  | "by-element-in-category";
+
+export const TIMELINE_CHART_SEQUENCES: readonly TimelineChartSequence[] = [
+  "as-one-object",
+  "by-series",
+  "by-category",
+  "by-element-in-series",
+  "by-element-in-category",
+];
+
+/** How many series and categories a chart draws (its build's elements). */
+export interface TimelineChartShape {
+  readonly series: number;
+  readonly categories: number;
+}
+
+const CHART_SEQUENCE_OF_STEP: Readonly<Record<string, TimelineChartSequence>> = {
+  series: "by-series",
+  category: "by-category",
+  ptInSeries: "by-element-in-series",
+  ptInCategory: "by-element-in-category",
+};
+
+/**
+ * The steps of the chart build the step at `index` belongs to: the adjacent steps of the same effect on the same
+ * block that each play on one element of it. A step on the whole chart is a build of one.
+ */
+export function timelineChartBuildRange(
+  steps: readonly TimelineStep[],
+  index: number,
+): { first: number; last: number } | null {
+  const current = steps[index];
+  if (!current) return null;
+  if (!current.chartElement) return { first: index, last: index };
+  const sameBuild = (step: TimelineStep | undefined) =>
+    step !== undefined &&
+    step.blockId === current.blockId &&
+    step.animation === current.animation &&
+    step.chartElement !== undefined;
+  let first = index;
+  while (first > 0 && sameBuild(steps[first - 1])) first -= 1;
+  let last = index;
+  while (last + 1 < steps.length && sameBuild(steps[last + 1])) last += 1;
+  return { first, last };
+}
+
+/** Which Sequence the chart effect at `index` is played with, or null. */
+export function timelineChartSequenceOf(
+  steps: readonly TimelineStep[],
+  index: number,
+): TimelineChartSequence | null {
+  const build = timelineChartBuildRange(steps, index);
+  if (!build) return null;
+  for (let position = build.first; position <= build.last; position += 1) {
+    const sequence = CHART_SEQUENCE_OF_STEP[steps[position]?.chartElement?.bldStep ?? ""];
+    if (sequence) return sequence;
+  }
+  return "as-one-object";
+}
+
+/** Whether the chart build at `index` starts by drawing the chart background (on for a whole chart). */
+export function timelineChartBackgroundOf(steps: readonly TimelineStep[], index: number): boolean {
+  const build = timelineChartBuildRange(steps, index);
+  if (!build) return true;
+  const first = steps[build.first];
+  return !first?.chartElement || first.chartElement.bldStep === "gridLegend";
+}
+
+/** The elements a chart build plays on, in PowerPoint's order. */
+export function timelineChartBuildElements(
+  sequence: Exclude<TimelineChartSequence, "as-one-object">,
+  background: boolean,
+  shape: TimelineChartShape,
+): TimelineChartElement[] {
+  const series = Array.from({ length: shape.series }, (_, index) => index);
+  const categories = Array.from({ length: shape.categories }, (_, index) => index);
+  const elements: TimelineChartElement[] = background ? [{ seriesIdx: -3, categoryIdx: -3, bldStep: "gridLegend" }] : [];
+  if (sequence === "by-series") {
+    for (const s of series) elements.push({ seriesIdx: s, categoryIdx: -4, bldStep: "series" });
+  } else if (sequence === "by-category") {
+    for (const c of categories) elements.push({ seriesIdx: -4, categoryIdx: c, bldStep: "category" });
+  } else if (sequence === "by-element-in-series") {
+    for (const s of series) for (const c of categories) elements.push({ seriesIdx: s, categoryIdx: c, bldStep: "ptInSeries" });
+  } else {
+    for (const c of categories) for (const s of series) elements.push({ seriesIdx: s, categoryIdx: c, bldStep: "ptInCategory" });
+  }
+  return elements;
+}
+
+/**
+ * Set the Sequence (and "Start animation by drawing the chart background") of the chart effect at `index`, or null.
+ * A build plays the effect once per element, the first in the effect's own place and timing, every other with the
+ * same start and no delay (as PowerPoint writes it); As One Object plays it once on the whole chart. A build with a
+ * motion path or an object trigger stays whole, and one longer than the timeline holds is refused.
+ */
+export function editTimelineStepChartSequence(
+  steps: readonly TimelineStep[],
+  index: number,
+  expectedStep: TimelineStep,
+  sequence: TimelineChartSequence,
+  background: boolean,
+  shape: TimelineChartShape,
+): TimelineStep[] | null {
+  const current = steps[index];
+  const build = timelineChartBuildRange(steps, index);
+  if (!current || !build || !timelineStepsEqual(current, expectedStep)) return null;
+  const currentSequence = timelineChartSequenceOf(steps, index);
+  if (
+    currentSequence === sequence &&
+    (sequence === "as-one-object" || timelineChartBackgroundOf(steps, index) === background)
+  ) {
+    return null;
+  }
+  const first = copyTimelineStep(steps[build.first]);
+  const { chartElement: _element, ...whole } = first;
+  let replacement: TimelineStep[];
+  if (sequence === "as-one-object") {
+    replacement = [whole];
+  } else {
+    if (
+      !Number.isInteger(shape.series) ||
+      !Number.isInteger(shape.categories) ||
+      shape.series < 1 ||
+      shape.categories < 1 ||
+      whole.motionPath !== undefined ||
+      whole.triggerBlockId !== undefined
+    ) {
+      return null;
+    }
+    replacement = timelineChartBuildElements(sequence, background, shape).map((element, position) => ({
+      ...whole,
+      ...(position === 0 ? {} : { id: newTimelineStepId(), trigger: whole.trigger, delayMs: 0 }),
+      chartElement: element,
+    }));
+  }
+  const next = [
+    ...steps.slice(0, build.first).map(copyTimelineStep),
+    ...replacement,
+    ...steps.slice(build.last + 1).map(copyTimelineStep),
+  ];
+  return next.length > MAX_TIMELINE_STEPS ? null : next;
+}
+
 /** The paragraphs of a text box that hold words, by index. */
 export function timelineTextParagraphIndexes(text: unknown): number[] {
   if (typeof text !== "string") return [];
@@ -3520,13 +3721,13 @@ export function pruneSequence(
     // A step whose ANIMATED block is gone is dropped entirely.
     if (!validBlockIds.has(step.blockId)) continue;
     // A surviving step whose TRIGGER block is gone keeps playing but loses the
-    // dangling reference (it reverts to the normal on-click flow). A trigger that
-    // still points at the step's own block was never valid; strip it too.
-    if (
-      step.triggerBlockId !== undefined &&
-      (!validBlockIds.has(step.triggerBlockId) ||
-        step.triggerBlockId === step.blockId)
-    ) {
+    // dangling reference (it reverts to the normal on-click flow). A trigger on
+    // the step's own block is kept: PowerPoint allows it, and every imported
+    // video's click-to-pause is one (`validateStep`). Stripped here on every read,
+    // the save changed the slide's timing, the file's own animation receipt no
+    // longer matched it, and the whole save fell back to a partial write-back
+    
+    if (step.triggerBlockId !== undefined && !validBlockIds.has(step.triggerBlockId)) {
       const copy = { ...step };
       delete copy.triggerBlockId;
       next.push(copy);

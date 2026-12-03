@@ -96,6 +96,30 @@
   }
 }
 
+ 
+.wm-window[data-raise-pulse="short"] {
+  outline: 2px solid transparent;
+  animation: window-raise-short 200ms cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+}
+
+@keyframes window-raise-short {
+  0% {
+    scale: 1;
+    outline-color: color-mix(in srgb, var(--console-accent-strong, #0a7d72) 0%, transparent);
+    outline-offset: 0;
+  }
+  45% {
+    scale: 1.012;
+    outline-color: color-mix(in srgb, var(--console-accent-strong, #0a7d72) 65%, transparent);
+    outline-offset: 2px;
+  }
+  100% {
+    scale: 1;
+    outline-color: color-mix(in srgb, var(--console-accent-strong, #0a7d72) 0%, transparent);
+    outline-offset: 4px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :where([data-pressing]) {
     scale: none;

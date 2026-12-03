@@ -111,15 +111,20 @@ export const NO_FILTER_RESULTS: ReadonlyMap<string, EngineValue> = new Map();
 export const SESSION_PENDING: unique symbol = Symbol("session-pending");
 
 /** Rule formulas the calculation answered (C2), each with the range it was
- * answered over: per rule key, the "row:col" values that are not FALSE. */
-export type RuleAnswers = ReadonlyMap<string, { range: { r1: number; c1: number; r2: number; c2: number }; values: ReadonlyMap<string, EngineValue> }>;
+ * answered over: per rule key, the "row:col" values that are not FALSE.
+ * `column`: a formula with one value across a row was answered in that
+ * column alone, for every column of the range (CalculationRuleRequest.acrossTo). */
+export type RuleAnswers = ReadonlyMap<string, { range: { r1: number; c1: number; r2: number; c2: number }; column?: number; values: ReadonlyMap<string, EngineValue> }>;
 
 export function ruleAnswersOf(answer: { rules?: readonly CalculationRuleRequest[]; ruleValues?: ReadonlyMap<string, ReadonlyMap<string, EngineValue>> }): RuleAnswers | null {
   if (!answer.rules || !answer.ruleValues) return null;
-  const answered = new Map<string, { range: CalculationRuleRequest["range"]; values: ReadonlyMap<string, EngineValue> }>();
+  const answered = new Map<string, { range: CalculationRuleRequest["range"]; column?: number; values: ReadonlyMap<string, EngineValue> }>();
   for (const rule of answer.rules) {
     const values = answer.ruleValues.get(calculationRuleKey(rule));
-    if (values) answered.set(calculationRuleKey(rule), { range: rule.range, values });
+    if (!values) continue;
+    answered.set(calculationRuleKey(rule), rule.acrossTo !== undefined && rule.acrossTo > rule.range.c2
+      ? { range: { ...rule.range, c2: rule.acrossTo }, column: rule.range.c1, values }
+      : { range: rule.range, values });
   }
   return answered;
 }
@@ -161,7 +166,7 @@ export function answeredRuleValue(answers: RuleAnswers | null | undefined, sheet
   anchorRow: number, anchorCol: number): CellValue | typeof SESSION_PENDING {
   const answered = answers?.get(calculationRuleKey({ sheetId, formula, anchorRow, anchorCol }));
   return answered && row >= answered.range.r1 && row <= answered.range.r2 && col >= answered.range.c1 && col <= answered.range.c2
-    ? (answered.values.get(`${row}:${col}`) ?? false) as CellValue : SESSION_PENDING;
+    ? (answered.values.get(`${row}:${answered.column ?? col}`) ?? false) as CellValue : SESSION_PENDING;
 }
 
 export function filterBootstrapForSheet(sheet: SheetModel, sheets: readonly SheetModel[], date1904: ExcelDateSystemArg = false, values: FilterValueSource = null): SheetEvaluator {

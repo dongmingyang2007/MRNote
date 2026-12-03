@@ -1,5 +1,24 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
+import { OfficeLineEndsPicker } from "@/components/office-ribbon/OfficeLineEndsPicker";
+import type { OfficeLineEndsState } from "@/lib/office-line-ends";
 import { useCallback, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -99,7 +118,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { RibbonDropdownMenuContent as DropdownMenuContent, RibbonDropdownMenuSubContent } from "@/components/office-ribbon/CupertinoRibbonMenu";
-import type { BoardElement } from "@/lib/mrnote-workspace/whiteboard/model";
+import { STICKY_COLORS, type BoardElement } from "@/lib/mrnote-workspace/whiteboard/model";
 import {
   TEXT_EFFECTS,
   effectiveFaces,
@@ -130,6 +149,8 @@ const LINE_SPACINGS = [1, 1.15, 1.5, 2, 2.5, 3] as const;
 const PX_PER_PT = 4 / 3;
 
 interface Props {
+   
+  lineEnds?: { value: OfficeLineEndsState | null; onChange(next: OfficeLineEndsState): void; /** the Lines row's shape they all are now */ kind?: string };
   /** What the selection is: text boxes, shapes or SmartArt (each part its own; a mixed selection keeps the bar). */
   kind: "text" | "shape" | "smartart" | "ink" | "image" | "sticky" | "graphic";
   /** The selected shapes: Shape Format > Edit Shape > Change Shape (PowerPoint's: the deck's conversion). */
@@ -182,7 +203,7 @@ interface Props {
   ): void;
   /** Edit Text: the one selected shape's words. */
   onEditText(): void;
-
+   
   arrange: {
     zOrder(action: ZOrderAction): void;
     align(action: AlignAction): void;
@@ -203,6 +224,7 @@ interface Props {
   /** Where it stands: centred on this x, its foot this far from the window's bottom (above the creating dock). */
   anchor?: { left: number; offset: number; bottom: number; width: number } | null;
   motionState?: "open" | "closed";
+  
 
   compact?: boolean;
 }
@@ -220,6 +242,8 @@ function familyName(stack: string): string {
 
 /** The canvas's theme colours (it is a deck on PowerPoint's new-deck theme, the Office theme: CanvasBlock). */
 const CANVAS_THEME_GRID = presentationThemeGridColors(defaultPresentationTheme());
+
+
 
 function CanvasRibbonPalette(props: OfficeColorPalettePanelProps) {
   const recents = useCanvasRecentColors();
@@ -244,6 +268,16 @@ export function BoardRibbon(props: Props) {
     [kind, props.elements],
   );
   const [fontColorOpen, setFontColorOpen] = useState(false);
+  // what is being typed in a size box (the box shows the size in force otherwise): a box held to the value in force
+  
+  const [sizeDraft, setSizeDraft] = useState<{ box: string; text: string } | null>(null);
+  const sizeBox = (box: string, inForce: string) => ({
+    value: sizeDraft?.box === box ? sizeDraft.text : inForce,
+    onDraftChange: (text: string) => setSizeDraft({ box, text }),
+    onFocusChange: (focused: boolean) => {
+      if (!focused) setSizeDraft((now) => (now?.box === box ? null : now));
+    },
+  });
   const [fullChosen, setFullChosen] = useState(fullRibbonChosen);
   const chooseFull = (next: boolean) => {
     fullRibbonChosen = next;
@@ -256,9 +290,9 @@ export function BoardRibbon(props: Props) {
         left: props.anchor.left,
         bottom: props.anchor.bottom,
         ["--ribbon-offset" as string]: `${props.anchor.offset}px`,
-
+        
         // the font name and Bold were cut off under it), the groups that do not fit fold (RibbonParts)
-
+        
         maxWidth: `${Math.min(900, Math.max(240, props.anchor.width - 32))}px`,
       }
     : undefined;
@@ -561,7 +595,7 @@ export function BoardRibbon(props: Props) {
     changeShape: props.onChangeShape && kind === "shape" && editable
       ? {
           onChange: (preset) => props.onChangeShape?.(preset),
-          selectedPreset: elements.length === 1 && typeof elements[0]!.data.preset === "string" ? (elements[0]!.data.preset as OfficeShapePreset) : undefined,
+          selectedPreset: (props.lineEnds?.kind as OfficeShapePreset | undefined) ?? (elements.length === 1 && typeof elements[0]!.data.preset === "string" ? (elements[0]!.data.preset as OfficeShapePreset) : undefined),
           mixed: elements.some((each) => each.data.preset !== elements[0]!.data.preset),
           recentStorageKey: "mrai.canvas.shapes.recent",
         }
@@ -644,9 +678,11 @@ export function BoardRibbon(props: Props) {
                       : "solid",
               },
             })),
-          lineEnds: null,
-          onLineEnds: () => undefined,
-          lineEndsCapability: inert,
+          
+          // changed once drawn); anything that is not a line has none
+          lineEnds: props.lineEnds?.value ?? null,
+          onLineEnds: (next) => props.lineEnds?.onChange(next),
+          lineEndsCapability: props.lineEnds && editable ? undefined : inert,
         }
       : {
           ...noColor,
@@ -791,6 +827,7 @@ export function BoardRibbon(props: Props) {
     },
   };
 
+  
   // in a group wasted the width). Delete is the Delete key and the right-click menu's, as in PowerPoint.
   const arrangeExtra = (
     <OfficeHomeCommandStack rows={3}>
@@ -850,6 +887,7 @@ export function BoardRibbon(props: Props) {
     },
   ];
 
+  
   const quickOn = Boolean(props.compact) && !fullChosen && QUICK_KINDS.has(kind);
   let quickBar: (own: ReactNode) => ReactNode = () => null;
   if (quickOn) {
@@ -986,7 +1024,7 @@ export function BoardRibbon(props: Props) {
                 disabled={!editable}
                 onSelect={(preset) => props.onChangeShape?.(preset)}
                 recentStorageKey="mrai.canvas.shapes.recent"
-                selectedPreset={elements.length === 1 && typeof elements[0]!.data.preset === "string" ? (elements[0]!.data.preset as OfficeShapePreset) : undefined}
+                selectedPreset={(props.lineEnds?.kind as OfficeShapePreset | undefined) ?? (elements.length === 1 && typeof elements[0]!.data.preset === "string" ? (elements[0]!.data.preset as OfficeShapePreset) : undefined)}
                 testIdPrefix="whiteboard-quick-change-shape"
               />
             </QuickMenu>
@@ -1012,6 +1050,13 @@ export function BoardRibbon(props: Props) {
               disabled={!editable}
               testId="whiteboard-quick-outline-dash"
             />
+            {props.lineEnds ? (
+              
+              <div className={styles.quickChoices} role="group" aria-label={t("officeArrows.arrows")} data-testid="whiteboard-quick-outline-arrows">
+                <span className={styles.quickChoicesLabel}>{t("officeArrows.arrows")}</span>
+                <OfficeLineEndsPicker value={props.lineEnds.value} disabled={!editable} onChange={(next) => props.lineEnds?.onChange(next)} testIdPrefix="whiteboard-quick-outline-arrows" />
+              </div>
+            ) : null}
           </QuickMenu>
           <QuickButton label={t("presentation.smartartContext.menu.editText")} icon={<OfficeSemanticIcon semanticId="text.type" size={18} />} disabled={!editable || elements.length !== 1} onClick={props.onEditText} testId="whiteboard-quick-edit-text" />
         </>
@@ -1019,10 +1064,41 @@ export function BoardRibbon(props: Props) {
     } else if (kind === "sticky") {
       const fills = elements.map((element) => (typeof element.data.fill === "string" ? element.data.fill : null));
       const fill = fills.every((each) => each === fills[0]) ? fills[0] : null;
+      
+      // bar had colour, layer and lock only)
+      const sizes = elements.map((element) => (typeof element.data.font_size === "number" ? element.data.font_size : null));
+      const sizeNow = sizes.every((each) => each === sizes[0]) ? sizes[0] : undefined;
+      const stickyPt = typeof sizeNow === "number" ? Math.round((sizeNow / PX_PER_PT) * 10) / 10 : null;
+      const stickyBold = elements.length > 0 && elements.every((element) => element.data.bold === true);
       own = (
-        <QuickMenu label={t("mrnoteWorkspace.canvasDock.stickyColor")} icon={<QuickSwatch color={fill ?? "#ffe58a"} />} disabled={!editable} testId="whiteboard-quick-sticky-color">
-          <CanvasColorPalette value={fill} onPick={(color) => color && onPatch({ fill: color })} testIdPrefix="whiteboard-quick-sticky-color-palette" />
-        </QuickMenu>
+        <>
+          <QuickMenu label={t("mrnoteWorkspace.canvasDock.stickyColor")} icon={<QuickSwatch color={fill ?? "#ffe58a"} />} disabled={!editable} testId="whiteboard-quick-sticky-color">
+            <CanvasColorPalette value={fill} onPick={(color) => color && onPatch({ fill: color })} testIdPrefix="whiteboard-quick-sticky-color-palette" featured={{ label: t("mrnoteWorkspace.canvasDock.stickyColor"), colors: STICKY_COLORS }} />
+          </QuickMenu>
+          <QuickMenu
+            label={t("toolbar.fontSize")}
+            icon={<span className={styles.quickSize}>{sizeNow === null ? t("presentation.runFontSizeAuto") : (stickyPt ?? "–")}</span>}
+            disabled={!editable}
+            testId="whiteboard-quick-sticky-size"
+          >
+            <DropdownMenuItem onSelect={() => onPatch({ font_size: null })} data-testid="whiteboard-quick-sticky-size-auto">
+              {t("presentation.runFontSizeAuto")}
+            </DropdownMenuItem>
+            {QUICK_FONT_SIZES.map((pt) => (
+              <DropdownMenuItem key={pt} onSelect={() => onPatch({ font_size: Math.round(pt * PX_PER_PT * 10) / 10 })} data-testid={`whiteboard-quick-sticky-size-${pt}`}>
+                {pt}
+              </DropdownMenuItem>
+            ))}
+          </QuickMenu>
+          <QuickButton
+            label={t("toolbar.bold")}
+            icon={<OfficeSemanticIcon semanticId="text.bold" size={18} />}
+            active={stickyBold}
+            disabled={!editable}
+            onClick={() => onPatch({ bold: stickyBold ? null : true })}
+            testId="whiteboard-quick-sticky-bold"
+          />
+        </>
       );
     } else if (kind === "text") {
       const textColor = first && same("textFill") && first.textFill && first.textFill !== "none" ? first.textFill : "#1f2328";
@@ -1632,10 +1708,14 @@ export function BoardRibbon(props: Props) {
   }
 
   // ink's part: Pens (colour, thickness) and Convert, as PowerPoint's Draw tab has them for selected ink
-
+  
   if (kind === "sticky") {
     const fills = elements.map((element) => (typeof element.data.fill === "string" ? element.data.fill : null));
     const fill = fills.every((each) => each === fills[0]) ? fills[0] : null;
+    
+    const noteSizes = elements.map((element) => (typeof element.data.font_size === "number" ? element.data.font_size : null));
+    const noteSize = noteSizes.every((each) => each === noteSizes[0]) ? noteSizes[0] : undefined;
+    const noteBold = elements.length > 0 && elements.every((element) => element.data.bold === true);
     return (
       <div
         className={`${styles.ribbon} office-ribbon-skin`}
@@ -1674,9 +1754,58 @@ export function BoardRibbon(props: Props) {
                           if (color) onPatch({ fill: color });
                         }}
                         testIdPrefix="whiteboard-ribbon-sticky-color-palette"
+                        featured={{ label: t("mrnoteWorkspace.canvasDock.stickyColor"), colors: STICKY_COLORS }}
                       />
                     </DropdownMenuContent>
                   </DropdownMenu>
+                </OfficeHomeRibbonGroup>
+              ),
+            },
+            {
+              id: "sticky-font",
+              label: t("toolbar.fontSize"),
+              icon: <DocsHomeIcon name="bold" size={24} />,
+              node: (
+                <OfficeHomeRibbonGroup label={t("toolbar.fontSize")} testId="whiteboard-ribbon-sticky-font-group">
+                  <OfficeHomeCommandStack>
+                    <OfficeHomeCommandRow>
+                      <RibbonValueCombobox
+                        testId="whiteboard-ribbon-sticky-size"
+                        label={t("presentation.runFontSize")}
+                        placeholder={noteSize === null ? t("presentation.runFontSizeAuto") : t("toolbar.fontSize")}
+                        inputMode="decimal"
+                        className="note-editor-ribbon-value-combobox--font-size"
+                        selectOnFocus
+                        {...sizeBox("sticky", typeof noteSize === "number" ? String(Math.round((noteSize / PX_PER_PT) * 10) / 10) : "")}
+                        mixed={noteSize === undefined}
+                        disabled={!editable}
+                        options={FONT_SIZES}
+                        onRememberSelection={() => undefined}
+                        onCommit={(value) => {
+                          setSizeDraft(null);
+                          // (emptied: Auto again, the words fitted to the note)
+                          if (!value.trim()) {
+                            onPatch({ font_size: null });
+                            return true;
+                          }
+                          const pt = parseOfficeFontSizeInput(value, "powerpoint");
+                          if (pt === undefined || pt < 3 || pt > 300) return false;
+                          onPatch({ font_size: Math.round(pt * PX_PER_PT * 10) / 10 });
+                          return true;
+                        }}
+                      />
+                    </OfficeHomeCommandRow>
+                    <OfficeHomeCommandRow>
+                      <OfficeHomeCommand
+                        active={noteBold}
+                        disabled={!editable}
+                        icon={<DocsHomeIcon name="bold" size={16} />}
+                        label={t("toolbar.bold")}
+                        onClick={() => onPatch({ bold: noteBold ? null : true })}
+                        testId="whiteboard-ribbon-sticky-bold"
+                      />
+                    </OfficeHomeCommandRow>
+                  </OfficeHomeCommandStack>
                 </OfficeHomeRibbonGroup>
               ),
             },
@@ -2006,7 +2135,7 @@ export function BoardRibbon(props: Props) {
           });
       },
     };
-
+    
     // the commands a SmartArt is told most; the rest under More > All options
     if (quickOn) {
       const designGroup = (group: "layouts" | "styles") => (
@@ -2066,7 +2195,7 @@ export function BoardRibbon(props: Props) {
       >
         <RibbonParts
           parts={[
-
+            
             // fold and ran past the ribbon); Layouts and SmartArt Styles first, so the wide Create Graphic folds before them
             {
               id: "smartart-design",
@@ -2186,7 +2315,7 @@ export function BoardRibbon(props: Props) {
               icon: <OfficeSemanticIcon semanticId="shape.change" size={24} />,
               node: (
                 <OfficeShapeFormatTab
-
+                  
                   adapter={{ ...adapter, changeShapeSubmenu: true, insert: { ...adapter.insert, quick: <></> } }}
                   testIdPrefix="whiteboard-ribbon"
                   groups={["insert"]}
@@ -2431,14 +2560,13 @@ export function BoardRibbon(props: Props) {
                       inputMode="decimal"
                       className="note-editor-ribbon-value-combobox--font-size"
                       selectOnFocus
-                      value={sizePt === null ? "" : String(sizePt)}
+                      {...sizeBox("text", sizePt === null ? "" : String(sizePt))}
                       mixed={sizePt === null}
                       disabled={disabled}
                       options={FONT_SIZES}
-                      onDraftChange={() => undefined}
-                      onFocusChange={() => undefined}
                       onRememberSelection={() => undefined}
                       onCommit={(value) => {
+                        setSizeDraft(null);
                         const pt = parseOfficeFontSizeInput(
                           value,
                           "powerpoint",

@@ -258,7 +258,7 @@ export async function loadBoundedPdfForPageWindowMutation(
   } else {
     bytes = await fetchBoundedPdfBytes(previewUrl, fetcher);
   }
-  const { loadPdfForMutation } = await import("./encrypted-guard");
+  const { loadPdfForMutation } = await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts");
   const document = await loadPdfForMutation(bytes, { updateMetadata: false });
   return Object.freeze({ bytes, document });
 }
@@ -284,6 +284,6 @@ export async function loadPdfForPageWindowMutation(
   const bytes = decrypted
     ? decrypted.slice(0)
     : await fetchPdfBytes(previewUrl, fetcher);
-  const { loadPdfForMutation } = await import("./encrypted-guard");
+  const { loadPdfForMutation } = await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts");
   return loadPdfForMutation(bytes);
 }

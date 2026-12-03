@@ -38,7 +38,8 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactElement } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { officeTextPaintFlatFill, officeTextSvgFill } from "@mrnote/core/web/lib/office-text-paint.ts";
 import type { PresentationTableBlock, PresentationTableCell } from "@mrnote/core/web/components/console/editor/native-document/documentCommands.ts";
 import { layoutOfficeTextBody, type OfficeParagraphInput, type OfficeTextBodyLayout, type OfficeTextFont } from "@mrnote/core/web/lib/text-engine/office-text-body.ts";
@@ -48,6 +49,7 @@ import { nativeBulletGlyphIsGuess, normalizeParagraphEastAsianLines, type Paragr
 import { presentationNativeMarkerFace } from "./presentationParagraphRows";
 import { onTextEngineChange, textEngineEpoch } from "@mrnote/core/web/lib/text-engine/measure.ts";
 import { forgetLayout, keepLayout, touchLayout } from "@mrnote/core/web/lib/text-engine/kept-layouts.ts";
+import { engineSnapFramePlace, engineSnapReference, engineSnapWordShift } from "@mrnote/core/web/lib/text-engine/svg-root-snap.ts";
 import { textEngineOn } from "@mrnote/core/web/lib/text-engine/page-adapter.ts";
 import { cellCharacterRuns, presentationCellTextRunCss } from "@mrnote/core/web/lib/presentation-cell-rich-text.ts";
 import { officeRowsUnderMerges } from "@mrnote/core/web/lib/office-table-merged-rows.ts";
@@ -70,7 +72,7 @@ import { logicalCellPositions, tableLogicalWidth } from "@mrnote/core/web/lib/pr
 import { asRecord } from "@mrnote/core/web/lib/presentation/deck-model.ts";
 import { isImportedPptxBlock } from "@mrnote/core/web/lib/presentation-object-buttons.ts";
 import type { TextRun } from "@mrnote/core/web/lib/presentation-point-runs.ts";
-import { EngineRunLinkAnchor, engineRunLink, EngineSvgRoot, PRESENTATION_TEXT_ENGINE_ATTRIBUTE, PresentationEngineLinkSurfaceContext, PresentationEngineLinksContext, PresentationTextEngineSurfaceContext } from "./PresentationEngineTextBody";
+import { EngineRunLinkAnchor, engineRunLink, EngineSvgRoot, PRESENTATION_TEXT_ENGINE_ATTRIBUTE, PresentationEngineLinkSurfaceContext, PresentationEngineLinksContext, PresentationTextEngineSurfaceContext, type PresentationEngineLinks } from "./PresentationEngineTextBody";
 
 const PT_PER_PX = 0.75;
 const EMU_PER_PX = 9_525;
@@ -746,6 +748,359 @@ export function PresentationEngineTableCellText({ cell }: { cell: EngineTableCel
   const linkSurface = useContext(PresentationEngineLinkSurfaceContext);
   const links = useContext(PresentationEngineLinksContext);
   if (cell.vertical) return <PresentationEngineVerticalCellText cell={cell} vertical={cell.vertical} />;
+  return (
+    <div
+      data-testid="presentation-engine-table-cell"
+      {...{ [PRESENTATION_TEXT_ENGINE_ATTRIBUTE]: "laid" }}
+      style={engineCellBoxStyle(cell)}
+    >
+      <EngineSvgRoot>{engineCellNodes(cell, links, linkSurface)}</EngineSvgRoot>
+    </div>
+  );
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function presentationEngineTableOneRoot(table: PresentationTableBlock, answer: EngineTableAnswer): boolean {
+  if (answer.status !== "ok") return false;
+  if (table.rows.some((row) => row.some((cell) => cellHasLink(cell)))) return false;
+  // Every cell holding words laid out by the engine: a cell the browser draws keeps its words in its `<td>`, before the
+  // layer's in the page's order, and the printed PDF's text would no longer run cell by cell, row by row, as the
+  
+  return table.rows.every((row, rowIndex) => row.every((cell, cellIndex) => !cellHasWords(cell) || answer.cells[rowIndex]?.[cellIndex] != null));
+}
+
+function cellHasWords(cell: PresentationTableCell): boolean {
+  if (typeof cell.text === "string" && cell.text.trim() !== "") return true;
+  const runs = (cell as { runs?: readonly { text?: unknown }[] }).runs;
+  return Array.isArray(runs) && runs.some((run) => typeof run?.text === "string" && run.text.trim() !== "");
+}
+
+function cellHasLink(cell: PresentationTableCell): boolean {
+  const runs = (cell as { runs?: readonly { style?: { href?: unknown } }[] }).runs;
+  return Array.isArray(runs) && runs.some((run) => typeof run?.style?.href === "string" && run.style.href.trim() !== "");
+}
+
+/** An engine cell's box in its `<td>`: the size its words are laid out in, with nothing in it but its origin's mark. */
+export function PresentationEngineTableCellBox({ cell, rowIndex, cellIndex }: { cell: EngineTableCell; rowIndex: number; cellIndex: number }): ReactElement {
+  const drawing = useContext(EngineTableLayerPlacedContext);
+  const linkSurface = useContext(PresentationEngineLinkSurfaceContext);
+  const links = useContext(PresentationEngineLinksContext);
+  return (
+    <div
+      data-testid="presentation-engine-table-cell"
+      data-engine-vertical={cell.vertical ? "true" : undefined}
+      data-engine-cell={`${rowIndex}:${cellIndex}`}
+      {...{ [PRESENTATION_TEXT_ENGINE_ATTRIBUTE]: "laid" }}
+      style={engineCellBoxStyle(cell)}
+    >
+      <span data-engine-cell-origin="" style={ORIGIN_MARK_STYLE} />
+      {
+
+
+
+}
+      {drawing === "own" ? <EngineSvgRoot>{engineCellNodes(cell, links, linkSurface)}</EngineSvgRoot> : null}
+    </div>
+  );
+}
+
+/** Who draws a one-root table's words: nobody yet (the first draw, before its places are read: never painted), the
+ * layer (its places read), or each cell its own root (places not to be read, or not yet after a try). */
+type EngineTableWordsDrawer = "probing" | "layer" | "own";
+const EngineTableLayerPlacedContext = createContext<EngineTableWordsDrawer>("own");
+
+/**
+ * A table drawn with one engine root (TRIAGE 195): its `<table>` (children) and the layer, the cells drawing their own
+ * roots until the layer has read their places -- then, in the same frame, the layer's.
+ */
+export function PresentationEngineTableOneRoot({ cells, children }: { cells: readonly (readonly (EngineTableCell | null)[])[] | null; children: ReactNode }): ReactElement {
+  const [drawing, setDrawing] = useState<EngineTableWordsDrawer>("probing");
+  return (
+    <EngineTableLayerPlacedContext.Provider value={cells === null ? "own" : drawing}>
+      {children}
+      {cells ? <PresentationEngineTableTextLayer cells={cells} onDrawer={setDrawing} /> : null}
+    </EngineTableLayerPlacedContext.Provider>
+  );
+}
+
+const ORIGIN_MARK_STYLE: CSSProperties = { position: "absolute", left: 0, top: 0, width: 0, height: 0 };
+
+
+const LAYER_STYLE: CSSProperties = { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", overflow: "visible", zIndex: 7, pointerEvents: "none" };
+const LAYER_WORDS_STYLE: CSSProperties = { pointerEvents: "auto" };
+/** Tries (or, whichever comes first, ms -- a headless print may advance no frame) the layer reads its places for before
+ * it leaves the cells to draw their own roots for good. */
+const PLACE_TRIES = 30;
+const PLACE_WAIT_MS = 2000;
+
+
+
+
+
+
+type QueuedRead = { read: () => unknown; apply: (result: never) => void };
+let queuedReads: QueuedRead[] = [];
+function queueEngineTableRead<R>(read: () => R, apply: (result: R) => void): void {
+  queuedReads.push({ read, apply: apply as (result: never) => void });
+  if (queuedReads.length > 1) return;
+  queueMicrotask(() => {
+    const batch = queuedReads;
+    queuedReads = [];
+    const results = batch.map((entry) => entry.read());
+    flushSync(() => batch.forEach((entry, index) => entry.apply(results[index] as never)));
+  });
+}
+
+/** The wall clock, ms (read only in effects and timers). */
+function clockMs(): number {
+  return Date.now();
+}
+/** The corners of a 1000 px square of the layer's own plane: the frame's transform read from where they land. */
+const AXIS_POINTS: readonly (readonly [number, number])[] = [[0, 0], [1000, 0], [0, 1000], [1000, 1000]];
+const AXIS_MARKS: readonly CSSProperties[] = AXIS_POINTS.map(([left, top]) => ({ ...ORIGIN_MARK_STYLE, left, top }));
+
+/**
+ * The plane-to-screen map of four point pairs (a homography: any CSS transform of a flat layer, 3D and perspective
+ * included, lands on the screen as one), returned as its inverse, screen to plane. Null where the four do not span a
+ * plane (a frame collapsed to a line or a point, an entrance's first frame at scale 0, a turn edge-on).
+ */
+function screenToPlane(plane: readonly (readonly [number, number])[], screen: readonly (readonly [number, number])[]): ((x: number, y: number) => [number, number]) | null {
+  // h0..h7 with h8 = 1: x = (h0 u + h1 v + h2) / (h6 u + h7 v + 1), y = (h3 u + h4 v + h5) / (h6 u + h7 v + 1).
+  const rows: number[][] = [];
+  plane.forEach(([u, v], i) => {
+    const [x, y] = screen[i]!;
+    rows.push([u, v, 1, 0, 0, 0, -u * x, -v * x, x]);
+    rows.push([0, 0, 0, u, v, 1, -u * y, -v * y, y]);
+  });
+  for (let col = 0; col < 8; col += 1) {
+    let pivot = col;
+    for (let row = col + 1; row < 8; row += 1) if (Math.abs(rows[row]![col]!) > Math.abs(rows[pivot]![col]!)) pivot = row;
+    if (Math.abs(rows[pivot]![col]!) < 1e-9) return null;
+    [rows[col], rows[pivot]] = [rows[pivot]!, rows[col]!];
+    for (let row = 0; row < 8; row += 1) {
+      if (row === col) continue;
+      const factor = rows[row]![col]! / rows[col]![col]!;
+      if (factor) for (let k = col; k < 9; k += 1) rows[row]![k]! -= factor * rows[col]![k]!;
+    }
+  }
+  const h = rows.map((row, i) => row[8]! / row[i]!);
+  const [a, b, c, d, e, f, g, k] = h as [number, number, number, number, number, number, number, number];
+  // The inverse of [[a b c] [d e f] [g k 1]], by its adjugate.
+  const m = [e - f * k, c * k - b, b * f - c * e, f * g - d, a - c * g, c * d - a * f, d * k - e * g, b * g - a * k, a * e - b * d];
+  const det = a * m[0]! + b * m[3]! + c * m[6]!;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  return (x, y) => {
+    const w = m[6]! * x + m[7]! * y + m[8]!;
+    return [(m[0]! * x + m[1]! * y + m[2]!) / w, (m[3]! * x + m[4]! * y + m[5]!) / w];
+  };
+}
+
+type CellPlaces = ReadonlyMap<string, readonly [number, number]>;
+
+
+
+
+
+
+
+
+
+
+export function measureEngineCellPlaces(layer: HTMLElement, host: ParentNode): CellPlaces | null {
+  const axes = [...layer.querySelectorAll<HTMLElement>("[data-engine-axis]")].map((mark) => mark.getBoundingClientRect());
+  if (axes.length !== AXIS_POINTS.length) return null;
+  const toPlane = screenToPlane(AXIS_POINTS, axes.map((r) => [r.left, r.top] as const));
+  if (!toPlane) return null;
+  // Each cell's words exactly where its own root put them: svg-root-snap moves a root's box to the whole px and its
+  // words back by the same fraction, so the words stood at their cell's fractional place -- less the box move's cut to
+  // the layout's 1/64 px (engineSnapWordShift), which the layer's own root makes once for the table: each cell gets its
+  
+  
+  // instead moved 281-297 printed pages farther from Windows (dc93c64abfc, 0655d803de4). A frame turned, mirrored or
+  // in perspective is not snapped (svg-root-snap leaves such a root as drawn): no shift there.
+  const [o, x, y, xy] = axes as [DOMRect, DOMRect, DOMRect, DOMRect];
+  const sx = (x.left - o.left) / 1000, sy = (y.top - o.top) / 1000;
+  const straight = Math.abs(x.top - o.top) < 1e-6 && Math.abs(y.left - o.left) < 1e-6 && sx > 0 && sy > 0
+    && Math.abs(xy.left - x.left) < 1e-6 && Math.abs(xy.top - y.top) < 1e-6;
+  const frame = straight ? engineSnapFramePlace(layer, o.left, o.top, sx, sy) : null;
+  const shifted = (value: number, axis: 0 | 1) =>
+    frame ? value + engineSnapWordShift(frame[axis] + value) - engineSnapWordShift(frame[axis]) : value;
+  const places = new Map<string, readonly [number, number]>();
+  for (const box of host.querySelectorAll<HTMLElement>("[data-engine-cell]")) {
+    const mark = box.querySelector<HTMLElement>("[data-engine-cell-origin]");
+    const key = box.getAttribute("data-engine-cell");
+    if (!mark || !key) continue;
+    const r = mark.getBoundingClientRect();
+    const [u, v] = toPlane(r.left, r.top);
+    if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
+    // (To a millionth of a px: the solve's float residue off, far under the layout's 1/64.)
+    places.set(key, [Math.round(shifted(u, 0) * 1e6) / 1e6, Math.round(shifted(v, 1) * 1e6) / 1e6]);
+  }
+  return places;
+}
+
+function samePlaces(a: CellPlaces | null, b: CellPlaces | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.size !== b.size) return false;
+  for (const [key, [x, y]] of a) {
+    const other = b.get(key);
+    if (!other || Math.abs(other[0] - x) > 1e-6 || Math.abs(other[1] - y) > 1e-6) return false;
+  }
+  return true;
+}
+
+/**
+ * A table's engine words, every cell in one SVG root (TRIAGE 195, above). Placed in the table's frame beside its
+ * `<table>`; hidden from assistive reading (each cell's `<td>` carries its words as its name). Its words are the only
+ * copy of them on the page: the boxes in the cells hold none (find, select and copy, and the printed PDF's text, meet
+ * each word once).
+ */
+export function PresentationEngineTableTextLayer({ cells, onDrawer }: { cells: readonly (readonly (EngineTableCell | null)[])[]; onDrawer?: (drawer: EngineTableWordsDrawer) => void }): ReactElement {
+  const linkSurface = useContext(PresentationEngineLinkSurfaceContext);
+  const links = useContext(PresentationEngineLinksContext);
+  const layerRef = useRef<HTMLDivElement>(null);
+  const [places, setPlaces] = useState<CellPlaces | null>(null);
+  const placesRef = useRef<CellPlaces | null>(null);
+  const triesRef = useRef(0);
+  const firstTryRef = useRef<number | null>(null);
+  // Reading (no writes) and applying apart: a frame's reads of every table's layer go together, then all the state
+  // they set (queueEngineTableRead below) -- one layout for a slide of many tables, no read after a write.
+  type Read = { kind: "none" } | { kind: "detached" } | { kind: "places"; places: CellPlaces | null };
+  const read = (): Read => {
+    const layer = layerRef.current;
+    const host = layer?.parentElement;
+    if (!layer || !host) return { kind: "none" };
+    // Out of the page (the show's next slide laid out ahead in a detached portal): nothing to read, and nothing drawn --
+    
+    if (!layer.ownerDocument.documentElement.contains(layer)) return { kind: "detached" };
+    return { kind: "places", places: measureEngineCellPlaces(layer, host) };
+  };
+  const apply = (result: Read): void => {
+    if (result.kind === "none") {
+      onDrawer?.("own");
+      return;
+    }
+    if (result.kind === "detached") {
+      onDrawer?.("own");
+      return;
+    }
+    const next = result.places;
+    if (!next) {
+      if (placesRef.current) return; // Read once: kept (the boxes' places are the layer's own px, whatever the frame does).
+      // Collapsed (an entrance's first frame): read again shortly, a few times, then the cells keep their own roots. A
+      // timer, not a frame: a headless print may advance frames slowly or not at all.
+      onDrawer?.("own");
+      triesRef.current += 1;
+      firstTryRef.current ??= clockMs();
+      // The cells draw their own roots meanwhile; past the tries the table keeps them.
+      if (triesRef.current < PLACE_TRIES && clockMs() - firstTryRef.current < PLACE_WAIT_MS) setTimeout(measure, 16);
+      return;
+    }
+    if (samePlaces(placesRef.current, next)) return;
+    placesRef.current = next;
+    setPlaces(next);
+    onDrawer?.("layer");
+  };
+  // Reads only refs and sets state: the same function serves every draw and the observers.
+  const measure = (): void => queueEngineTableRead(read, apply);
+  // Each new layout of the table's words, before it is painted (not every draw of the slide around it: the show draws
+  
+  useLayoutEffect(() => {
+    measure();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cells]);
+  // And whenever the table's frame changes size without a draw of the layer (a browser-drawn cell's words growing a row).
+  useEffect(() => {
+    const host = layerRef.current?.parentElement;
+    if (!host || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(host);
+    const table = host.querySelector("table");
+    if (table) observer.observe(table);
+    // And when the frame the cells are snapped in may have changed (an ancestor's style: the show's window resized,
+    // the presenter view's thumbnail, the stage zoomed or panned). The frame's own scale or move leaves every place in
+    // its local px as it was -- the layer's and the cells' alike, so their whole px too: nothing to read. Only a new
+    // frame (another ancestor now scaled, or none) is read again, once a frame at most however often the style changes
+    // (a zoom's pan writes it every frame; each read brings the page's layout up to date).
+    // Every ancestor is watched, not the frame alone: a frame can begin where there was none (the magnifying glass
+    // scales the projected slide with the `scale` property when it turns on, set by an attribute on the stage).
+    let reference = typeof MutationObserver === "undefined" ? null : engineSnapReference(host);
+    let frame: number | null = null;
+    const restyled = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        const now = engineSnapReference(host);
+        if (now === reference) return;
+        reference = now;
+        measure();
+      });
+    });
+    if (restyled) for (let element: Element | null = host; element; element = element.parentElement) restyled.observe(element, { attributes: true });
+    return () => {
+      observer.disconnect();
+      restyled?.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const groups: ReactElement[] = [];
+  if (places) {
+    cells.forEach((row, rowIndex) =>
+      row.forEach((cell, cellIndex) => {
+        if (!cell) return;
+        const place = places.get(`${rowIndex}:${cellIndex}`);
+        if (!place) return;
+        groups.push(
+          <g key={`${rowIndex}:${cellIndex}`} transform={`translate(${place[0]} ${place[1]})`}>
+            {engineCellNodes(cell, links, linkSurface)}
+          </g>,
+        );
+      }),
+    );
+  }
+  return (
+    <div ref={layerRef} data-testid="presentation-engine-table-layer" aria-hidden="true" style={places ? LAYER_STYLE : { ...LAYER_STYLE, visibility: "hidden" }}>
+      {AXIS_MARKS.map((style, index) => (
+        <span key={index} data-engine-axis="" style={style} />
+      ))}
+      {places ? (
+        <EngineSvgRoot testId="presentation-engine-table-svg">
+          <g style={LAYER_WORDS_STYLE}>{groups}</g>
+        </EngineSvgRoot>
+      ) : null}
+    </div>
+  );
+}
+
+/** A cell's drawn box: as tall as the block its row is sized by (PowerPoint centres or bottom-aligns a cell's words on it, TRIAGE 137e); a vertical cell's columns across and its wrap length down. */
+function engineCellBoxStyle(cell: EngineTableCell): CSSProperties {
+  if (cell.vertical) {
+    return {
+      position: "relative",
+      writingMode: "horizontal-tb",
+      width: Math.round(cell.vertical.blockPt * PX_PER_PT * 1000) / 1000,
+      height: Math.round(cell.vertical.lengthPt * PX_PER_PT * 1000) / 1000,
+    };
+  }
+  return { position: "relative", width: "100%", height: Math.round(engineTableCellBoxPt(cell.layout) * PX_PER_PT * 1000) / 1000 };
+}
+
+/** A cell's words as SVG, in its box's own coordinates (its top left the origin). */
+function engineCellNodes(cell: EngineTableCell, links: PresentationEngineLinks | null, linkSurface: "show" | "print" | null): ReactElement[] {
+  if (cell.vertical) return engineVerticalCellNodes(cell, cell.vertical);
   const { layout } = cell;
   const nodes: ReactElement[] = [];
   layout.paragraphs.forEach((paragraph, paragraphIndex) => {
@@ -830,16 +1185,7 @@ export function PresentationEngineTableCellText({ cell }: { cell: EngineTableCel
       );
     });
   });
-  return (
-    <div
-      data-testid="presentation-engine-table-cell"
-      {...{ [PRESENTATION_TEXT_ENGINE_ATTRIBUTE]: "laid" }}
-      // As tall as the block its row is sized by: PowerPoint centres or bottom-aligns a cell's words on it (TRIAGE 137e).
-      style={{ position: "relative", width: "100%", height: Math.round(engineTableCellBoxPt(layout) * PX_PER_PT * 1000) / 1000 }}
-    >
-      <EngineSvgRoot>{nodes}</EngineSvgRoot>
-    </div>
-  );
+  return nodes;
 }
 
 /** A run's paint in the cell, as the horizontal cell draws it. */
@@ -877,6 +1223,22 @@ function PresentationEngineVerticalCellText({
   cell: EngineTableCell;
   vertical: NonNullable<EngineTableCell["vertical"]>;
 }): ReactElement {
+  return (
+    <div
+      data-testid="presentation-engine-table-cell"
+      data-engine-vertical="true"
+      {...{ [PRESENTATION_TEXT_ENGINE_ATTRIBUTE]: "laid" }}
+      // Its columns' width across and its wrap length down, in the cell's
+      // vertical-rl box: written horizontally itself, so these are its width
+      // and height on the page.
+      style={engineCellBoxStyle(cell)}
+    >
+      <EngineSvgRoot>{engineVerticalCellNodes(cell, vertical)}</EngineSvgRoot>
+    </div>
+  );
+}
+
+function engineVerticalCellNodes(cell: EngineTableCell, vertical: NonNullable<EngineTableCell["vertical"]>): ReactElement[] {
   const nodes: ReactElement[] = [];
   let column = 0;
   cell.layout.paragraphs.forEach((paragraph, paragraphIndex) => {
@@ -916,23 +1278,6 @@ function PresentationEngineVerticalCellText({
       );
     });
   });
-  return (
-    <div
-      data-testid="presentation-engine-table-cell"
-      data-engine-vertical="true"
-      {...{ [PRESENTATION_TEXT_ENGINE_ATTRIBUTE]: "laid" }}
-      // Its columns' width across and its wrap length down, in the cell's
-      // vertical-rl box: written horizontally itself, so these are its width
-      // and height on the page.
-      style={{
-        position: "relative",
-        writingMode: "horizontal-tb",
-        width: Math.round(vertical.blockPt * PX_PER_PT * 1000) / 1000,
-        height: Math.round(vertical.lengthPt * PX_PER_PT * 1000) / 1000,
-      }}
-    >
-      <EngineSvgRoot>{nodes}</EngineSvgRoot>
-    </div>
-  );
+  return nodes;
 }
 

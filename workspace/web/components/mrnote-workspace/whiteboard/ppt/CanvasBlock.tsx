@@ -1,5 +1,17 @@
 "use client";
 
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 
@@ -11,6 +23,7 @@ import { iconColor, isIconBlock, isPictureBlock } from "@/lib/mrnote-workspace/w
 import { canvasImageUrl } from "@/lib/mrnote-workspace/whiteboard/client";
 import { EMU_PER_PX } from "@/lib/mrnote-workspace/whiteboard/ppt/canvas-deck-host";
 import { emptyPlaceholderPromptBlock, layoutPlaceholderPrompt } from "@/lib/presentation/text-editing-host";
+import { smartArtLabelAtDrawnSize } from "@/lib/presentation/text-layout-css";
 import type { PresentationBlock, PresentationTextBlock } from "@/components/console/editor/native-document/documentCommands";
 
 const THEME = defaultPresentationTheme();
@@ -82,13 +95,18 @@ function promptAt(block: PresentationBlock, size: number): PresentationBlock {
   return { ...record, style: { ...style, fontSize: size }, ...(paragraphs ? { paragraphs } : {}) } as unknown as PresentationBlock;
 }
 
-export default function CanvasBlock({ element, promptSiblings, promptHidden }: {
+export default function CanvasBlock({ element, promptSiblings, promptHidden, fitScale }: {
   element: BoardElement;
+  
 
   promptSiblings?: () => readonly BoardElement[];
   /** The graphic is not being worked on (nothing of it selected): its empty shapes are drawn empty, as a show or a
    *  file has them -- PowerPoint shows "[Text]" while the graphic is being edited only. */
   promptHidden?: boolean;
+  
+
+
+  fitScale?: number | null;
 }) {
   const source = useBlockSource(element);
   const [, , w, h] = element.xywh;
@@ -96,6 +114,9 @@ export default function CanvasBlock({ element, promptSiblings, promptHidden }: {
   const prompt = useMemo(() => {
     const own = promptHidden ? null : promptBlock(element, t);
     if (!own) return null;
+    // the graphic's one size, its prompts fitted with its words (PowerPoint's): the label's own size at that scale
+    const labelSize = ((elementBlock(element) as unknown as { style?: { fontSize?: unknown } } | null)?.style ?? {}).fontSize;
+    if (typeof fitScale === "number" && typeof labelSize === "number" && labelSize > 0) return promptAt(own, Math.max(1, Math.round(labelSize * fitScale * 100) / 100));
     // one size for the graphic: the smallest any of its empty shapes fits the prompt at
     let size = promptSize(own);
     for (const sibling of promptSiblings?.() ?? []) {
@@ -104,10 +125,20 @@ export default function CanvasBlock({ element, promptSiblings, promptHidden }: {
       if (each !== null && (size === null || each < size)) size = each;
     }
     return size !== null ? promptAt(own, size) : own;
-  }, [element, promptHidden, promptSiblings, t]);
-  const block = useMemo(() => prompt ?? elementBlock(element), [element, prompt]);
+  }, [element, fitScale, promptHidden, promptSiblings, t]);
+  const block = useMemo(() => {
+    if (prompt) return prompt;
+    const own = elementBlock(element);
+    return own && typeof fitScale === "number" && fitScale < 1 ? smartArtLabelAtDrawnSize(own, fitScale) : own;
+  }, [element, fitScale, prompt]);
   const bounds = useMemo(() => ({ width: Math.max(1, w), height: Math.max(1, h) }), [w, h]);
-  const drawn = useMemo(() => (block && typeof source === "string" ? ({ ...block, src: source } as PresentationBlock) : block), [block, source]);
+  const drawn = useMemo(() => {
+    if (!block) return block;
+    if (typeof source === "string") return { ...block, src: source } as PresentationBlock;
+    // a shape's own size: its preset is worked out at it (a block without one is a 100 px square, stretched to the box:
+    
+    return block.type === "shape" ? ({ ...block, width: Math.round(Math.max(1, w) * EMU_PER_PX), height: Math.round(Math.max(1, h) * EMU_PER_PX) } as PresentationBlock) : block;
+  }, [block, h, source, w]);
   if (!block || !drawn) return null;
   // a picture or icon whose drawing is still being found: the board's pending picture
   if (source === null) return <span data-board-block={block.type} data-pending="" style={{ position: "absolute", inset: 0, background: "rgb(0 0 0 / 0.04)", borderRadius: 4 }} aria-hidden="true" />;

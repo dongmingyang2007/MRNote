@@ -1,5 +1,19 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -51,9 +65,9 @@ export function SubpagesTitleMenu({ pageId, windowId }: { readonly pageId: strin
     items: (context) => (context.windowId !== windowId ? null : [
       { id: "analytics", label: t("mrnoteWorkspace.workspace.analytics.title"), onSelect: () => setAnalytics(true), testId: "window-page-analytics" },
       { id: "verify", label: t("mrnoteWorkspace.workspace.verify.menu"), onSelect: () => setVerifying(true), testId: "window-page-verify" },
-
+      
       notifyMeEntry(t, pageNotifyKey(pageId), notifyLevel, { testId: "window-page-notify" }),
-
+      
       ...(canPublish ? [{ id: "publish", label: t("mrnoteWorkspace.workspace.site.menu"), onSelect: () => setPublishing(true), testId: "window-page-publish" }] : []),
     ]),
   });

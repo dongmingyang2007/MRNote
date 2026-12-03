@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { CanvasRect } from "@/lib/canvas-connections";
 
 import { positionSide, type ConnectorAnchor } from "./geometry";
@@ -60,7 +64,14 @@ export function snapConnectorEnd(
   at: { x: number; y: number },
   targets: readonly SnapTarget[],
   scale: number,
-  options: { inside?: SnapTarget | null; anchorPx?: number; edgePx?: number } = {},
+  options: {
+    inside?: SnapTarget | null;
+    anchorPx?: number;
+    edgePx?: number;
+    
+
+    start?: boolean;
+  } = {},
 ): SnapHit {
   const s = scale > 0 ? scale : 1;
   const anchorReach = (options.anchorPx ?? ANCHOR_SNAP_PX) / s;
@@ -95,6 +106,13 @@ export function snapConnectorEnd(
     // the side is kept as well: a reader that does not know positions still joins the right side
     return { end: { ...edge.target.end, anchor: positionSide(position), position }, target: edge.target, point: { x: edge.x, y: edge.y } };
   }
+  if (options.inside && options.start) {
+    // (pressed in the middle, no point the nearest: the side is the one the line is dragged toward -- `sideToward`, once
+    // it is let go; till then the line leaves from the side facing where it goes)
+    if (centralPress(options.inside.rect, at)) return { end: { ...options.inside.end, anchor: "auto" }, target: options.inside, point: null };
+    const nearest = sideAnchors(options.inside.rect).reduce((best, each) => (Math.hypot(each.x - at.x, each.y - at.y) < Math.hypot(best.x - at.x, best.y - at.y) ? each : best));
+    return { end: { ...options.inside.end, anchor: nearest.side }, target: options.inside, point: { x: nearest.x, y: nearest.y } };
+  }
   if (options.inside) return { end: { ...options.inside.end, anchor: "auto" }, target: options.inside, point: null };
   return { end: { point: [Math.round(at.x), Math.round(at.y)] }, target: null, point: null };
 }
@@ -127,6 +145,7 @@ export function endPosition(end: Record<string, unknown> | null | undefined): [n
   return [x, y];
 }
 
+ 
 export const DETACH_PX = 40;
 
 export interface HeldEndHit extends SnapHit {
@@ -137,6 +156,11 @@ export interface HeldEndHit extends SnapHit {
   /** The end was on `stick` and is let go here (a free point). */
   detached: boolean;
 }
+
+
+
+
+
 
 export function snapHeldEnd(
   at: { x: number; y: number },
@@ -176,4 +200,23 @@ function placeOn(rect: CanvasRect, point: { x: number; y: number } | null): { si
   const py = rect.height ? (point.y - rect.y) / rect.height : 0.5;
   const side = positionSide([Math.min(1, Math.max(0, px)), Math.min(1, Math.max(0, py))]) as Exclude<ConnectorAnchor, "auto">;
   return { side, along: round4(Math.min(1, Math.max(0, side === "n" || side === "s" ? px : py))) };
+}
+
+/**
+ * Whether a press inside a box has no one nearest connection point: its two nearest are about as near (within a tenth
+ * of the box's smaller side, at least 4 units) -- the middle of a square, the middle line of a long box.
+ */
+export function centralPress(rect: CanvasRect, at: { x: number; y: number }): boolean {
+  const near = sideAnchors(rect)
+    .map((each) => Math.hypot(each.x - at.x, each.y - at.y))
+    .sort((a, b) => a - b);
+  return (near[1] ?? Infinity) - (near[0] ?? 0) < Math.max(4, Math.min(rect.width, rect.height) / 10);
+}
+
+/** The side of a box a line dragged toward `toward` leaves from: the one facing it, the box's proportions counted. */
+export function sideToward(rect: CanvasRect, toward: { x: number; y: number }): Exclude<ConnectorAnchor, "auto"> {
+  const dx = (toward.x - (rect.x + rect.width / 2)) / Math.max(1, rect.width / 2);
+  const dy = (toward.y - (rect.y + rect.height / 2)) / Math.max(1, rect.height / 2);
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? "e" : "w";
+  return dy >= 0 ? "s" : "n";
 }

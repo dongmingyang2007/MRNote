@@ -71,13 +71,49 @@ export interface PresentationPdfOptions {
   readonly handoutSlidesPerPage: SlidesPerPage;
   /** Options ▸ Include hidden slides (off, as PowerPoint's). */
   readonly includeHiddenSlides: boolean;
+  /** Options ▸ Frame slides (GAP 16): the deck's print settings' Frame slides, as PowerPoint's dialog opens. */
+  readonly frameSlides: boolean;
+  /** Options ▸ Include comments and ink markup: on, as PowerPoint opens it (PrintOptions.PrintComments -1). Off,
+   * neither the slides' ink nor their comment markers print (truth pdf-options). */
+  readonly includeMarkup: boolean;
+  /** Options ▸ Encrypt the document with a password: off, as PowerPoint's. On, Export asks for the password (the
+   * PDF's, `askOfficePassword({ mode: "set", pdf: true })`) and the printed PDF is encrypted with it (AES-256). Not
+   * offered with PDF/A, which cannot be encrypted. */
+  readonly encryptWithPassword: boolean;
+  /** Options ▸ Document structure tags for accessibility: on, as PowerPoint's (DocStructureTags default True). Off,
+   * the PDF holds no structure tree (what it draws is the same). */
+  readonly structureTags: boolean;
+  /** Options ▸ PDF/A compliant: off, as PowerPoint's. On, the PDF is PDF/A-3 (A with structure tags, B without), as
+   * PowerPoint for Microsoft 365 writes it (truth pdf-2b); it cannot be encrypted. */
+  readonly pdfA: boolean;
+  /** Options ▸ Document properties: on, as PowerPoint's Save as PDF dialog opens it (only the automation call
+   * defaults IncludeDocProperties to False). Off, the PDF states no Title / Subject / Author / Keywords. */
+  readonly documentProperties: boolean;
 }
 
 export const DEFAULT_PRESENTATION_PDF_OPTIONS: PresentationPdfOptions = Object.freeze({
   publishWhat: "slides",
   handoutSlidesPerPage: 6,
   includeHiddenSlides: false,
+  frameSlides: false,
+  includeMarkup: true,
+  documentProperties: true,
+  encryptWithPassword: false,
+  structureTags: true,
+  pdfA: false,
 });
+
+/** The export's `pdf_options` for the dialog's answer (each option at PowerPoint's default left out but Frame
+ * slides, which the deck's own print settings would otherwise decide). */
+export function presentationPdfExportOptions(options: PresentationPdfOptions): string {
+  return [
+    `frame=${options.frameSlides ? 1 : 0}`,
+    ...(options.includeMarkup ? [] : ["markup=0"]),
+    ...(options.documentProperties ? [] : ["properties=0"]),
+    ...(options.structureTags ? [] : ["tags=0"]),
+    ...(options.pdfA ? ["pdfa=1"] : []),
+  ].join(",");
+}
 
 /** The export's `layout` for a Publish what (undefined: the slides PDF). */
 export function presentationPdfExportLayout(options: PresentationPdfOptions): string | undefined {
@@ -95,13 +131,7 @@ const PUBLISH_WHAT: ReadonlyArray<{ value: PresentationPdfPublishWhat; labelKey:
 
 /** Options the export does not honour yet: shown as PowerPoint shows them, greyed. */
 const UNSUPPORTED_CHECKS: ReadonlyArray<{ group: "publish" | "nonPrinting" | "pdf"; key: string; checked: boolean }> = [
-  { group: "publish", key: "frameSlides", checked: false },
-  { group: "publish", key: "includeComments", checked: false },
-  { group: "nonPrinting", key: "documentProperties", checked: false },
-  { group: "nonPrinting", key: "structureTags", checked: false },
-  { group: "pdf", key: "pdfA", checked: false },
   { group: "pdf", key: "bitmapText", checked: false },
-  { group: "pdf", key: "encrypt", checked: false },
 ];
 
 export function PresentationPdfOptionsDialog({
@@ -122,6 +152,14 @@ export function PresentationPdfOptionsDialog({
   const [publishWhat, setPublishWhat] = useState<PresentationPdfPublishWhat>(initial.publishWhat);
   const [handoutSlidesPerPage, setHandoutSlidesPerPage] = useState<SlidesPerPage>(initial.handoutSlidesPerPage);
   const [includeHiddenSlides, setIncludeHiddenSlides] = useState<boolean>(initial.includeHiddenSlides);
+  const [frameSlides, setFrameSlides] = useState<boolean>(initial.frameSlides);
+  const [includeMarkup, setIncludeMarkup] = useState<boolean>(initial.includeMarkup);
+  const [documentProperties, setDocumentProperties] = useState<boolean>(initial.documentProperties);
+  const [encryptWithPassword, setEncryptWithPassword] = useState<boolean>(initial.encryptWithPassword);
+  const [structureTags, setStructureTags] = useState<boolean>(initial.structureTags);
+  // PDF/A cannot be encrypted (Microsoft 365 Insider: "the PDF/A archiving standard, which is incompatible with
+  // encryption"): Encrypt is greyed while it is on.
+  const [pdfA, setPdfA] = useState<boolean>(initial.pdfA);
   const firstChoiceRef = useRef<HTMLInputElement | null>(null);
   const handouts = publishWhat === "handouts";
 
@@ -147,7 +185,14 @@ export function PresentationPdfOptionsDialog({
       defaultActionLabel={t("presentation.pdfOptions.export")}
       cancelActionLabel={t("toolbar.cancel")}
       busy={busy}
-      onDefaultAction={() => onExport({ publishWhat, handoutSlidesPerPage, includeHiddenSlides })}
+      onDefaultAction={() =>
+        onExport({
+          publishWhat, handoutSlidesPerPage, includeHiddenSlides, frameSlides, includeMarkup, documentProperties,
+          encryptWithPassword: encryptWithPassword && !pdfA,
+          structureTags,
+          pdfA,
+        })
+      }
       onCancel={onCancel}
       initialFocusRef={firstChoiceRef}
       returnFocusRef={returnFocusRef}
@@ -220,17 +265,71 @@ export function PresentationPdfOptionsDialog({
           />
           <span>{t("presentation.pdfOptions.includeHiddenSlides")}</span>
         </label>
+        <label className={parts.check}>
+          <input
+            type="checkbox"
+            checked={frameSlides}
+            onChange={(event) => setFrameSlides(event.target.checked)}
+            data-testid="presentation-pdf-options-frameSlides"
+          />
+          <span>{t("presentation.pdfOptions.frameSlides")}</span>
+        </label>
+        <label className={parts.check}>
+          <input
+            type="checkbox"
+            checked={includeMarkup}
+            onChange={(event) => setIncludeMarkup(event.target.checked)}
+            data-testid="presentation-pdf-options-includeComments"
+          />
+          <span>{t("presentation.pdfOptions.includeComments")}</span>
+        </label>
         {unsupported("publish")}
       </fieldset>
 
       <fieldset className={parts.group} disabled={busy}>
         <legend className={parts.sectionTitle}>{t("presentation.pdfOptions.nonPrinting")}</legend>
-        {unsupported("nonPrinting")}
+        <label className={parts.check}>
+          <input
+            type="checkbox"
+            checked={documentProperties}
+            onChange={(event) => setDocumentProperties(event.target.checked)}
+            data-testid="presentation-pdf-options-documentProperties"
+          />
+          <span>{t("presentation.pdfOptions.documentProperties")}</span>
+        </label>
+        <label className={parts.check}>
+          <input
+            type="checkbox"
+            checked={structureTags}
+            onChange={(event) => setStructureTags(event.target.checked)}
+            data-testid="presentation-pdf-options-structureTags"
+          />
+          <span>{t("presentation.pdfOptions.structureTags")}</span>
+        </label>
       </fieldset>
 
       <fieldset className={parts.group} disabled={busy}>
         <legend className={parts.sectionTitle}>{t("presentation.pdfOptions.pdfOptions")}</legend>
+        <label className={parts.check}>
+          <input
+            type="checkbox"
+            checked={pdfA}
+            onChange={(event) => setPdfA(event.target.checked)}
+            data-testid="presentation-pdf-options-pdfA"
+          />
+          <span>{t("presentation.pdfOptions.pdfA")}</span>
+        </label>
         {unsupported("pdf")}
+        <label className={parts.check}>
+          <input
+            type="checkbox"
+            checked={encryptWithPassword && !pdfA}
+            disabled={pdfA}
+            onChange={(event) => setEncryptWithPassword(event.target.checked)}
+            data-testid="presentation-pdf-options-encrypt"
+          />
+          <span>{t("presentation.pdfOptions.encrypt")}</span>
+        </label>
       </fieldset>
       <p className={`${parts.hint} m-0`}>{t("presentation.pdfOptions.notAvailable")}</p>
     </OfficeDialogShell>

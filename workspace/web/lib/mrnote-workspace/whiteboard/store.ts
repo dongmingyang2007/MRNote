@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { compareKeys } from "./z-key";
 import type { BoardDelta, BoardWriteAnswer } from "./client";
 import { newElementId, type BoardElement, type BoardOp, type BoardPatch, type XYWH } from "./model";
@@ -57,6 +61,12 @@ export class BoardStore {
   private readonly elements = new Map<string, BoardElement>();
   private readonly tombstones = new Map<string, BoardElement>();
   private readonly pending = new Map<string, number>();
+  
+
+
+
+
+
 
   private readonly deferred = new Map<string, BoardElement & { deleted?: boolean }>();
   private readonly byId = new Map<string, Set<() => void>>();
@@ -148,6 +158,10 @@ export class BoardStore {
     this.send(forward);
   }
 
+  /**
+   * A batch someone else applied (the server wrote it; the room brings it): not applied or sent here, but one step of
+   * this person's undo -- the undo sends `inverse`, a redo `forward` again (CONTRACTS 18.5b registerExternalUndo).
+   */
   recordExternal(forward: BoardOp[], inverse: BoardOp[], label?: string): void {
     if (inverse.length === 0) return;
     this.undoStack.push({ forward, inverse, label });
@@ -272,6 +286,9 @@ export class BoardStore {
       }
       const touched = new Set<string>();
       for (const result of answer.results) {
+        
+        // out loud, never lost in silence; the drawing keeps what was asked until the board is read again
+        if (result.dropped?.length) console.error(`[canvas] the board did not store ${result.dropped.join(", ")} on ${result.id}`);
         const element = this.elements.get(result.id) ?? this.tombstones.get(result.id);
         if (result.element) {
           const { deleted, ...rest } = result.element;
@@ -365,7 +382,7 @@ export class BoardStore {
       if (current && current.version > element.version) continue;
       // nor news of a state the element had before it was deleted: a picture put (or styled) and deleted at once
       // came back from the room's late broadcast of its put or patch, its chrome and an empty frame on the canvas,
-
+      
       const gone = current ? undefined : this.tombstones.get(element.id);
       if (gone && gone.version >= element.version) continue;
       if (current && current.version === element.version && current.z === element.z && JSON.stringify(current.xywh) === JSON.stringify(element.xywh)) continue;

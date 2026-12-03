@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "مخصص",
  "zoom.levels": "مستويات التكبير/التصغير",
+ "webBuild.staleTitle": "تم تحديث الموقع",
+ "webBuild.reload": "إعادة تحميل الصفحة",
  "dialog.close": "إغلاق",
  "toast.close": "إغلاق الإشعار",
  "button.confirm": "موافق",

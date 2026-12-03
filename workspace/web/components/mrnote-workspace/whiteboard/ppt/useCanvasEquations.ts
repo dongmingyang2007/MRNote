@@ -1,5 +1,10 @@
 "use client";
 
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 /**
  * Equations on the canvas are the deck's (CANVAS-PPT-PORT P1): PowerPoint's equation hook (`usePresentationEquations`)
  * run with the canvas as its one slide (`canvas-deck-host`). Insert > Equation, editing an equation box in place (its
@@ -17,6 +22,11 @@ import { CANVAS_SLIDE_ID, canvasSlide, slideCommitOps, type CanvasSlide, type Ca
 import type { BoardOp } from "@/lib/mrnote-workspace/whiteboard/model";
 import { scaleSlideSizeBlockContent } from "@/lib/presentation-slide-size";
 import { newItemScale } from "@/lib/mrnote-workspace/whiteboard/new-item-scale";
+
+
+
+
+
 
 function readableWhenZoomedOut(ops: BoardOp[], at: CanvasView): BoardOp[] {
   const viewport = typeof document === "undefined" ? null : document.querySelector<HTMLElement>("[data-testid='notebook-canvas-viewport']");

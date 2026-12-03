@@ -39,6 +39,7 @@ import { downloadPdfSourceOnce, takePrefetchedPdfSource } from "../../../lib/pdf
 import { bindPdfWorkerToTask, takePdfReaderWorker, warmPdfReaderWorker } from "../../../lib/pdf/pdfjs-reader-worker";
 import { takePdfDocumentAhead } from "../../../lib/pdf/document-ahead";
 import { sha256PdfBytes } from "../../../lib/pdf/engine/native/transaction-error";
+import { toast } from "@mrnote/core/web/hooks/use-toast.ts";
 import { copyRememberedPdfSourceBytes, rememberPdfSourceBytes } from "../../../lib/pdf/source-bytes-memo";
 import type { FractionRect } from "@/lib/pdf/embedded-image-edits";
 import {
@@ -53,7 +54,7 @@ import {
   type PdfVectorDragAbove,
   type PdfVectorDragStage,
 } from "../../../lib/pdf/native-vector-drag-backdrop";
-import { usePdfNativeTextContinuation, joinPdfNativeTextActivation, isPdfNativeTextCaretClick, type PdfNativeTextActivationStatus } from "../../../lib/pdf/native-text-continuation";
+import { usePdfNativeTextContinuation, joinPdfNativeTextActivation, isPdfNativeTextCaretClick, type PdfNativeTextActivationStatus, type PdfNativeTextPressWait } from "../../../lib/pdf/native-text-continuation";
 import { notePdfNativeTextPress } from "../../../lib/pdf/native-text-press";
 import { queuePdfNativeTextRebuildClick, type PdfNativeTextRebuildClickHandle } from "../../../lib/pdf/native-text-rebuild-click";
 import { holdPdfNativeTextGestures } from "../../../lib/pdf/native-text-gesture-hold";
@@ -86,6 +87,7 @@ import { createPdfNativePlanners } from "../../../lib/pdf/remote/pdf-native-plan
 import { PDF_NATIVE_READER_PAGE, registerPdfNativeReaderHead } from "../../../lib/pdf/remote/pdf-native-sources";
 import { PDFDocument as PdfLibDocument } from "pdf-lib";
 import {
+  Fragment,
   startTransition,
   useCallback,
   useEffect,
@@ -209,7 +211,6 @@ import {
   type PdfPageRibbonCommand,
 } from "./pdf/PdfInsertRibbonTab";
 import insertRibbonStyles from "./pdf/PdfInsertRibbonTab.module.css";
-import { OfficeDialogShell } from "@mrnote/core/web/components/office-ribbon/OfficeDialogShell.tsx";
 import {
   OfficeDialogChromeProvider,
   officeDialogParts,
@@ -278,7 +279,9 @@ import {
   pdfUnsentReplies,
   pdfUnsentReplyThreads,
   settlePdfUnsentReplies,
+  PDF_ANNOTATION_UNREAD_TOKEN,
 } from "../../../lib/pdf/annotation-thread-write";
+import { pythonCanonicalJsonSha256 } from "@mrnote/core/web/lib/collab/python-canonical-json.ts";
 import { usePdfOutputHydrationAskedAgain } from "../../../lib/pdf/output-hydration-ask-again";
 import {
   createPdfAnnotationReadScope,
@@ -352,7 +355,7 @@ import type {
 } from "@/lib/pdf/form-field-delete";
 // The form planners, candidate builders and writers run on the engine host
 
-import { createExistingPdfActionButtonFieldEditPlan, createExistingPdfCheckboxFieldEditPlan, createExistingPdfDropdownFieldEditPlan, createExistingPdfFormFieldDeletePlan, createExistingPdfListBoxFieldEditPlan, createExistingPdfSignatureFieldEditPlan, createExistingPdfTextFieldEditPlan, createFormFieldsPlan, isPdfActionButtonFieldKind, matchesCreateFormFieldsPlan, preflightPdfFormPlan, writePdfFormPlan } from "../../../lib/pdf/remote/pdf-forms";
+import { createExistingPdfActionButtonFieldEditPlan, createExistingPdfCheckboxFieldEditPlan, createExistingPdfDropdownFieldEditPlan, createExistingPdfListBoxFieldEditPlan, createExistingPdfSignatureFieldEditPlan, createExistingPdfTextFieldEditPlan, createFormFieldsPlan, isPdfActionButtonFieldKind, matchesCreateFormFieldsPlan, preflightPdfFormPlan, writePdfFormPlan } from "../../../lib/pdf/remote/pdf-forms";
 import { NATIVE_PDF_FORM_AUTHORING_SCHEMA_VERSION, NATIVE_PDF_FORM_IMAGE_SCHEMA_VERSION, NATIVE_PDF_FORM_GROUP_PROPERTIES_SCHEMA_VERSION, NATIVE_PDF_FORM_WIDGET_GEOMETRY_SCHEMA_VERSION, isNativePdfFormFieldKind, isNativePdfFormExportValue, nativePdfFormWidgetExpectedIdentity, type ExistingFormField, type NativePdfFormFieldGroupExpectedIdentity, type NativePdfFormWidgetAppearanceStyle } from "../../../lib/pdf/form-field-authoring";
 import {
   flagOnlyFormFieldEdit,
@@ -567,7 +570,7 @@ import {
   isFindShortcut,
   shouldHijackFindKey,
 } from "../../../lib/pdf/find-key";
-import { isTypingTarget, resolveViewerShortcut } from "../../../lib/pdf/keyboard-nav";
+import { createSinglePageWheelTurn, isTypingTarget, resolveViewerShortcut, viewerOwnsKeystroke } from "../../../lib/pdf/keyboard-nav";
 import {
   exceedsPanThreshold,
   isPanIgnoredTarget,
@@ -661,6 +664,7 @@ import PdfNavigationRail, {
 } from "./pdf/PdfNavigationRail";
 import {
   PDF_DEFAULT_VIEW_MODE,
+  pdfViewModeForPageLayout,
   clampScale,
   consumeScrollRequest,
   PDF_FIT_MIN_SCALE,
@@ -821,7 +825,9 @@ import {
   type PointerContextMenuEntry,
 } from "@mrnote/core/web/components/ui/PointerContextMenu.tsx";
 import { useCommentMentions } from "@mrnote/core/web/components/office-comments/CommentMentions.tsx";
-import PdfPageOpsControls from "./pdf/PdfPageOpsControls";
+import PdfPageOpsControls, { PdfPendingPageOpsControls } from "./pdf/PdfPageOpsControls";
+import { PdfPendingPageThumb } from "./pdf/viewer/PdfPendingPageThumb";
+import { pdfThumbnailRailPending } from "../../../lib/pdf/thumbnail-rail";
 import type { PdfRibbonTranslator } from "./pdf/pdfRibbonTranslator";
 import {
   currentOutlineSectionId,
@@ -1084,7 +1090,11 @@ import {
   movePageByOffset,
   normalizePageEditState,
   normalizeRotation,
+  pageEditStateForSequence,
+  pageSlots,
+  removeInsertedPage,
   resolveOriginalOrder,
+  swapPageSlot,
   rotateAllPages,
   rotatePage,
   serializePageEditState,
@@ -1210,6 +1220,15 @@ import {
   loadPersistedPageEdits,
   persistPageEdits,
 } from "../../../lib/pdf/page-ops-persistence";
+import {
+  automaticFitSize,
+  typicalPageSize,
+} from "../../../lib/pdf/typical-page-size";
+import {
+  mergePageEditStates,
+  notePageEditsSaved,
+  onPageEditsSaved,
+} from "@mrnote/core/web/lib/pdf/page-edits-merge.ts";
 import { MAX_PDF_NATIVE_PAGE_IMPORT_PAGES } from "../../../lib/pdf/native-page-import-roundtrip";
 import {
   createPdfRangeTransport,
@@ -1219,12 +1238,7 @@ import {
   blankPdfFile,
   imagesToPdfFile,
 } from "../../../lib/pdf/images-to-pdf";
-import {
-  measureSnapSegmentsFromOperatorList,
-  snapMeasurePoint,
-  type MeasureSnapKind,
-  type MeasureSnapSegment,
-} from "../../../lib/pdf/measure-snap";
+import { type MeasureSnapKind, type MeasureSnapSegment } from "@/lib/pdf/measure-snap";
 import {
   PDF_PAGE_ORGANIZER_INSERTED_BASE,
   PDF_PAGE_SELECTION_PRESETS,
@@ -1309,7 +1323,7 @@ import {
   semanticAppearanceRouteKey,
   semanticAppearanceTargetsKey,
 } from "./pdf/viewer/semanticAppearance";
-import { PDF_READER_DOWNLOAD_ORIGINAL_COMMAND, PDF_READER_DOWNLOAD_CURRENT_COMMAND, PDF_READER_DOWNLOAD_ANNOTATED_COMMAND, PDF_READER_DOWNLOAD_FILLABLE_COMMAND, PDF_READER_DOWNLOAD_EDITABLE_ANNOTATIONS_COMMAND, PDF_READER_DOWNLOAD_ARCHIVAL_COMMAND, PDF_READER_PRINT_COMMAND, PDF_READER_APPLY_REDACTIONS_COMMAND, PDF_READER_EXTRACT_COMMAND, PDF_READER_SPLIT_COMMAND, PDF_READER_MERGE_COMMAND, PDF_READER_INSERT_FILE_COMMAND, PDF_READER_COMPRESS_LOSSLESS_COMMAND, PDF_READER_COMPRESS_LOSSY_COMMAND, PDF_READER_CREATE_FORM_FIELDS_COMMAND, PDF_READER_EDIT_EXISTING_FORM_FIELD_COMMAND, PDF_READER_DELETE_EXISTING_FORM_FIELD_COMMAND, PDF_READER_RESET_FORM_VALUES_COMMAND, PDF_READER_IMPORT_FORM_DATA_COMMAND, PDF_READER_NATIVE_ACTIVATION_COMMANDS, type PendingPdfReaderActivation } from "./pdf/viewer/readerCommands";
+import { PDF_READER_DOWNLOAD_ORIGINAL_COMMAND, PDF_READER_DOWNLOAD_CURRENT_COMMAND, PDF_READER_DOWNLOAD_ANNOTATED_COMMAND, PDF_READER_DOWNLOAD_FILLABLE_COMMAND, PDF_READER_DOWNLOAD_EDITABLE_ANNOTATIONS_COMMAND, PDF_READER_DOWNLOAD_ARCHIVAL_COMMAND, PDF_READER_PRINT_COMMAND, PDF_READER_APPLY_REDACTIONS_COMMAND, PDF_READER_EXTRACT_COMMAND, PDF_READER_SPLIT_COMMAND, PDF_READER_MERGE_COMMAND, PDF_READER_INSERT_FILE_COMMAND, PDF_READER_COMPRESS_LOSSLESS_COMMAND, PDF_READER_COMPRESS_LOSSY_COMMAND, PDF_READER_CREATE_FORM_FIELDS_COMMAND, PDF_READER_EDIT_EXISTING_FORM_FIELD_COMMAND, PDF_READER_RESET_FORM_VALUES_COMMAND, PDF_READER_IMPORT_FORM_DATA_COMMAND, PDF_READER_NATIVE_ACTIVATION_COMMANDS, type PendingPdfReaderActivation } from "./pdf/viewer/readerCommands";
 import {
   type PdfVerifiedPdfaCapability,
   parsePdfVerifiedPdfaCapability,
@@ -1553,6 +1567,7 @@ import {
   pdfNativeParagraphEditBlockedCopy,
 } from "./pdf/viewer/nativeTextEditBoxPresentation";
 import { assignPdfNativeTextLineIds, findPdfNativeTextBoxByLineId, recordPdfNativeTextLineLineage } from "../../../lib/pdf/native-text-line-lineage";
+import { holdPdfTextLayerGhost } from "../../../lib/pdf/text-layer-ghost";
 import { pdfNativeTextContentSignature } from "../../../lib/pdf/native-text-content-signature";
 import {
   nativeTextItemCanOwnStandaloneEditBox,
@@ -1668,6 +1683,33 @@ function noteAnnotationWrite(path: string): void {
 // highlights said so one by one; a signature, a stamp, a stroke, a link, a
 // note or a form's values did not, and went back to how they were opened
 
+// A page-edits write refused as stale (409) carries the record as it stands.
+function storedPageEditsOfStaleWrite(
+  error: unknown,
+): { payload: Record<string, unknown>; sha: string } | null {
+  if (!error || typeof error !== "object") return null;
+  const failure = error as { status?: unknown; details?: unknown };
+  if (failure.status !== 409) return null;
+  const row = (failure.details as { annotation?: unknown } | null)?.annotation as
+    | { payload_json?: unknown; payload_sha256?: unknown }
+    | undefined;
+  const payload = row?.payload_json;
+  const sha = row?.payload_sha256;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  return typeof sha === "string" && sha
+    ? { payload: payload as Record<string, unknown>, sha }
+    : null;
+}
+// The page edits as a window last synced them (its merge base); none yet is
+// "no edits" -- every change this window holds is then its own.
+function parseSyncedPageEdits(serialized: string | null): PageEditState {
+  if (!serialized) return normalizePageEditState(null);
+  try {
+    return normalizePageEditState(JSON.parse(serialized) as Record<string, never>);
+  } catch {
+    return normalizePageEditState(null);
+  }
+}
 function noteAnnotationRowsStale(path: string): void {
   const created = /^\/api\/v1\/data-items\/([^/?]+)\/annotations(?:[/?]|$)/.exec(path);
   if (created) notePdfAnnotationWrite(decodeURIComponent(created[1]));
@@ -2049,12 +2091,23 @@ type PreparedNativeTextOfPage = Readonly<{ pageNumber: number; scale: number; ro
   /** The page's own layer is this revision's: nothing goes on the page. */
   kept?: boolean }>;
 
+/** A managed note's move made in this reader, its row not written yet: the
+ *  page and place it was moved to, where it was before, and whether the page
+ *  refused it (the window may still keep it for its next save). */
+type PendingNoteRowPlace = Readonly<{
+  page: number;
+  x: number;
+  y: number;
+  before: Readonly<{ x: number; y: number }>;
+  refused: boolean;
+}>;
+
 /** Two note places (percent of the page) within a twentieth of a percent. */
 function samePlace(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
   return Math.abs(a.x - b.x) <= 0.05 && Math.abs(a.y - b.y) <= 0.05;
 }
 
-export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewDownloadUrl, deterministicPreview = false, ribbonQuickActions, ribbonActionRail, documentFind, nativeTextOpener, ribbonQuickActionTail, ribbonQuickOverflowOnlyTail, ribbonSaveStatus, ribbonSaveStatusLabel, annotationContextWritable = true, nativeAnnotationWriteGeneration = "standalone", ribbonInsertPageCommands, onPageOrganizerApply, managedOutline, onManagedOutlineMutation, onSourceOutlineEdit, managedOutlineBusy, managedOutlineDisabledReason, onDownload, onDownloadSavedRevision, onGuestExportRequest, preferAnnotatedDownload, annotatedDownloadEnabled = true, onReaderExportEditsChange, onReaderExportEditCountChange, onVisualMaskOutputRiskChange, nativeFormWriteAuthority, nativeFormFields, onNativeFormFieldChange, onNativeFormAuthoringChange, nativeFormAuthoringDisabledReason, onNativeFormPendingChange, onCopilotFormInventory, onNativeFormFlushReady, downloadWithAnnotationsRequestId, downloadWithAnnotationsPolicyAction, onDownloadWithAnnotationsSettled, onPageChange, onCurrentInsertedPageChange, onNavigationPanelChange, navigationPanelCloseRequest, annotationListHost, onNativePageRotationsChange, notebookId, pageId, livePageId, liveTransformRoom, ocrSourcePageId, initialPage, initialPageIntentGeneration, navigateToPageRequest, showPageSlotRequest, onRequestPageSummary, onPageTextChange, onNativeListTextSelectionChange, onPlacedAnnotationSelectionChange, onNativeListTextExtraTargetsChange, onNativeTextAnnotationsChange, onNativeFreeTextCandidatePage, onNativeTextMarkupAnnotationsChange, onNativeInkAnnotationsChange, onManagedInkUpsert, onManagedInkDelete, onManagedInkErase, liveInkAwareness = null, taskPaneDocks = null, nativeSourceInkStrokes = EMPTY_NATIVE_SOURCE_INK_STROKES, onNativeSourceInkDelete, onNativeSourceInkTransform, onNativeSourceInkStyle, onNativeShapeAnnotationsChange, onManagedShapeUpsert, onManagedAreaHighlightUpsert, onManagedShapeDelete, nativeShapes, heldNativeAnnotations: heldNativeAnnotationsProp = null, heldManagedInkStrokes, discardedReaderRowIds, onManagedMeasurementUpsert, onManagedMeasurementDelete, nativeMeasurements, onManagedSignatureUpsert, onManagedSignatureDelete, nativeSignatures, managedSignatureAppearanceReady = false, onNativeStampAnnotationsChange, onManagedStampUpsert, onNativeImageInsert, onManagedStampDelete, nativeStamps, onManagedLinkUpsert, onManagedLinkDelete, nativeLinks, onNativeLinkAnnotationsChange, nativeSourceLinks, nativeSourceLinkDisabledReason, onNativeSourceLinkUpsert, onNativeSourceLinkTransform, onNativeSourceLinkDelete, onNativeSourceLinksDeleteAll, nativeSourceStamps, onNativeSourceStampTransform, onNativeSourceStampDelete, onNativeFreeTextAnnotationsChange, nativeSourceFreeTexts, onNativeSourceFreeTextTransform, onNativeSourceFreeTextDelete, onNativeSourceFreeTextEdit, managedStampAppearanceReady = false, nativeSourceShapes, onNativeSourceShapeTransform, onNativeSourceShapeDelete, onNativeSourceShapeStyle, managedShapeAppearanceReady = false, nativeTextMarkups, nativeSourceTextMarkups = EMPTY_NATIVE_SOURCE_TEXT_MARKUPS, onNativeSourceTextMarkupSelect, nativeSourceTextNotes = EMPTY_NATIVE_SOURCE_TEXT_NOTES, onNativeSourceTextNoteSelect, onManagedTextMarkupUpsert, onManagedTextMarkupUpsertGroups, onManagedTextMarkupUpsertMany, onManagedTextMarkupDelete, onManagedProofingUpsert, onManagedNoteUpsert, onManagedNotePlaceRead, managedNotePlaces, onStoredManagedNotePlaceRead, onManagedNoteDelete, onManagedCommentBatchDelete, managedTextMarkupAppearanceReady = false, onPageTextBoxesChange, documentTitle, dataItemId, engineReaderResourceId = null, nativePlanners: hostNativePlanners, annotationReadScope, sourceDocumentRevision: savedDocumentRevision, onOrdinaryNoteSourcePrepareReady, sourceByteGenerationKey: savedByteGenerationKey, sourceSha256: savedSha256, workingSource, documentPageStructure, onDocumentPageStructureRejected, onDocumentPageMapChange, nativeTextSourceHandoff, initialRibbonTab, onRibbonTabChange, entryPainting, onFirstVisiblePaint, onPageSourcePainted, onSourceRiskSnapshotChange, lossyCompressionSource, lossyCompressionWritable = false, pageRotations, deletedPages, insertedPages, pageMoves, textBoxEdits, nativeTextBoxLayouts, readNativeKeptTextBlocks, cropBoxes, documentDecorations, documentDecorationsNative = false, documentDecorationsNativeAppearanceReady = false, onDocumentDecorationsChange, onDocumentDecorationsDraftDiscard, nativePageLabelRanges, onNativePageLabelRangesApply, onUploadWatermarkImage, nativeFileAttachments = [], onNativeFileAttachmentUpsert, onNativeFileAttachmentMove, onNativeFileAttachmentDelete, nativeFileAttachmentBusy = false, nativeFileAttachmentDisabledReason, onNativePageImport, onNativePageReplace, nativePageImportBusy = false, nativePageImportDisabledReason, nativePageReplaceDisabledReason, nativeInkStrokes, nativeImageOverlays, resolveNativeImageOverlayUrl, resolveNativeImageOverlayBytes, enablePageOps = false, onEditContent, onPrepareNativeTextEdit, onWarmNativeTextEdit, nativeTextWarmHold = false, onNativeVectorGeometryCommit, onNativeImageActivate, onNativePictureCommit, onNativePictureOriginal, onNativePictureAltRead, onNativePictureOriginRead, onNativeVectorDeleteCommit, onNativeVectorDuplicateCommit, onNativeVectorReorderCommit, onNativeVectorReorderCommitAll, onNativeContentReorderCommit, onNativeVectorStyleCommitAll, onNativeVectorDeleteCommitAll, onNativeVectorGeometryCommitAll, onNativeVectorMergeCommit, onNativeVectorDuplicateCommitAll, onNativeVectorPasteContent, nativeVectorGeometryBusy = false, nativeVectorGeometryDisabledReason, nativeVectorWriteSettling = false, nativeDocumentWriteBusy = false, nativeVectorWriterSourceSha256 = null, nativeVectorProvisionalTargetSinkRef, nativeVectorPageShapeBoxesRef, nativeGestureWritePendingRef, nativeCachedPaintShowRef, onNativeVectorSelectionActiveChange, onNativeVectorStyleCommit, nativeVectorStyleBusy = false, nativeVectorStyleDisabledReason, nativeTextEditingActive = false, onNativeTextContinuationCaptureChange, onNativeTextQueuedOpen, onNativeTextKeptDrag, onNativeTextEditModeActiveChange, contentEditExitSignal = 0, lineAnnotateRequest = null, contentEditEnterSignal = 0, handToolSignal = 0, insertTextSignal = 0, onContentEditModeExit, onCurrentAuthorChange, editContentDisabledReason, editContentModeDisabledReason, editContentModeDisabledTransient = false, editContentBusy = false, onInsertText, onInsertBlankPageBeside, textBoxAuthoring, tableAuthoring, chartAuthoring, nativeImageInsertRequestId = 0, onCropPage, onPageSizeApply, onTaggedTextApply, heldPageLabelRanges, heldPageGeometries: heldPageGeometriesProp, heldPageImports, pageSizeOriginalSizes, pageSizeDisabledReason, onEraseRegion, onSplitPages, splitPageDisabledReason, onOpenPageBackground, pageBackgroundOpen = false, pageBackgroundBusy = false, pageBackgroundDisabledReason, onCreateEditableVersion, onConvertToSpreadsheet, onConvertToPresentation, onOpenOfficeConversion, onOfficeConversionPrepare, officeProjectionDisabledReason, isCreatingEditableVersion, rangeSource }: PDFViewerProps) {
+export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewDownloadUrl, deterministicPreview = false, ribbonQuickActions, ribbonActionRail, documentFind, nativeTextOpener, ribbonQuickActionTail, ribbonQuickOverflowOnlyTail, ribbonSaveStatus, ribbonSaveStatusLabel, annotationContextWritable = true, nativeAnnotationWriteGeneration = "standalone", ribbonInsertPageCommands, onPageOrganizerApply, onRotatePagesShownAhead, managedOutline, onManagedOutlineMutation, onSourceOutlineEdit, managedOutlineBusy, managedOutlineDisabledReason, onDownload, onDownloadSavedRevision, onGuestExportRequest, preferAnnotatedDownload, annotatedDownloadEnabled = true, onReaderExportEditsChange, onReaderExportEditCountChange, onVisualMaskOutputRiskChange, nativeFormWriteAuthority, nativeFormFields, onNativeFormFieldChange, onNativeFormAuthoringChange, nativeFormAuthoringDisabledReason, onNativeFormPendingChange, onCopilotFormInventory, onNativeFormFlushReady, downloadWithAnnotationsRequestId, downloadWithAnnotationsPolicyAction, onDownloadWithAnnotationsSettled, onPageChange, onCurrentInsertedPageChange, onNavigationPanelChange, navigationPanelCloseRequest, annotationListHost, onNativePageRotationsChange, notebookId, pageId, livePageId, liveTransformRoom, ocrSourcePageId, initialPage, initialPageIntentGeneration, navigateToPageRequest, singlePageLock, showPageSlotRequest, onRequestPageSummary, onPageTextChange, onNativeListTextSelectionChange, onPlacedAnnotationSelectionChange, onNativeListTextExtraTargetsChange, onNativeTextAnnotationsChange, onNativeFreeTextCandidatePage, onNativeTextMarkupAnnotationsChange, onNativeInkAnnotationsChange, onManagedInkUpsert, onManagedInkDelete, onManagedInkErase, liveInkAwareness = null, taskPaneDocks = null, nativeSourceInkStrokes = EMPTY_NATIVE_SOURCE_INK_STROKES, onNativeSourceInkDelete, onNativeSourceInkTransform, onNativeSourceInkStyle, onNativeShapeAnnotationsChange, onManagedShapeUpsert, onManagedAreaHighlightUpsert, onManagedShapeDelete, nativeShapes, heldNativeAnnotations: heldNativeAnnotationsProp = null, heldManagedInkStrokes, discardedReaderRowIds, onManagedMeasurementUpsert, onManagedMeasurementDelete, nativeMeasurements, onManagedSignatureUpsert, onManagedSignatureDelete, nativeSignatures, managedSignatureAppearanceReady = false, onNativeStampAnnotationsChange, onManagedStampUpsert, onNativeImageInsert, onManagedStampDelete, nativeStamps, onManagedLinkUpsert, onManagedLinkDelete, nativeLinks, onNativeLinkAnnotationsChange, nativeSourceLinks, nativeSourceLinkDisabledReason, onNativeSourceLinkUpsert, onNativeSourceLinkTransform, onNativeSourceLinkDelete, onNativeSourceLinksDeleteAll, nativeSourceStamps, onNativeSourceStampTransform, onNativeSourceStampDelete, onNativeFreeTextAnnotationsChange, nativeSourceFreeTexts, onNativeSourceFreeTextTransform, onNativeSourceFreeTextDelete, onNativeSourceFreeTextEdit, managedStampAppearanceReady = false, nativeSourceShapes, onNativeSourceShapeTransform, onNativeSourceShapeDelete, onNativeSourceShapeStyle, managedShapeAppearanceReady = false, nativeTextMarkups, nativeSourceTextMarkups = EMPTY_NATIVE_SOURCE_TEXT_MARKUPS, onNativeSourceTextMarkupSelect, nativeSourceTextNotes = EMPTY_NATIVE_SOURCE_TEXT_NOTES, onNativeSourceTextNoteSelect, onManagedTextMarkupUpsert, onManagedTextMarkupUpsertGroups, onManagedTextMarkupUpsertMany, onManagedTextMarkupDelete, onManagedProofingUpsert, onManagedNoteUpsert, managedNotePlaces, savedManagedNotePlaces, onStoredManagedNotePlaceRead, onManagedNoteDelete, onManagedCommentBatchDelete, managedTextMarkupAppearanceReady = false, onPageTextBoxesChange, documentTitle, dataItemId, engineReaderResourceId = null, nativePlanners: hostNativePlanners, annotationReadScope, sourceDocumentRevision: savedDocumentRevision, onOrdinaryNoteSourcePrepareReady, sourceByteGenerationKey: savedByteGenerationKey, sourceSha256: savedSha256, workingSource, documentPageStructure, onDocumentPageStructureRejected, onDocumentPageMapChange, nativeTextSourceHandoff, initialRibbonTab, onRibbonTabChange, entryPainting, onFirstVisiblePaint, onPageSourcePainted, onSourceRiskSnapshotChange, lossyCompressionSource, lossyCompressionWritable = false, pageRotations, deletedPages, insertedPages, pageMoves, textBoxEdits, nativeTextBoxLayouts, readNativeKeptTextBlocks, cropBoxes, documentDecorations, documentDecorationsNative = false, documentDecorationsNativeAppearanceReady = false, onDocumentDecorationsChange, onDocumentDecorationsDraftDiscard, nativePageLabelRanges, onNativePageLabelRangesApply, onUploadWatermarkImage, nativeFileAttachments = [], onNativeFileAttachmentUpsert, onNativeFileAttachmentMove, onNativeFileAttachmentDelete, nativeFileAttachmentBusy = false, nativeFileAttachmentDisabledReason, onNativePageImport, onNativePageReplace, nativePageImportBusy = false, nativePageImportDisabledReason, nativePageReplaceDisabledReason, nativeInkStrokes, nativeImageOverlays, resolveNativeImageOverlayUrl, resolveNativeImageOverlayBytes, enablePageOps = false, onEditContent, onPrepareNativeTextEdit, onWarmNativeTextEdit, nativeTextWarmHold = false, onNativeVectorGeometryCommit, onNativeImageActivate, onNativePictureCommit, onNativePictureOriginal, onNativePictureAltRead, onNativePictureOriginRead, onNativeVectorDeleteCommit, onNativeVectorDuplicateCommit, onNativeVectorReorderCommit, onNativeVectorReorderCommitAll, onNativeContentReorderCommit, onNativeVectorStyleCommitAll, onNativeVectorDeleteCommitAll, onNativeVectorGeometryCommitAll, onNativeVectorMergeCommit, onNativeVectorDuplicateCommitAll, onNativeVectorPasteContent, nativeVectorGeometryBusy = false, nativeVectorGeometryDisabledReason, nativeVectorWriteSettling = false, nativeDocumentWriteBusy = false, nativeVectorWriterSourceSha256 = null, nativeVectorProvisionalTargetSinkRef, nativeVectorPageShapeBoxesRef, nativeGestureWritePendingRef, nativeCachedPaintShowRef, onNativeVectorSelectionActiveChange, onNativeVectorStyleCommit, nativeVectorStyleBusy = false, nativeVectorStyleDisabledReason, nativeTextEditingActive = false, onNativeTextContinuationCaptureChange, onNativeTextQueuedOpen, onNativeTextKeptDrag, onNativeTextEditModeActiveChange, contentEditExitSignal = 0, lineAnnotateRequest = null, contentEditEnterSignal = 0, handToolSignal = 0, insertTextSignal = 0, onContentEditModeExit, onCurrentAuthorChange, editContentDisabledReason, editContentModeDisabledReason, editContentModeDisabledTransient = false, editContentBusy = false, onInsertText, onInsertBlankPageBeside, textBoxAuthoring, tableAuthoring, chartAuthoring, nativeImageInsertRequestId = 0, onCropPage, onPageSizeApply, onTaggedTextApply, heldPageLabelRanges, heldPageGeometries: heldPageGeometriesProp, heldPageImports, pageSizeOriginalSizes, pageSizeDisabledReason, onEraseRegion, onSplitPages, splitPageDisabledReason, onOpenPageBackground, pageBackgroundOpen = false, pageBackgroundBusy = false, pageBackgroundDisabledReason, onCreateEditableVersion, onConvertToSpreadsheet, onConvertToPresentation, onOpenOfficeConversion, onOfficeConversionPrepare, officeProjectionDisabledReason, isCreatingEditableVersion, rangeSource }: PDFViewerProps) {
   // The planners and writers this viewer's engine calls go through: the
   // editing host's own page, else a reader's (its head is registered under
   // the reader page), else none (answered only for bytes one page holds).
@@ -2218,6 +2271,11 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       expectedSourceDocumentRevision
       ? sourceRiskSnapshot
       : null;
+  // The digest a line of the page shown opens on: the inspection's, or
+  // until it answers, the page's authenticated digest (the reader binds its
+  // bytes for editing only once they hash to it: inspectAndPublishSourceRisk).
+  const editOpeningSourceSha256 =
+    matchedSourceRiskSnapshot?.identity.sha256 ?? sourceSha256?.trim().toLowerCase() ?? null;
   const matchedSourceRiskPresentRef = useRef(false);
   matchedSourceRiskPresentRef.current = matchedSourceRiskSnapshot !== null;
   const savePolicyRuntimeRef = useRef<{
@@ -2496,15 +2554,28 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // rotation or save greyed the ribbon for them): its pages stay up and the
   // commands queue behind the write that made it. Only a document not yet
   // shown -- the first one, another file -- greys it.
+  // Another file named in the same reader greys it at once, until that file
+  // is shown: in the render that names it `loading` is still the previous
+  // file's (the load effect below turns it on a render later), and reading
+  // it there took the new file for shown before its load had begun -- its
+  // commands could be pressed on the previous file's pages (21ae8ec463).
   const [ribbonLoading, setRibbonLoading] = useState(true);
   const ribbonShownDocumentRef = useRef<string | null>(null);
+  /** The document `loading` was last seen on for. */
+  const ribbonLoadDocumentRef = useRef<string | null>(null);
   const ribbonDocumentKey = dataItemId ?? "";
   useEffect(() => {
     if (!loading) {
+      const shown = ribbonShownDocumentRef.current;
+      if (shown !== null && shown !== ribbonDocumentKey && ribbonLoadDocumentRef.current !== ribbonDocumentKey) {
+        setRibbonLoading(true);
+        return;
+      }
       ribbonShownDocumentRef.current = ribbonDocumentKey;
       setRibbonLoading(false);
       return;
     }
+    ribbonLoadDocumentRef.current = ribbonDocumentKey;
     if (ribbonShownDocumentRef.current === ribbonDocumentKey) return;
     const timer = window.setTimeout(() => setRibbonLoading(true), 600);
     return () => window.clearTimeout(timer);
@@ -2691,12 +2762,17 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // A text box added on the page, selected: the host's text ribbon on the
   // same 文字编辑 tab, which follows it the same way.
   const readerTextBoxRibbon = textBoxAuthoring?.contextRibbon ?? null;
-  const textTabWanted = nativeTextEditingActive || readerTextBoxRibbon !== null;
-  const [nativeTextTabFollowed, setNativeTextTabFollowed] = useState(false);
-  if (nativeTextTabFollowed !== textTabWanted) {
-    setNativeTextTabFollowed(textTabWanted);
+  // Followed by who wants it, not only whether anyone does: a line opened
+  // while a box is still selected behind another tab (Edit, chosen over the
+  // box) takes the tab too. Read as "wanted before, wanted now", the ribbon
+  // stayed on Edit over the line being edited, its font size nowhere.
+  const textTabOwner = nativeTextEditingActive ? "line" : readerTextBoxRibbon !== null ? "box" : null;
+  const [textTabOwnerFollowed, setTextTabOwnerFollowed] = useState<"line" | "box" | null>(null);
+  if (textTabOwnerFollowed !== textTabOwner) {
+    setTextTabOwnerFollowed(textTabOwner);
     const current = activeRibbonTabRef.current;
-    if (textTabWanted) {
+    // (A line left for the box it became keeps the tab as it is.)
+    if (textTabOwner === "line" || (textTabOwner === "box" && textTabOwnerFollowed === null)) {
       nativeTextChosenBaseTabRef.current = null;
       if (current !== "text-format") {
         // Remember the base tab beneath any context tab, never a context tab
@@ -2716,7 +2792,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         activeRibbonTabRef.current = "text-format";
         void 0;
       }
-    } else if (current === "text-format") {
+    } else if (textTabOwner === null && current === "text-format") {
       const baseTab = nativeTextContextBaseTabRef.current;
       activeRibbonTabRef.current = baseTab;
       setActiveRibbonTab(baseTab);
@@ -2919,7 +2995,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   const [ribbonMarkupError, setRibbonMarkupError] = useState<string | null>(
     null,
   );
-  const ribbonMarkupBusyRef = useRef(false);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [quotePayload, setQuotePayload] = useState<{
     text: string;
@@ -4062,8 +4137,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   const [areaHighlightActive, setAreaHighlightActive] = useState(false);
   useEffect(() => {
     return;
-    setAreaHighlightActive(false);
-    setShapeMode(false);
   }, [false, onManagedAreaHighlightUpsert]);
   const [areaHighlightColor, setAreaHighlightColor] = useState(
     DEFAULT_AREA_HIGHLIGHT_COLOR,
@@ -4567,10 +4640,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   const [measureSnapKinds, setMeasureSnapKinds] = useState<ReadonlySet<MeasureSnapKind>>(
     () => new Set<MeasureSnapKind>(["endpoint", "intersection", "midpoint"]),
   );
-  const measureSnapSegmentsRef = useRef<{
-    doc: unknown;
-    pages: Map<string, MeasureSnapSegment[] | "loading">;
-  }>({ doc: null, pages: new Map() });
   const [measurementSaving, setMeasurementSaving] = useState(false);
   const measurementSavingRef = useRef(false);
   const measurements = nativeMeasurements ?? localMeasurements;
@@ -4792,9 +4861,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // "Save" bakes edits into a flattened download (flatten-apply's `metadata`
   // option).
   const [propertiesOpen, setPropertiesOpen] = useState(false);
-  const [taggedTextInventory,setTaggedTextInventory]=useState<{
-    sourceSha256:string;targets:readonly PdfTaggedTextTarget[];failed:boolean;
-  }|null>(null);
   const [docMetadata, setDocMetadata] = useState<PdfMetadata>({
     ...EMPTY_PDF_METADATA,
   });
@@ -5845,6 +5911,12 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // Bumped by every page operation the user performs, so a server copy that
   // arrives after the user already changed pages does not overwrite them.
   const pageEditsUserRevisionRef = useRef(0);
+  // The record's content token as this window last read or wrote it: every
+  // PATCH names it, so a window holding an older copy than another window
+  // just wrote is refused and merges instead of putting that copy back.
+  const pageEditsShaRef = useRef<string | null>(null);
+  // This viewer's identity in the "page edits saved" notices it sends.
+  const pageEditsOriginRef = useRef<object>({});
   // ---- Reader page operations -------------------------------------------
   // Locally-managed structural edit state (rotate / delete+restore / reorder /
   // insert blank). Seeded from the incoming props (which the native editor
@@ -5981,8 +6053,15 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // Sticky fit mode: 'width' | 'page' re-applies on container resize / layout
   // change until a manual zoom clears it. Ephemeral like scale / viewMode.
   const [fitMode, setFitMode] = useState<PdfFitMode | null>(null);
+  // What an armed fit is taken from: "page" after the reader pressed Fit
+  // Width or Fit Page (the page in view, whatever its size), "document" for a
+  // fit the viewer makes by itself (lib/pdf/typical-page-size: a lone
+  // stand-out page such as a giant cover is fitted by the typical size).
+  const fitTargetRef = useRef<"document" | "page">("document");
   const fitModeRef = useRef<PdfFitMode | null>(null);
   fitModeRef.current = fitMode;
+  /** The fit a restored view armed, until it has been run once. */
+  const fitRestoredRef = useRef<PdfFitMode | null>(null);
   // The page a jump (page box, thumbnail, link) is taking the reader to while
   // a fit is armed: arriving there re-fits it when its size differs from the
   // page the fit was made for (user audit PDF 0026).
@@ -6042,6 +6121,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     page: currentPage,
     visibleOrdinal: currentVisibleOrdinal,
     scale,
+    fitMode: fitMode as PdfFitMode | null,
     viewMode,
     readMode,
     pageCount: pages.length,
@@ -6268,9 +6348,12 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   const loadedPdfSourceIdentityRef = useRef<LoadedPdfSourceIdentity | null>(
     null,
   );
-  // Exact bytes inspected for the currently loaded document. Unlike the
-  // decrypt cache (URL-scoped), this authority is bound to the live pdf.js
-  // document object, source generation/revision and inspected SHA.
+  // Exact bytes of the currently loaded document: bound once they hash to
+  // the page's authenticated digest (before the inspection of their
+  // structure answers), else once inspected. Unlike the decrypt cache
+  // (URL-scoped), this authority is bound to the live pdf.js document
+  // object, source generation/revision and SHA; what needs the inspection's
+  // answer reads the snapshot, not these bytes.
   const retainedPdfPrintSourceBytesRef =
     useRef<RetainedPdfPrintSourceBytes | null>(null);
   const activeTextSourceHandoffRef = useRef<PdfNativeTextSourceHandoff | null>(null);
@@ -9028,6 +9111,10 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     promise: Promise<void>;
   } | null>(null);
   const annotationListReadingOwnerRef = useRef<object | null>(null);
+  // Whether the whole document's list has been read once in this reader: a
+  // revision opened after a save keeps the list it had while its pages are
+  // read again (no "reading" after every save).
+  const annotationListReadOnceRef = useRef(false);
   const startAnnotationListScan = useCallback(
     (document: PdfDocument): Promise<void> => {
       const existing = annotationListScanRef.current;
@@ -9037,6 +9124,12 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         annotationListPagesReadRef.current.get(pageNumber) === document;
       let reading = false;
       const holder: { promise: Promise<void> | null } = { promise: null };
+      // (The list reads as being read from the document's opening; the pass
+      // takes that over and ends it, even when every page was drawn first.)
+      if (annotationListReadingOwnerRef.current !== null) {
+        reading = true;
+        annotationListReadingOwnerRef.current = holder;
+      }
       const promise = (async () => {
         for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
           if (!current()) return;
@@ -9110,6 +9203,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           await new Promise((resolve) => setTimeout(resolve, 0));
         }
       })().finally(() => {
+        if (current()) annotationListReadOnceRef.current = true;
         if (reading && annotationListReadingOwnerRef.current === holder) {
           annotationListReadingOwnerRef.current = null;
           setAnnotationListReading(false);
@@ -9123,13 +9217,56 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   );
   useEffect(() => {
     const document = pdfDoc;
-    if (!document || loading) return;
-    // After the first pages are drawn: they publish their own lists, and
-    // the pass skips them instead of reading them a second time.
     // Read in ranges: the list fills as pages are drawn or the panel asks.
     if (readInRangesRef.current) return;
-    const start = setTimeout(() => void startAnnotationListScan(document), 1500);
-    return () => clearTimeout(start);
+    if (annotationListReadOnceRef.current) {
+      if (document && !loading && annotationListScanRef.current?.document !== document) {
+        const start = setTimeout(() => void startAnnotationListScan(document), 1500);
+        return () => clearTimeout(start);
+      }
+      return;
+    }
+    if (!document) {
+      // The document itself still opening: so is its list (the pane read
+      // 「批注 0」 while it did).
+      if (!loading) return;
+      const opening = {};
+      annotationListReadingOwnerRef.current = opening;
+      setAnnotationListReading(true);
+      return () => {
+        if (annotationListReadingOwnerRef.current !== opening) return;
+        annotationListReadingOwnerRef.current = null;
+        setAnnotationListReading(false);
+      };
+    }
+    // Until the pass has listed the whole document the list is still being
+    // read, from the moment the document is open: before the pass starts the
+    // list holds only what the first pages drawn have published (a file with
+    // 20 comments read 「批注 0」, then 7, 14, 20 over the first 4.5 s on
+    
+    // board, an export -- had a part of it).
+    const scanned = annotationListScanRef.current;
+    if (scanned?.document !== document) {
+      const pending = {};
+      annotationListReadingOwnerRef.current = pending;
+      setAnnotationListReading(true);
+      if (loading) {
+        return () => {
+          if (annotationListReadingOwnerRef.current !== pending) return;
+          annotationListReadingOwnerRef.current = null;
+          setAnnotationListReading(false);
+        };
+      }
+      // After the first pages are drawn: they publish their own lists, and
+      // the pass skips them instead of reading them a second time.
+      const start = setTimeout(() => void startAnnotationListScan(document), 1500);
+      return () => {
+        clearTimeout(start);
+        if (annotationListReadingOwnerRef.current !== pending) return;
+        annotationListReadingOwnerRef.current = null;
+        setAnnotationListReading(false);
+      };
+    }
   }, [pdfDoc, loading, startAnnotationListScan]);
   // One render of "this page without that object" serves every drag of the
   // object on the same source and canvas size.
@@ -9528,6 +9665,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     page: currentPage,
     visibleOrdinal: currentVisibleOrdinal,
     scale,
+    fitMode,
     viewMode,
     readMode,
     pageCount: pages.length,
@@ -9582,6 +9720,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       visibleOrdinal: view.visibleOrdinal,
       scrollTop: scrollContainerRef.current?.scrollTop ?? 0,
       scale: view.scale,
+      ...(view.fitMode ? { fitMode: view.fitMode } : {}),
       viewMode: view.viewMode,
       readMode: view.readMode,
       pageCount: view.pageCount,
@@ -9608,6 +9747,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   }, [
     currentPage,
     currentVisibleOrdinal,
+    fitMode,
     pages.length,
     queuePdfViewRecoverySave,
     readMode,
@@ -9683,8 +9823,10 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   const [pageGridSelectRequest, setPageGridSelectRequest] = useState(0);
   const pageGridActive =
     false;
+  // The grid is made again when its pages are other pages (moved, deleted,
+  // inserted), not when one turns: it follows a page's rotation itself.
   const pageGridKey = `${pageGridSelectRequest}:${pageOrganizerPages
-    .map((page) => `${page.page}@${page.rotation}`)
+    .map((page) => page.page)
     .join(",")}:${effectiveInsertedPages
     .map((page) => `${page.id}@${page.afterPage}:${page.width}x${page.height}`)
     .join(",")}`;
@@ -9692,9 +9834,15 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // (the window's Comments card at the right): under it, the grid's last
   // column and the count above it were hidden (pages 8 and 9 of 15 lay
   
-  const [pageGridWorkspace, setPageGridWorkspace] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const workspace = pageGridWorkspace;
+  // Set up on the workspace element itself (a callback ref), never held in
+  // the reader's state: every closure of a render names its state, and
+  // closures of earlier renders live on (the window's undo steps hold them),
+  // so each revision's grid -- its cards and every thumbnail canvas -- stayed
+  
+  const pageGridWorkspaceTeardownRef = useRef<(() => void) | null>(null);
+  const setPageGridWorkspace = useCallback((workspace: HTMLDivElement | null) => {
+    pageGridWorkspaceTeardownRef.current?.();
+    pageGridWorkspaceTeardownRef.current = null;
     if (!workspace || typeof window === "undefined") return;
     const root = workspace.closest<HTMLElement>(".pdf-page-window__body") ??
       workspace.closest<HTMLElement>(".pdf-viewer")?.parentElement ?? null;
@@ -9724,14 +9872,18 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     window.addEventListener("resize", schedule);
     // Once more after a card's slide has settled.
     const settle = window.setTimeout(schedule, 400);
-    return () => {
+    pageGridWorkspaceTeardownRef.current = () => {
       if (frame) window.cancelAnimationFrame(frame);
       window.clearTimeout(settle);
       resizeObserver?.disconnect();
       attributeObserver?.disconnect();
       window.removeEventListener("resize", schedule);
     };
-  }, [pageGridWorkspace]);
+  }, []);
+  useEffect(() => () => {
+    pageGridWorkspaceTeardownRef.current?.();
+    pageGridWorkspaceTeardownRef.current = null;
+  }, []);
   const pageGridSelection = (): number[] =>
     pageGridActive
       ? pageGridSelectionRef.current.filter((page) =>
@@ -9755,8 +9907,10 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           height: page.height && page.height > 0 ? page.height : 792,
           order: index,
           image: undefined as string | undefined,
+          text: undefined as readonly PdfOcrRun[] | undefined,
         }))
-        // Pages imported and held for Save follow, each drawn as it will be.
+        // Pages imported and held for Save follow, each drawn as it will be,
+        // with its words.
         .concat((heldPageImports?.inserted ?? []).map((page, index) => ({
           id: `held-import-${page.id}`,
           afterPage: page.afterPage,
@@ -9764,6 +9918,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           height: page.height,
           order: 100_000 + index,
           image: page.image,
+          text: page.text,
         })))
         .sort((a, b) => a.afterPage - b.afterPage || a.order - b.order),
     [effectiveInsertedPages, heldPageImports],
@@ -9791,6 +9946,8 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
             copyOfPage?: number;
             /** A page imported and held for Save, as drawn. */
             image?: string;
+            /** Its words (lib/pdf/held-page-import-preview). */
+            text?: readonly PdfOcrRun[];
           };
         }
     > = [];
@@ -10182,26 +10339,79 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     // keeps the post-await writebacks from leaking into the NEXT document.
     const generation = pageEditsSyncGenRef.current;
     pageEditsSavingRef.current = true;
+    const annotationId = pageEditsAnnotationIdRef.current;
+    let base = pageEditsLastSyncedRef.current;
+    let token = pageEditsShaRef.current;
     try {
-      if (pageEditsAnnotationIdRef.current) {
-        await apiPatch(
-          `/api/v1/annotations/${pageEditsAnnotationIdRef.current}`,
-          {
-            payload_json: body,
-          },
-        );
+      let written: PageEditState = state;
+      let writtenToken: string | null = null;
+      if (annotationId) {
+        // The record as this window last read it is the base of its changes;
+        // a write refused as stale brings the record as it stands, and this
+        // window's changes since that base are carried onto it and written
+        // again (lib/pdf/page-edits-merge). Never the stale copy whole.
+        let next = state;
+        for (let stale = 0; ; stale += 1) {
+          try {
+            const answer = await apiPatch<{
+              annotation?: { payload_sha256?: unknown };
+            }>(`/api/v1/annotations/${annotationId}`, {
+              payload_json: serializePageEditState(next),
+              expected_payload_sha256: token ?? PDF_ANNOTATION_UNREAD_TOKEN,
+            });
+            const sha = answer?.annotation?.payload_sha256;
+            writtenToken = typeof sha === "string" && sha ? sha : null;
+            written = next;
+            break;
+          } catch (error) {
+            const stored = storedPageEditsOfStaleWrite(error);
+            if (!stored || stale >= 4) throw error;
+            const remote = normalizePageEditState(
+              stored.payload as Record<string, never>,
+            );
+            const before = parseSyncedPageEdits(base);
+            next = mergePageEditStates(before, next, remote);
+            base = JSON.stringify(serializePageEditState(remote));
+            token = stored.sha;
+            if (generation === pageEditsSyncGenRef.current) {
+              pageEditsLastSyncedRef.current = base;
+              pageEditsShaRef.current = token;
+            }
+          }
+        }
       } else {
-        const result = await apiPost<{ annotation: { id: string } }>(
-          `/api/v1/data-items/${dataItemId}/annotations`,
-          { type: "pdf_page_edits", payload_json: body },
-        );
+        const result = await apiPost<{
+          annotation: { id: string; payload_json?: unknown };
+        }>(`/api/v1/data-items/${dataItemId}/annotations`, {
+          type: "pdf_page_edits",
+          payload_json: body,
+        });
         if (generation === pageEditsSyncGenRef.current) {
           pageEditsAnnotationIdRef.current = result.annotation.id;
         }
+        try {
+          writtenToken = await pythonCanonicalJsonSha256(
+            result.annotation.payload_json ?? body,
+          );
+        } catch {
+          writtenToken = null;
+        }
       }
       if (generation === pageEditsSyncGenRef.current) {
-        pageEditsLastSyncedRef.current = serialized;
+        pageEditsLastSyncedRef.current = JSON.stringify(
+          serializePageEditState(written),
+        );
+        pageEditsShaRef.current = writtenToken;
+        if (written !== state) {
+          // The record held another window's pages: show them too, under
+          // whatever this window changed while the write was in flight.
+          const live = pageEditsStateRef.current ?? state;
+          setPageEdits(
+            live === state ? written : mergePageEditStates(state, live, written),
+          );
+        }
       }
+      notePageEditsSaved(dataItemId, pageEditsOriginRef.current);
     } catch {
       /* keep the edit local (localStorage already has it); retry on next edit */
     } finally {
@@ -10256,6 +10466,10 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     const latest = items[items.length - 1];
     if (latest) {
       pageEditsAnnotationIdRef.current = latest.id;
+      pageEditsShaRef.current =
+        typeof latest.payload_sha256 === "string" && latest.payload_sha256
+          ? latest.payload_sha256
+          : null;
       // The hardened normalizer is the deserialization guard on this end
       // (the server stores the payload as-is for pdf_* data-item types).
       const state = normalizePageEditState(
@@ -10289,6 +10503,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     pageEditsSyncGenRef.current += 1;
     pageEditsAnnotationIdRef.current = null;
     pageEditsLastSyncedRef.current = null;
+    pageEditsShaRef.current = null;
     pageEditsRemoteReadyRef.current = false;
     void loadPageEditsFromServer();
     return () => {
@@ -10305,6 +10520,54 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       if (hadPendingSave) void flushPageEdits();
     };
   }, [flushPageEdits, loadPageEditsFromServer]);
+
+  // Another window of this file wrote its page edits: read the record again
+  // and show it under this window's own unsaved changes, so this window never
+  // writes back (or keeps showing) a copy older than the file's.
+  useEffect(() => {
+    if (!enablePageOps || !dataItemId) return;
+    let cancelled = false;
+    const unsubscribe = onPageEditsSaved((event) => {
+      if (event.dataItemId !== dataItemId) return;
+      if (event.origin === pageEditsOriginRef.current) return;
+      if (!pageEditsRemoteReadyRef.current) return;
+      const generation = pageEditsSyncGenRef.current;
+      void readPdfAnnotationsByType(dataItemId, "pdf_page_edits", {
+        scope: effectiveAnnotationReadScope,
+        refresh: true,
+      })
+        .then((data) => {
+          if (cancelled || generation !== pageEditsSyncGenRef.current) return;
+          // A save of this window's own is in flight: its answer (or refusal)
+          // brings the record, and it merges then.
+          if (pageEditsSavingRef.current) return;
+          const items = data.items || [];
+          const latest = items[items.length - 1];
+          if (!latest) return;
+          const remote = normalizePageEditState(
+            (latest.payload_json || {}) as Record<string, never>,
+          );
+          const remoteSerialized = JSON.stringify(serializePageEditState(remote));
+          if (remoteSerialized === pageEditsLastSyncedRef.current) return;
+          const base = parseSyncedPageEdits(pageEditsLastSyncedRef.current);
+          const local = pageEditsStateRef.current ?? base;
+          pageEditsAnnotationIdRef.current = latest.id;
+          pageEditsLastSyncedRef.current = remoteSerialized;
+          pageEditsShaRef.current =
+            typeof latest.payload_sha256 === "string" && latest.payload_sha256
+              ? latest.payload_sha256
+              : null;
+          setPageEdits(mergePageEditStates(base, local, remote));
+        })
+        .catch(() => {
+          /* the next write of this window is refused as stale and merges */
+        });
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [dataItemId, effectiveAnnotationReadScope, enablePageOps]);
 
   // Mirror the live state for the debounced flush and schedule a save on every
   // edit (after local hydration + the server consult, so a mount can't clobber
@@ -10861,7 +11124,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     let activeDoc: PdfDocument | null = null;
     let pendingRetainedPrintSource: {
       generation: number;
-      snapshot: PdfSourceRiskSnapshot;
+      identity: PdfSourceRiskSnapshot["identity"];
       bytes: Uint8Array;
     } | null = null;
     let loadingTask: ReturnType<PdfApi["getDocument"]> | null = null;
@@ -11190,7 +11453,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       const pending = pendingRetainedPrintSource;
       const loaded = loadedPdfSourceIdentityRef.current;
       if (!pending || !loaded) return;
-      const identity = pending.snapshot.identity;
+      const identity = pending.identity;
       if (
         cancelled ||
         pending.generation !== sourceRiskInspectionGeneration ||
@@ -11251,13 +11514,45 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           : new Uint8Array(sourceBytes);
       const riskBytes = new Uint8Array(sourceView.byteLength);
       riskBytes.set(sourceView);
+      let earlyBound: Uint8Array | null = null;
       try {
+        // The bytes shown are bound for editing the moment they hash to the
+        // page's authenticated digest (a fraction of a second), and the
+        // inspection of their structure (seconds on a long file) answers
+        // after: a line of a page already drawn opens on them meanwhile and
+        
+        
+        // else are bound only by the inspection, as before.
+        const authenticated = (workingSha256 ?? sourceSha256)?.trim().toLowerCase() ?? null;
+        const digest = authenticated
+          ? await sha256PdfBytes(riskBytes).catch(() => null)
+          : null;
+        if (cancelled || generation !== sourceRiskInspectionGeneration) return;
+        const digestHeld = digest !== null && digest === authenticated;
+        if (digestHeld) {
+          const earlyBytes = new Uint8Array(riskBytes.byteLength);
+          earlyBytes.set(riskBytes);
+          earlyBound = earlyBytes;
+          pendingRetainedPrintSource = {
+            generation,
+            identity: {
+              dataItemId,
+              byteGenerationKey: expectedSourceByteGenerationKey,
+              sha256: digest,
+              documentRevision: sourceDocumentRevisionRef.current,
+            },
+            bytes: earlyBytes,
+          };
+          bindRetainedPrintSourceIfReady();
+        }
         const snapshot = await inspectPdfSourceRiskSnapshot({
           dataItemId,
           byteGenerationKey: expectedSourceByteGenerationKey,
           bytes: riskBytes,
           documentRevision: sourceDocumentRevisionRef.current,
           authenticatedSha256: workingSha256 ?? sourceSha256,
+          // Held to the authenticated digest just above: not hashed twice.
+          ...(digestHeld ? { computedSha256: digest } : {}),
         });
         if (cancelled || generation !== sourceRiskInspectionGeneration) return;
         const revisionBoundSnapshot =
@@ -11289,14 +11584,31 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
               }),
             })
           : revisionBoundSnapshot;
-        const retainedBytes = new Uint8Array(riskBytes.byteLength);
-        retainedBytes.set(riskBytes);
-        pendingRetainedPrintSource = {
-          generation,
-          snapshot: nextSnapshot,
-          bytes: retainedBytes,
-        };
-        bindRetainedPrintSourceIfReady();
+        // Bound already (above) under this very identity, or waiting for the
+        // document to bind: those same bytes stay, and nothing that holds
+        // them is told they changed.
+        const early = retainedPdfPrintSourceBytesRef.current;
+        const earlyPending = pendingRetainedPrintSource;
+        const sameIdentity = (identity: PdfSourceRiskSnapshot["identity"]) =>
+          identity.dataItemId === nextSnapshot.identity.dataItemId &&
+          identity.byteGenerationKey === nextSnapshot.identity.byteGenerationKey &&
+          identity.documentRevision === nextSnapshot.identity.documentRevision &&
+          identity.sha256 === nextSnapshot.identity.sha256;
+        const boundEarly = digestHeld && (
+          (earlyPending?.generation === generation && sameIdentity(earlyPending.identity)) ||
+          (early !== null && earlyPending === null && early.document === activeDoc &&
+            sameIdentity(early)));
+        if (!boundEarly) {
+          const retainedBytes = new Uint8Array(riskBytes.byteLength);
+          retainedBytes.set(riskBytes);
+          clearPendingRetainedPrintSource();
+          pendingRetainedPrintSource = {
+            generation,
+            identity: nextSnapshot.identity,
+            bytes: retainedBytes,
+          };
+          bindRetainedPrintSourceIfReady();
+        }
         publishedRiskSnapshot = nextSnapshot;
         sessionEncryptedAtRest = encryptedAtRest;
         if (process.env.NODE_ENV !== "production") {
@@ -11307,6 +11619,16 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         onSourceRiskSnapshotChangeRef.current?.(nextSnapshot);
       } catch {
         if (cancelled || generation !== sourceRiskInspectionGeneration) return;
+        // Bytes bound ahead of an inspection that failed are let go: no
+        // line opens on a source the inspection could not answer for.
+        if (earlyBound) {
+          if (pendingRetainedPrintSource?.bytes === earlyBound) clearPendingRetainedPrintSource();
+          const bound = retainedPdfPrintSourceBytesRef.current;
+          if (bound?.bytes === earlyBound) {
+            retainedPdfPrintSourceBytesRef.current = null;
+            bound.bytes.fill(0);
+          }
+        }
         publishedRiskSnapshot = null;
         setSourceRiskSnapshot(null);
         onSourceRiskSnapshotChangeRef.current?.(null);
@@ -11870,6 +12192,16 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
             if (keepBitmaps) {
               if (layer?.querySelector(NATIVE_TEXT_TRANSIENT_EDIT_STATE)) {
                 emptyPdfTextLayerForRebuild(layer, performance.now());
+              } else if (layer) {
+                // The words stay up, but they are no boxes until the
+                // revision's lines are read (the page's items are cleared
+                // with the source, and the box pass takes the frames off
+                // spans it has no item for): the frames are held as a
+                // picture meanwhile, as an emptied layer's are. Without it
+                // every dashed frame of Edit Content went out again for the
+                // time of the reload (d9307d56a57 kept the words and, with
+                // them, lost the picture this branch used to take).
+                holdPdfTextLayerGhost(layer, 12_000);
               }
             } else layer?.replaceChildren();
           }
@@ -11891,6 +12223,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           }
         });
       };
+      const pagesAtTeardown = [...pageProxies.values()];
       void (async () => {
         if (renderLifecycleV2) {
           await Promise.allSettled([
@@ -11903,6 +12236,28 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         const hold = queuedNativeTextFontHoldRef.current;
         const heldFaces = hold && hold.document === activeDoc && performance.now() - hold.at < 16_000
           ? hold.faces : null;
+        // pdf.js lets a page's drawing go (its operator lists: every path,
+        // Path2D and coordinate array it drew with, and its images) only
+        // while its document is alive; a destroyed document's pages keep
+        // theirs for as long as anything holds them. Callbacks of earlier
+        // renders do (the window's undo steps among them), so every save's
+        // revision stayed in memory: 7 MB a rotation of a 30-page report,
+        
+        // document drew is cleaned first, then it is destroyed.
+        try {
+          await (activeDoc as { cleanup?: (keepLoadedFonts?: boolean) => Promise<void> } | null)
+            ?.cleanup?.(Boolean(heldFaces));
+        } catch {
+          // A page still drawing stops the document's own pass: each page
+          // the reader drew is asked on its own (one still drawing is left).
+        }
+        for (const page of pagesAtTeardown) {
+          try {
+            (page as { cleanup?: () => boolean }).cleanup?.();
+          } catch {
+            /* the session's end below still releases what it can */
+          }
+        }
         try {
           await destroySession();
         } finally {
@@ -14377,9 +14732,19 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     },
     [updateFullPageBand],
   );
+  // One page at a time (Single Page layout, or a reader held to one page by
+  // singlePageLock) shows a page the band was not measured for: the other
+  // pages have no height, and turning the page (Page Down, the ribbon's next
+  // page, a jump) need not scroll -- the next page sits where the last one
+  // was -- so nothing above measured again and the page turned to stayed
+  
+  // co-edit on 3610, fcb862e407a; the same on main's Single Page). It is
+  // measured again when the shown page changes. In continuous layout this is
+  // a constant: there a page change is a scroll, which measures it.
+  const fullPageBandShownOrdinal = singlePageLock || viewMode === "single" ? currentVisibleOrdinal : 0;
   useLayoutEffect(() => {
     measureFullPageBand(true);
-  }, [measureFullPageBand, pdfDoc, scale, viewMode, visiblePageItems]);
+  }, [measureFullPageBand, pdfDoc, scale, viewMode, visiblePageItems, fullPageBandShownOrdinal]);
   // A taller or wider reader shows more pages.
   useEffect(() => {
     const root = scrollContainerRef.current;
@@ -15170,7 +15535,12 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       // of inheriting whichever document happened to occupy this component
       // immediately before it.
       setScale(recovered?.scale ?? 1);
-      setFitMode(null);
+      fitTargetRef.current = "document";
+      // A fit that was armed comes back armed and is run again at the size
+      // the window has now (below, the resize watch's first reading): its
+      // stored zoom is the fit of the window it was saved in.
+      fitRestoredRef.current = recovered?.fitMode ?? null;
+      setFitMode(recovered?.fitMode ?? null);
       viewModeRestoredRef.current = recovered?.viewMode ?? PDF_DEFAULT_VIEW_MODE;
       setViewMode(recovered?.viewMode ?? PDF_DEFAULT_VIEW_MODE);
       setReadMode(recovered?.readMode ?? PDF_DEFAULT_READ_MODE);
@@ -15224,14 +15594,32 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           setThumbsOpen(true);
         }
       };
-      const applyOpenAction = (target: PdfOpeningView["target"]) => {
+      // The author's page layout (/PageLayout, PDF 32000-1 table 28), as
+      // Acrobat opens it: a book whose cover is many times its text pages
+      // and that asks for SinglePage shows the cover whole, then each text
+      
+      const applyPageLayout = (pageLayout: unknown): boolean => {
+        const mode = pdfViewModeForPageLayout(pageLayout);
+        if (!mode || mode === viewModeFitRef.current) return false;
+        // Applied as the opening view, not a switch the reader made: the
+        // layout change keeps the page the document opens on.
+        viewModeRestoredRef.current = mode;
+        setViewMode(mode);
+        return true;
+      };
+      const applyOpenAction = (
+        target: PdfOpeningView["target"],
+        layoutChanged = false,
+      ) => {
         if (!target || (target.pageNumber <= 1 && !target.fit)) return;
         if (target.fit) {
           setFitMode(target.fit);
           // Fitted now, with the mode: armed alone, the page stayed at 100%
           // until something resized the view (a pane opening, 0.4-0.6 s
           // after the first page was drawn, which was then drawn again).
-          runFitModeRef.current(target.fit, { opening: true });
+          // With the layout just changed, the layout change fits it in the
+          // new layout (a fit run here would be the old layout's).
+          if (!layoutChanged) runFitModeRef.current(target.fit, { opening: true });
         }
         if (target.pageNumber > 1) {
           goToPage(target.pageNumber, { recordHistory: false, restoringView: true });
@@ -15242,12 +15630,12 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       const opening = openingViewRef.current?.document === targetDoc ? openingViewRef.current : null;
       if (opening) {
         applyPageMode(opening.pageMode);
-        applyOpenAction(opening.target);
+        applyOpenAction(opening.target, applyPageLayout(opening.pageLayout));
       } else {
         void readPdfOpeningView(targetDoc).then((read) => {
           if (viewRecoveryAppliedDocumentRef.current !== targetDoc) return;
           applyPageMode(read.pageMode);
-          applyOpenAction(read.target);
+          applyOpenAction(read.target, applyPageLayout(read.pageLayout));
         });
       }
     }
@@ -15271,6 +15659,32 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // An outside "open at page N" request lands once the document's own view
   // is restored (the restore effect above runs first in the same commit).
   const handledNavigateToPageRequestRef = useRef<number | null>(null);
+  const [singlePageLockLook, setSinglePageLockLook] = useState(0);
+  const singlePageLockAt = useMemo(
+    () =>
+      null,
+    [singlePageLock, visiblePageItems],
+  );
+  useEffect(() => {
+    return undefined;
+  }, [currentVisibleOrdinal, goToVisibleOrdinal, pages.length, pdfDoc, singlePageLock, singlePageLockAt, singlePageLockLook, viewMode]);
+  // Held to a page inserted in MR (it has no page of the file behind it),
+  // the reader shows no canvas that could prove a first paint, so it stayed
+  // on "Loading PDF..." with its ribbon disabled (seen on 3610, 487ba385ae6).
+  // Once the lock has put the reader on that page, the wait is released, as
+  // it is for a document with no page left on screen.
+  useEffect(() => {
+    if (!loading || !singlePageLock || typeof singlePageLock === "number") return;
+    if (!pdfDoc || pages.length === 0 || viewMode !== "single") return;
+    if (singlePageLockAt === null || currentVisibleOrdinal !== singlePageLockAt) return;
+    if (loadedPdfSourceIdentityRef.current?.document !== pdfDoc || !firstVisibleCanvasPaintPendingRef.current) return;
+    firstVisibleCanvasPaintPendingRef.current = false;
+    cancelFirstVisibleCanvasPaintFrame();
+    firstVisibleCanvasPaintCandidatesRef.current.clear();
+    setLoading(false);
+    queueMicrotask(() => ordinaryReaderIdleNotifyRef.current());
+  }, [cancelFirstVisibleCanvasPaintFrame, currentVisibleOrdinal, loading, pages.length, pdfDoc, singlePageLock, singlePageLockAt, viewMode]);
+
   useEffect(() => {
     if (!navigateToPageRequest || !pdfDoc || pages.length === 0) return;
     if (viewRecoveryAppliedDocumentRef.current !== pdfDoc) return;
@@ -15516,6 +15930,28 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     [originalPageNumbers],
   );
 
+  // A page that is not in the file yet (a blank, a copy) is moved past the
+  // page shown beside it and removed from the rail like any other.
+  const handleMoveInsertedPage = useCallback(
+    (id: string, offset: -1 | 1) => {
+      pageEditsUserRevisionRef.current += 1;
+      setPageEdits((prev) => {
+        const slots = pageSlots(prev, originalPageNumbers);
+        const next = swapPageSlot(
+          slots,
+          slots.findIndex((slot) => slot.kind === "inserted" && slot.id === id),
+          offset,
+        );
+        return (next && pageEditStateForSequence(prev, originalPageNumbers, next)) || prev;
+      });
+    },
+    [originalPageNumbers],
+  );
+  const handleRemoveInsertedPage = useCallback((id: string) => {
+    pageEditsUserRevisionRef.current += 1;
+    setPageEdits((prev) => removeInsertedPage(prev, id));
+  }, []);
+
   const handleInsertBlankAfter = useCallback((page: number) => {
     pageEditsUserRevisionRef.current += 1;
     setPageEdits((prev) => insertBlankPage(prev, page).state);
@@ -15723,6 +16159,62 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // the press, the thumbnail floating beside it and the next click landing on
   // another page.
   // The rail's list mounts when the pane opens: the reorder attaches then.
+  // The pages shown that the file does not hold yet, each listed in the rail
+  // where the reader shows it (lib/pdf/thumbnail-rail).
+  const thumbnailRailPending = useMemo(() => pdfThumbnailRailPending(visiblePageItems), [visiblePageItems]);
+  const renderPendingThumbnail = (entry: (typeof thumbnailRailPending.front)[number]) => {
+    const { page: pending, ordinal, kind } = entry;
+    const isActive = ordinal === currentVisibleOrdinal;
+    const title = t("pdfViewer.thumbnailPage", { page: ordinal });
+    return (
+      <li
+        key={`thumb-pending-${pending.id}`}
+        className="pdf-viewer__thumb-item pdf-viewer__thumb-item--pending"
+        draggable={false}
+        data-testid="pdf-thumb-pending"
+        data-pending-page-id={pending.id}
+        data-pending-kind={kind}
+        data-visible-page-ordinal={ordinal}
+      >
+        <button
+          type="button"
+          className={`pdf-viewer__thumb${isActive ? " is-active" : ""}`}
+          aria-current={isActive ? "page" : undefined}
+          onClick={() => goToVisibleOrdinal(ordinal)}
+          title={title}
+          aria-label={`${title} (${t("pdf.pageWindow.unsaved")})`}
+        >
+          <span className="pdf-viewer__thumb-canvas">
+            <PdfPendingPageThumb
+              pdfDoc={pdfDoc}
+              image={pending.image}
+              copyOfPage={pending.copyOfPage}
+              pageWidth={pending.width}
+              pageHeight={pending.height}
+              width={THUMBNAIL_TARGET_WIDTH}
+            />
+          </span>
+          <em>{ordinal}</em>
+          <span className="pdf-viewer__thumb-unsaved" data-testid="pdf-thumb-unsaved">
+            {t("pdf.pageWindow.unsaved")}
+          </span>
+        </button>
+        {pageOpsEnabled && kind !== "held-import" ? (
+          <PdfPendingPageOpsControls
+            ordinal={ordinal}
+            canMoveUp={ordinal > 1}
+            canMoveDown={ordinal < visiblePageItems.length}
+            disabled={loading}
+            rotateDisabledReason={t("pdf.organizer.insertedPagesPending", { count: 1 })}
+            duplicateDisabledReason={t("pdf.viewer.exportInsertedPageBeforeDuplicating")}
+            onMoveUp={() => handleMoveInsertedPage(pending.id, -1)}
+            onMoveDown={() => handleMoveInsertedPage(pending.id, 1)}
+            onRemove={() => handleRemoveInsertedPage(pending.id)}
+          />
+        ) : null}
+      </li>
+    );
+  };
   const [thumbListElement, setThumbListElement] = useState<HTMLUListElement | null>(null);
   const reorderThumbPage = useCallback(
     (source: number, targetPage: number, dropAfter: boolean) => {
@@ -15871,10 +16363,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
 
   useEffect(() => {
     return;
-    const input = pageTabInputRef.current;
-    if (!input || input.disabled) return;
-    input.focus({ preventScroll: true });
-    input.select();
   }, [activeRibbonTab, pageInputFocusRequest]);
 
   // ---- Cross-window page-jump --------------------------------------------
@@ -18468,53 +18956,104 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     },
     [pdfDoc, resolvedPageRotation],
   );
-  const managedNotePlaceNow = useCallback(
-    async (noteId: string): Promise<{ x: number; y: number } | null> => {
-      if (!onManagedNotePlaceRead) return null;
-      const held = await onManagedNotePlaceRead(noteId);
-      return held ? notePlaceFromPdfRect(held) : null;
-    },
-    [notePlaceFromPdfRect, onManagedNotePlaceRead],
-  );
-  // A managed note whose row says another place than the page: drawn where
-  // the page (and the file) hold it, and its row put there too -- once the
-  // server's page says the same place, so a window behind a newer save never
-  // moves a row back. Only the row's place is written (the other fields stay
-  // as stored); once per place, so a refused or failed write is not looped.
-  const notePlaceRepairsRef = useRef(new Set<string>());
+  // A managed note is drawn where the window's page holds it (a move still
+  // being saved included), whatever its row says. Its row is a second write:
+  // made once per move, by the reader that made the move, when the saved page
+  // holds it -- not before (a collaborator's save can still put the note
+  // elsewhere), and not by a window that only sees someone else's move (their
+  // window writes it). Written ahead of the page and again by every window
+  // that saw the page move, one move took 4-8 row writes in the mover's
+  // window and 2-3 in each other one, and the note went back to its old
+  
+  const pendingNoteRowPlacesRef = useRef(new Map<string, PendingNoteRowPlace>());
+  const [notePlaceSettleTick, setNotePlaceSettleTick] = useState(0);
   useEffect(() => {
-    if (!managedNotePlaces || managedNotePlaces.size === 0 || !pdfDoc) return;
+    if (!pdfDoc) return;
     let live = true;
     void (async () => {
-      const moved = new Map<string, { note: StickyNoteAnnotation; x: number; y: number }>();
-      for (const note of notes) {
-        const held = managedNotePlaces.get(note.id);
-        if (!held || held.page !== note.page) continue;
-        const place = await notePlaceFromPdfRect(held).catch(() => null);
-        if (!place) continue;
-        if (!samePlace(place, note)) moved.set(note.id, { note, ...place });
+      const pending = pendingNoteRowPlacesRef.current;
+      // A move the page refused, looked at once: kept while the window's
+      // page still holds it (it is written again with the window's next save,
+      // over a collaborator's); given back otherwise -- no row is written for
+      // it, the note is drawn where the window holds it (or where it was),
+      // and the reader is told which: a collaborator's move came first, or
+      // the save failed.
+      let givenBack: { before: { x: number; y: number }; now: { x: number; y: number } } | null = null;
+      if (!noteSavingRef.current) {
+        for (const [noteId, mine] of [...pending]) {
+          if (!mine.refused) continue;
+          const held = managedNotePlaces?.get(noteId);
+          const place = held && held.page === mine.page
+            ? await notePlaceFromPdfRect(held).catch(() => null) : null;
+          if (!live) return;
+          if (pending.get(noteId) !== mine) continue;
+          if (place && samePlace(place, mine)) {
+            pending.set(noteId, { ...mine, refused: false });
+            continue;
+          }
+          pending.delete(noteId);
+          const now = place ?? mine.before;
+          givenBack = { before: mine.before, now };
+          setNotes((prev) => prev.map((n) => (n.id === noteId && samePlace(n, mine)
+            ? { ...n, x: now.x, y: now.y } : n)));
+        }
       }
-      if (!live || moved.size === 0 || noteSavingRef.current) return;
-      setNotes((prev) => prev.map((n) => {
-        const place = moved.get(n.id);
-        return place ? { ...n, x: place.x, y: place.y } : n;
-      }));
-      if (!onStoredManagedNotePlaceRead) return;
-      for (const [noteId, { note, x, y }] of moved) {
-        const key = `${noteId}:${note.page}:${x}:${y}`;
-        if (notePlaceRepairsRef.current.has(key)) continue;
-        notePlaceRepairsRef.current.add(key);
-        const stored = await onStoredManagedNotePlaceRead(noteId).catch(() => null);
-        const storedPlace = stored && stored.page === note.page
-          ? await notePlaceFromPdfRect(stored).catch(() => null) : null;
-        if (!storedPlace || !samePlace(storedPlace, { x, y }) || noteSavingRef.current) continue;
+      if (givenBack) {
+        setNoteActionError(samePlace(givenBack.now, givenBack.before)
+          ? saveFailedReasonRef.current()
+          : t("pdfViewer.noteMovedElsewhereFirst"));
+      }
+      // Drawn where the saved page holds the note -- or, while a move of this
+      // reader is on its way there, where it was moved.
+      if (savedManagedNotePlaces && savedManagedNotePlaces.size > 0) {
+        const moved = new Map<string, { x: number; y: number }>();
+        for (const note of notes) {
+          const mine = pending.get(note.id);
+          const saved = savedManagedNotePlaces.get(note.id);
+          if (!saved || saved.page !== note.page) continue;
+          const place = mine && mine.page === note.page
+            ? { x: mine.x, y: mine.y }
+            : await notePlaceFromPdfRect(saved).catch(() => null);
+          if (!place) continue;
+          if (!samePlace(place, note)) moved.set(note.id, place);
+        }
+        if (!live) return;
+        if (moved.size > 0 && !noteSavingRef.current) {
+          setNotes((prev) => prev.map((n) => {
+            const place = moved.get(n.id);
+            return place ? { ...n, x: place.x, y: place.y } : n;
+          }));
+        }
+      }
+      if (!savedManagedNotePlaces || noteSavingRef.current) return;
+      for (const [noteId, mine] of [...pending]) {
+        const saved = savedManagedNotePlaces.get(noteId);
+        if (!saved || saved.page !== mine.page) continue;
+        const place = await notePlaceFromPdfRect(saved).catch(() => null);
+        if (!live) return;
+        if (!place || !samePlace(place, mine) || pending.get(noteId) !== mine) continue;
+        const note = notes.find((n) => n.id === noteId);
+        pending.delete(noteId);
+        if (!note) continue;
         await threadWriter
-          .write(noteId, buildNotePayload({ ...note, x, y }), "place")
+          .write(noteId, buildNotePayload({ ...note, x: mine.x, y: mine.y }), "place", async () => {
+            // The row changed since this reader read it: made again only
+            // while the server's page still holds this move (a newer move by
+            // someone else is theirs to write).
+            const stored = onStoredManagedNotePlaceRead
+              ? await onStoredManagedNotePlaceRead(noteId).catch(() => null) : null;
+            const storedPlace = stored && stored.page === mine.page
+              ? await notePlaceFromPdfRect(stored).catch(() => null) : null;
+            return Boolean(storedPlace && samePlace(storedPlace, mine));
+          })
           .catch(() => undefined);
       }
     })();
     return () => { live = false; };
-  }, [managedNotePlaces, notePlaceFromPdfRect, notes, onStoredManagedNotePlaceRead, pdfDoc, threadWriter]);
+    // (noteSaving and the settle tick: a move that has finished, or been
+    // refused, is looked at again.)
+  }, [managedNotePlaces, notePlaceFromPdfRect, notePlaceSettleTick, noteSaving, notes, onStoredManagedNotePlaceRead,
+    pdfDoc, savedManagedNotePlaces, t, threadWriter]);
 
   // Persist a freshly-placed note (pendingNote) and open its popover; or update
   // an existing note in place. Position/text/color are normalized by the helper.
@@ -18539,11 +19078,17 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
             author: currentAuthor ?? undefined,
           });
           const result = await apiPost<{
-            annotation: { id: string; created_at?: string | null };
+            annotation: { id: string; created_at?: string | null; payload_json?: unknown };
           }>(
             `/api/v1/data-items/${dataItemId}/annotations`,
             { type: "pdf_note", payload_json: payload },
           );
+          // The row's token, as the API names its content (canonical JSON):
+          // the note's first move writes its row at once instead of being
+          // refused as unread and made again.
+          const createdToken = await pythonCanonicalJsonSha256(result.annotation.payload_json ?? payload)
+            .catch(() => null);
+          threadWriter.saw(result.annotation.id, createdToken, []);
           const created: StickyNoteAnnotation = {
             id: result.annotation.id,
             page: payload.page,
@@ -18932,24 +19477,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   const handlePagePlaceNote = useCallback(
     (pageNumber: number, event: ReactMouseEvent<HTMLDivElement>) => {
       return;
-      const wrapper = event.currentTarget;
-      const rect = wrapper.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      const payload = buildNotePayload({
-        page: pageNumber,
-        x: ((event.clientX - rect.left) / rect.width) * 100,
-        y: ((event.clientY - rect.top) / rect.height) * 100,
-        text: "",
-        color: noteColor,
-      });
-      setActiveNoteId(null);
-      setPendingNote({
-        page: pageNumber,
-        x: payload.x,
-        y: payload.y,
-        color: payload.color,
-      });
-      setNoteMode(false);
     },
     [dataItemId, noteColor, false],
   );
@@ -22654,27 +23181,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   const handleRedactionPointerDown = useCallback(
     (pageNumber: number, event: ReactPointerEvent<HTMLDivElement>) => {
       return;
-      if (event.button !== 0) return;
-      const wrapper = event.currentTarget;
-      const point = pointerToPagePercent(wrapper, event);
-      if (!point) return;
-      event.preventDefault();
-      try {
-        wrapper.setPointerCapture(event.pointerId);
-      } catch {
-        /* capture is best-effort */
-      }
-      redactDragRef.current = {
-        page: pageNumber,
-        pointerId: event.pointerId,
-        start: { x: point.x, y: point.y },
-        current: { x: point.x, y: point.y },
-      };
-      setDrawingRedaction({
-        page: pageNumber,
-        start: { x: point.x, y: point.y },
-        current: { x: point.x, y: point.y },
-      });
     },
     [dataItemId, pointerToPagePercent, false],
   );
@@ -24281,34 +24787,34 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         replies: current.replies,
         xfdfSourceId: current.xfdfSourceId,
       });
-      const rollbackPayload = buildNotePayload(current);
       setNoteActionError(null);
       noteSavingRef.current = true;
       setNoteSaving(true);
       try {
-        const written = await threadWriter.write(noteId, payload, "mine");
-        const updatedNote = { ...current, x: payload.x, y: payload.y };
-        try {
-          await syncManagedNote(updatedNote);
-        } catch (error) {
-          // Refused: the row goes where the page now holds the note. When a
-          // collaborator moved the same note and saved first, that is their
-          // place, not where this reader had it before the move -- written
-          // back there, the row undid their move in what every newly opened
-          // window draws the note from, while the page and the file kept it
-          
-          const placed = await managedNotePlaceNow(noteId).catch(() => null);
-          const back = placed
-            ? buildNotePayload({ ...current, x: placed.x, y: placed.y })
-            : rollbackPayload;
-          await threadWriter.write(noteId, back, "mine").catch(() => undefined);
-          if (placed) {
-            setNotes((prev) =>
-              prev.map((n) => (n.id === noteId ? { ...n, x: placed.x, y: placed.y } : n)),
-            );
+        if (onManagedNoteUpsert) {
+          // The page (and the file) first; the row once the saved page holds
+          // the move (the place effect above). A move the page refuses may
+          // still be kept by the window for its next save (written again over
+          // a collaborator's save); the place effect draws the note where the
+          // window ends up holding it and says so when the move was given back.
+          const before = { x: current.x, y: current.y };
+          pendingNoteRowPlacesRef.current.set(noteId,
+            { page: current.page, x: payload.x, y: payload.y, before, refused: false });
+          setNotes((prev) =>
+            prev.map((n) => (n.id === noteId ? { ...n, x: payload.x, y: payload.y } : n)),
+          );
+          try {
+            await syncManagedNote({ ...current, x: payload.x, y: payload.y });
+          } catch {
+            const mine = pendingNoteRowPlacesRef.current.get(noteId);
+            if (mine && mine.x === payload.x && mine.y === payload.y) {
+              pendingNoteRowPlacesRef.current.set(noteId, { ...mine, refused: true });
+            }
+            setNotePlaceSettleTick((tick) => tick + 1);
           }
-          throw error;
+          return true;
         }
+        const written = await threadWriter.write(noteId, payload, "mine");
         setNotes((prev) =>
           prev.map((n) =>
             n.id === noteId
@@ -24331,7 +24837,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         setNoteSaving(false);
       }
     },
-    [managedNotePlaceNow, notes, syncManagedNote, t, threadWriter],
+    [notes, onManagedNoteUpsert, syncManagedNote, threadWriter],
   );
 
   const handleNativeSourceInkDelete = useCallback(
@@ -24503,6 +25009,9 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
                   }
                 : {}),
             }
+          : {}),
+        ...(managed && annotation.purpose === PDF_SHAPE_VISUAL_MASK_PURPOSE
+          ? { visualMask: true }
           : {}),
         styleEnabled,
         ...(!styleEnabled
@@ -27633,39 +28142,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   const handleMeasureClick = useCallback(
     (pageNumber: number, event: ReactMouseEvent<HTMLDivElement>) => {
       return;
-      // The second click of a double-click ends the measurement (see
-      // finishMeasurement); it places no second vertex on the first.
-      if (event.detail > 1) return;
-      const clicked = pointerToPagePercent(event.currentTarget, event);
-      if (!clicked) return;
-      let point = clicked;
-      const snapCache = measureSnapSegmentsRef.current;
-      const segments = snapCache.doc === pdfDocRef.current
-        ? snapCache.pages.get(`${pageNumber}:${resolvedPageRotation(pageNumber)}`)
-        : undefined;
-      if (Array.isArray(segments) && measureSnapKinds.size > 0) {
-        const rect = event.currentTarget.getBoundingClientRect();
-        const snapped = snapMeasurePoint({
-          point: clicked,
-          segments,
-          kinds: measureSnapKinds,
-          pageWidth: rect.width,
-          pageHeight: rect.height,
-          tolerance: 8,
-        });
-        if (snapped) point = { x: snapped.x, y: snapped.y };
-      }
-      setMeasurePts((prev) => {
-        if (!prev || prev.page !== pageNumber) {
-          return { page: pageNumber, points: [{ x: point.x, y: point.y }] };
-        }
-        // Cap the vertex count so a runaway click loop can't grow unbounded.
-        if (prev.points.length >= 200) return prev;
-        return {
-          page: pageNumber,
-          points: [...prev.points, { x: point.x, y: point.y }],
-        };
-      });
     },
     [false, measureSnapKinds, pointerToPagePercent, resolvedPageRotation],
   );
@@ -27673,45 +28149,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // rotation while the tool is armed (pdf.js's operator list).
   useEffect(() => {
     return;
-    const cache = measureSnapSegmentsRef.current;
-    if (cache.doc !== pdfDoc) {
-      cache.doc = pdfDoc;
-      cache.pages = new Map();
-    }
-    const pageNumber = currentPage;
-    const rotation = resolvedPageRotation(pageNumber);
-    const key = `${pageNumber}:${rotation}`;
-    if (cache.pages.has(key)) return;
-    cache.pages.set(key, "loading");
-    void (async () => {
-      try {
-        const pdfjs = await loadPdfApi();
-        const ops = (pdfjs as unknown as { OPS: Record<string, number> }).OPS;
-        const page = await pdfDoc.getPage(pageNumber);
-        const viewport = page.getViewport({ scale: 1, rotation });
-        const operatorList = await page.getOperatorList();
-        if (measureSnapSegmentsRef.current.doc !== pdfDoc) return;
-        measureSnapSegmentsRef.current.pages.set(
-          key,
-          measureSnapSegmentsFromOperatorList(
-            operatorList,
-            {
-              save: ops.save,
-              restore: ops.restore,
-              transform: ops.transform,
-              constructPath: ops.constructPath,
-              paintFormXObjectBegin: ops.paintFormXObjectBegin,
-              paintFormXObjectEnd: ops.paintFormXObjectEnd,
-            },
-            viewport.transform,
-            { width: viewport.width, height: viewport.height },
-          ),
-        );
-      } catch {
-        // No snapping on this page: the click lands where it was made.
-        measureSnapSegmentsRef.current.pages.delete(key);
-      }
-    })();
   }, [currentPage, false, measureSnapKinds.size, pdfDoc, resolvedPageRotation]);
 
   // The calibration scale derived from the measure-unit + ratio inputs. One PAGE
@@ -33184,19 +33621,14 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   }, [nativeVectorDragGhost, placedObjectSaving]);
   const existingTextFieldEditGenerationRef = useRef(0);
   const existingTextFieldEditInFlightRef = useRef(false);
-  const existingFormFieldDeleteReturnFocusRef =
-    useRef<HTMLButtonElement | null>(null);
   const [existingFormFieldDeleteMode, setExistingFormFieldDeleteMode] =
     useState(false);
   const [existingFormFieldDeleteSession, setExistingFormFieldDeleteSession] =
     useState<ExistingFormFieldDeleteSession | null>(null);
   const existingFormFieldDeleteSessionRef =
     useRef<ExistingFormFieldDeleteSession | null>(null);
-  existingFormFieldDeleteSessionRef.current = existingFormFieldDeleteSession;
-  const [existingFormFieldDeleteBusy, setExistingFormFieldDeleteBusy] =
-    useState(false);
+  existingFormFieldDeleteSessionRef.current = null;
   const existingFormFieldDeleteGenerationRef = useRef(0);
-  const existingFormFieldDeleteInFlightRef = useRef(false);
   const currentDetectedFieldSourceIdentityRef =
     useRef<DetectedFieldSourceIdentity | null>(null);
   const loadedDetectedFieldSource = loadedPdfSourceIdentityRef.current;
@@ -34241,15 +34673,10 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       {
         return;
       }
-      existingFormFieldDeleteReturnFocusRef.current = trigger;
-      setExistingFormFieldDeleteSession({
-        source: { field, page: pageNumber },
-        accessibleName: field.alternateName ?? field.name,
-      });
     },
     [
       blockUnsafeFormMutation,
-      existingFormFieldDeleteBusy,
+      false,
       false,
     ],
   );
@@ -35263,332 +35690,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       resolvedPageRotation,
     ],
   );
-  const executeExistingFormFieldDeleteOutput = useCallback(
-    async (options: {
-      readonly plan: DeleteExistingPdfFormFieldPlan;
-      readonly sourceBytes: Uint8Array;
-      readonly sourcePageCount: number;
-      readonly request: PdfSavePolicyRequest | null;
-      readonly decision: PdfSavePolicyDecision | null;
-      readonly outputName: string;
-      readonly outputAuthorityIsCurrent: () => boolean;
-    }): Promise<boolean> => {
-      const rewrite = async (): Promise<Uint8Array> => {
-        if (!options.outputAuthorityIsCurrent()) {
-          throw new Error("PDF form-field deletion authority changed");
-        }
-        // Applied, saved, reopened and verified on the engine host (B4.2a).
-        const { bytes, pageCount } = await writePdfFormPlan(
-          options.sourceBytes,
-          options.plan,
-        );
-        if (
-          !options.outputAuthorityIsCurrent() ||
-          pageCount !== options.sourcePageCount
-        ) {
-          bytes.fill(0);
-          throw new Error("PDF form-field deletion output is stale or too large");
-        }
-        return bytes;
-      };
-      const publish = (bytes: Uint8Array): boolean => {
-        if (!options.outputAuthorityIsCurrent()) {
-          bytes.fill(0);
-          return false;
-        }
-        const safe = new Uint8Array(bytes.byteLength);
-        safe.set(bytes);
-        bytes.fill(0);
-        const blob = new Blob([safe], { type: "application/pdf" });
-        if (!options.outputAuthorityIsCurrent()) {
-          safe.fill(0);
-          return false;
-        }
-        downloadBlobFile(options.outputName, blob);
-        rememberFileOpResult(safe, options.outputName);
-        safe.fill(0);
-        return true;
-      };
-      if (!savePolicyV1) return publish(await rewrite());
-      if (!options.request || !options.decision) return false;
-      const decisionView = readPdfSavePolicyDecision(options.decision);
-      if (!decisionView?.enabled) return false;
-      const readCurrentRequest = (): PdfSavePolicyRequest | null =>
-        options.outputAuthorityIsCurrent() ? options.request : null;
-      const operationOwner = createPdfCommandAuthorityOwner({
-        host: "reader",
-        instanceId: `${commandInstanceId}:delete-existing-form-field`,
-        invocation: PDF_READER_DELETE_EXISTING_FORM_FIELD_COMMAND,
-      });
-      const authority = operationOwner.bind(async () => {
-        const beforeConsent = readCurrentRequest();
-        if (
-          !beforeConsent ||
-          !verifyPdfSavePolicyDecision(options.decision!, beforeConsent)
-        ) {
-          return false;
-        }
-        const receipt = await requestOutputConsent(
-          beforeConsent,
-          options.decision!,
-        );
-        if (!receipt) return false;
-        const beforeRewrite = readCurrentRequest();
-        if (
-          !beforeRewrite ||
-          !consumePdfSavePolicyConsentReceipt({
-            receipt,
-            documentAuthority: savePolicyRuntimeRef.current.documentAuthority,
-            decision: options.decision!,
-            currentRequest: beforeRewrite,
-          })
-        ) {
-          return false;
-        }
-        const bytes = await rewrite();
-        const afterRewrite = readCurrentRequest();
-        if (
-          !afterRewrite ||
-          !verifyPdfSavePolicyDecision(options.decision!, afterRewrite)
-        ) {
-          bytes.fill(0);
-          return false;
-        }
-        return publish(bytes);
-      });
-      const runtime = {
-        featureFlags: readPdfFeatureFlagState(),
-        decisions: {
-          [PDF_READER_DELETE_EXISTING_FORM_FIELD_COMMAND.featureId]: {
-            enabled: true,
-            disposition: decisionView.disposition,
-            savePolicy: {
-              request: options.request,
-              decision: options.decision,
-            },
-            reasonKey: decisionView.reasonKey ?? undefined,
-          },
-        },
-      } satisfies PdfFeatureRuntimeState;
-      const context: PdfCapabilityContext = {
-        host: "reader",
-        documentReady: savePolicyRuntimeRef.current.documentReady,
-        editable: savePolicyRuntimeRef.current.editable,
-      };
-      return (
-        (await authority.execute(
-          PDF_READER_DELETE_EXISTING_FORM_FIELD_COMMAND,
-          context,
-          runtime,
-        )) === "executed"
-      );
-    },
-    [
-      commandInstanceId,
-      rememberFileOpResult,
-      requestOutputConsent,
-      savePolicyV1,
-    ],
-  );
-  const handleConfirmExistingFormFieldDelete = useCallback(async () => {
-    const session = existingFormFieldDeleteSessionRef.current;
-    const sourceIdentity = currentDetectedFieldSourceIdentityRef.current;
-    if (
-      !session ||
-      !sourceIdentity ||
-      existingFormFieldDeleteInFlightRef.current ||
-      blockUnsafeFormMutation()
-    ) {
-      return;
-    }
-    if (nativeFormMode) {
-      const authority = nativeFormWriteAuthorityRef.current;
-      const expected = nativeExpectedFormFieldIdentity(
-        session.source.field,
-        session.source.page,
-      );
-      const commit = nativeFormAuthoringChangeRef.current;
-      if (!authority?.writable || !commit || !expected) {
-        setDetectNotice(
-          authority?.reason ??
-            t("pdf.viewer.nativeDeletionUnavailableFieldKind"),
-        );
-        return;
-      }
-      const id = crypto.randomUUID();
-      existingFormFieldDeleteInFlightRef.current = true;
-      setExistingFormFieldDeleteBusy(true);
-      try {
-        const accepted = await commit({
-          generation: authority.generation,
-          gestureId: id,
-          operation: {
-            schemaVersion: NATIVE_PDF_FORM_AUTHORING_SCHEMA_VERSION,
-            id,
-            operation: "delete",
-            expected,
-          },
-        });
-        if (accepted !== true) {
-          throw new Error("Native PDF field deletion was not durably acknowledged");
-        }
-        setExistingFormFieldDeleteSession(null);
-        setDetectNotice(
-          t("pdf.viewer.deletedOriginalPdf", { name: expected.name }),
-          "status",
-        );
-      } catch (error) {
-        setDetectNotice(
-          error instanceof Error
-            ? error.message
-            : t("pdf.viewer.unableDeleteNativePdfField"),
-        );
-      } finally {
-        existingFormFieldDeleteInFlightRef.current = false;
-        setExistingFormFieldDeleteBusy(false);
-      }
-      return;
-    }
-    if (blockVisualMaskDerivedPdfOutput("pdf.form.delete-existing-field")) {
-      return;
-    }
-    const visualMaskOutputIsCurrent = createVisualMaskOutputAuthorityGuard(
-      "pdf.form.delete-existing-field",
-    );
-    if (!visualMaskOutputIsCurrent) return;
-    let plan: DeleteExistingPdfFormFieldPlan;
-    try {
-      plan = await createExistingPdfFormFieldDeletePlan(
-        session.source,
-        detectedFieldPageSizes,
-      );
-    } catch (error) {
-      setDetectNotice(
-        error instanceof Error
-          ? error.message
-          : t("pdf.viewer.unableValidateFormFieldSelected"),
-      );
-      return;
-    }
-    const operationGeneration =
-      ++existingFormFieldDeleteGenerationRef.current;
-    const sessionIsCurrent = () => {
-      const currentSession = existingFormFieldDeleteSessionRef.current;
-      return (
-        visualMaskOutputIsCurrent() &&
-        existingFormFieldDeleteGenerationRef.current === operationGeneration &&
-        currentSession?.source.field.id === session.source.field.id &&
-        currentSession.source.field.name === session.source.field.name &&
-        currentSession.source.field.type === session.source.field.type &&
-        currentSession.source.page === session.source.page &&
-        sameDetectedFieldSourceIdentity(
-          sourceIdentity,
-          currentDetectedFieldSourceIdentityRef.current,
-        )
-      );
-    };
-    existingFormFieldDeleteInFlightRef.current = true;
-    setExistingFormFieldDeleteBusy(true);
-    setDetectNotice(null);
-    let sourceBytes: Uint8Array | null = null;
-    try {
-      const planDigest = await createPdfOutputPlanDigest([
-        "pdf.form.delete-existing-field",
-        ...plan.digestParts,
-      ]);
-      if (!sessionIsCurrent()) return;
-      if (savePolicyV1 && !sourceIdentity.dataItemId) {
-        setDetectNotice("pdf.savePolicy.sourceIdentityRequired");
-        return;
-      }
-      const response = await fetchPdfSource(sourceIdentity.url);
-      if (!response.ok) {
-        throw new Error(`${response.status} ${response.statusText}`.trim());
-      }
-      sourceBytes = await readBoundedPdfResponse(response);
-      if (!sessionIsCurrent()) return;
-      // Applied and verified in memory on the engine host (B4.2a).
-      const { pageCount: sourcePageCount } = await preflightPdfFormPlan(
-        sourceBytes,
-        plan,
-      );
-      if (!sessionIsCurrent()) {
-        throw new Error("PDF form-field deletion preflight failed");
-      }
-      let request: PdfSavePolicyRequest | null = null;
-      let decision: PdfSavePolicyDecision | null = null;
-      if (savePolicyV1) {
-        const inspectedSource = await inspectPdfSourceRiskSnapshot({
-          dataItemId: sourceIdentity.dataItemId!,
-          byteGenerationKey: sourceIdentity.byteGenerationKey,
-          bytes: sourceBytes,
-          documentRevision: sourceIdentity.documentRevision,
-        });
-        if (!sessionIsCurrent()) return;
-        request = createReaderSavePolicyRequest({
-          action: "pdf.form.delete-existing-field",
-          disposition: "flatten-with-consent",
-          hasEdits: true,
-          lossReport: createPdfOutputLossReportForAction(
-            "pdf.form.delete-existing-field",
-            formValueEditorEditsRef.current
-              ? [PDF_LOSS_CURRENT_EDITOR_EDITS_EXCLUDED]
-              : [],
-          ),
-          optionRevision: `delete-existing-form-field:${planDigest}:${operationGeneration}`,
-          source: inspectedSource,
-        });
-        const policy = resolveReaderSavePolicy(request);
-        if (!policy.view?.enabled || !policy.decision) {
-          setDetectNotice(
-            policy.view?.reasonKey ??
-              t("pdf.viewer.pdfDoesNotAllowForm"),
-          );
-          return;
-        }
-        decision = policy.decision;
-      }
-      const base = (filename || "document.pdf").replace(/\.pdf$/i, "");
-      const executed = await executeExistingFormFieldDeleteOutput({
-        plan,
-        sourceBytes,
-        sourcePageCount,
-        request,
-        decision,
-        outputName: `${base}-field-deleted.pdf`,
-        outputAuthorityIsCurrent: sessionIsCurrent,
-      });
-      if (!executed || !sessionIsCurrent()) return;
-      setExistingFormFieldDeleteSession(null);
-      setDetectNotice(
-        t("pdf.viewer.downloadedCopyWithout", { name: plan.name }),
-        "status",
-      );
-    } catch (error) {
-      if (!sessionIsCurrent()) return;
-      setDetectNotice(
-        error instanceof Error
-          ? error.message
-          : t("pdf.viewer.unableDeletePdfFormField"),
-      );
-    } finally {
-      sourceBytes?.fill(0);
-      existingFormFieldDeleteInFlightRef.current = false;
-      setExistingFormFieldDeleteBusy(false);
-    }
-  }, [
-    blockUnsafeFormMutation,
-    blockVisualMaskDerivedPdfOutput,
-    createReaderSavePolicyRequest,
-    createVisualMaskOutputAuthorityGuard,
-    detectedFieldPageSizes,
-    executeExistingFormFieldDeleteOutput,
-    filename,
-    t,
-    nativeFormMode,
-    savePolicyV1,
-    resolveReaderSavePolicy,
-  ]);
   // The fields are written into the shown file's bytes: on a saved file
   // holding the page's structure (read as the upload) their pages are the
   // file's; the overlays on screen keep the reader's.
@@ -37585,6 +37686,20 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       savePolicyV1,
     ],
   );
+  // Opening a line (Edit Content) or arming Insert Text on the pages already
+  // drawn does not wait for the file's own inspection (a file just imported,
+  // a long one: 54 s in walk ro0440): what they write waits for its answer
+  // in the background, as a save does, and an answer that keeps the file's
+  
+  
+  // downloads and every other command still read the inspected source.
+  const readerEditOpeningCapabilityContext = useMemo<PdfCapabilityContext>(
+    () =>
+      readerCapabilityContext.documentReady || loading || pages.length === 0
+        ? readerCapabilityContext
+        : { ...readerCapabilityContext, documentReady: true },
+    [loading, pages.length, readerCapabilityContext],
+  );
   const readerFeatureFlags = useMemo(() => readPdfFeatureFlagState(), []);
   const readerRuntimeFor = useCallback(
     (
@@ -38000,7 +38115,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       return editContentActivationAuthority
         .execute(
           PDF_CROSS_TAB_COMMANDS.editContentActivate,
-          readerCapabilityContext,
+          readerEditOpeningCapabilityContext,
           readerRuntimeFor(
             PDF_CROSS_TAB_COMMANDS.editContentActivate.featureId,
             {
@@ -38035,7 +38150,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       editContentModeDisabledReason,
       loading,
       onEditContent,
-      readerCapabilityContext,
+      readerEditOpeningCapabilityContext,
       readerRuntimeFor,
     ],
   );
@@ -38240,7 +38355,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         loaded.byteGenerationKey !== expectedSourceByteGenerationKey ||
         retained.documentRevision !== loaded.documentRevision ||
         loaded.documentRevision !== sourceDocumentRevisionRef.current ||
-        retained.sha256 !== matchedSourceRiskSnapshot?.identity.sha256
+        retained.sha256 !== editOpeningSourceSha256
       ) {
         if (snapshotting) markPdfTextLatency("open.snapshot-skipped", { reason: "identity", why: [
           pageNumber !== currentPage && "page", !item && "item", item && (paragraph ? !paragraph.editable : span.textContent !== item.str) && "text",
@@ -38248,7 +38363,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           loaded && loaded.document !== pdfDocRef.current && "loadedDoc", loaded && loaded.url !== url && "url",
           loaded && loaded.byteGenerationKey !== expectedSourceByteGenerationKey && "key",
           loaded && loaded.documentRevision !== sourceDocumentRevisionRef.current && "revision",
-          retained && retained.sha256 !== matchedSourceRiskSnapshot?.identity.sha256 && "sha",
+          retained && retained.sha256 !== editOpeningSourceSha256 && "sha",
         ].filter(Boolean).join(",") });
         return false;
       }
@@ -38864,7 +38979,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       executeEditContentActivation,
       expectedSourceByteGenerationKey,
       t,
-      matchedSourceRiskSnapshot?.identity.sha256,
+      editOpeningSourceSha256,
       nativeTextEditBoxesInteractive,
       nativeTextEditBoxesSnapshotable,
       nativeTextEditingActive,
@@ -39058,8 +39173,20 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     },
     [onNativeTextContinuationCaptureChange],
   );
+  // A line pressed while the page's boxes are held for the reader's own
+  // change going up (a save, an Undo read in) says it waits, in a toast (it
+  // takes no focus), and says so if it never opened: it used to wait up to
+  // a minute without a word.
+  const nativeTextPressWaitToastRef = useRef<ReturnType<typeof toast> | null>(null);
+  const onNativeTextPressWait = useCallback((state: PdfNativeTextPressWait) => {
+    nativeTextPressWaitToastRef.current?.dismiss();
+    nativeTextPressWaitToastRef.current = null;
+    if (state === "waiting") nativeTextPressWaitToastRef.current = toast({ title: t("pdf.viewer.lineWaitsForSave") });
+    else if (state === "expired") toast({ title: t("pdf.viewer.lineOpenAfterSaveTimedOut") });
+  }, [t]);
+  useEffect(() => () => { nativeTextPressWaitToastRef.current?.dismiss(); }, []);
   usePdfNativeTextContinuation({
-    rootRef: viewerRootRef, currentPage, dataItemId,
+    rootRef: viewerRootRef, currentPage, dataItemId, onPressWait: onNativeTextPressWait,
     sourceRevision: expectedSourceDocumentRevision,
     workingSource,
     modeActive: nativeTextEditModeActive, writable: annotationContextWritable,
@@ -39400,11 +39527,32 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           };
           if (drag) markPdfTextLatency("open.kept-drag", { dx: Math.round(drag.dx), dy: Math.round(drag.dy) });
           const clickKeptAt = Date.now();
+          // A click kept behind a save that takes a while (a busy server
+          // holds the page's write for seconds, a minute at worst) says so,
+          // and opens its line when the save is done: it used to be dropped
+          // after 12 s with nothing said, the reader's clicks doing nothing
+          // for as long as the save ran (random walk 2101, slow saves).
+          // (Only where the press is on a line: a press on the bare page is
+          // kept too, and has no line to promise.)
+          const keptLine = !drag && Boolean(holdSpan);
+          // Said in a toast, which takes no focus: the window's notice opens
+          // a dialog over it, and the keys of a line that had opened meanwhile
+          // went nowhere (walk 2101, words lost). And only while no line is.
+          let keptWaitToast: ReturnType<typeof toast> | null = null;
+          const keptWaitTimer = keptLine ? window.setTimeout(() => {
+            if (!nativeTextEditingActiveRef.current) keptWaitToast = toast({ title: t("pdf.viewer.lineWaitsForSave") });
+          }, 1500) : undefined;
+          const clearKeptWaitNotice = () => {
+            window.clearTimeout(keptWaitTimer);
+            keptWaitToast?.dismiss();
+          };
           nativeTextRebuildClickRef.current = queuePdfNativeTextRebuildClick({
             // The line is open by now and the reader's keys have gone into it:
             // landing, this click put the caret back where it was made, and the
             // words typed after End went into the middle of the line.
-            isSuperseded: () => nativeTextEditingActiveRef.current && nativeTextLastKeyAtRef.current > clickKeptAt,
+            // (And one kept past a moment never moves the caret of a line open since.)
+            isSuperseded: () => nativeTextEditingActiveRef.current &&
+              (nativeTextLastKeyAtRef.current > clickKeptAt || Date.now() - clickKeptAt > 12_000),
             root, pageNumber: Number(pageElement.dataset.pageNumber),
             clientX: drag ? press!.clientX : event.clientX, clientY: drag ? press!.clientY : event.clientY,
             activate: (target, point, repeated) =>
@@ -39413,15 +39561,23 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
                 letHeldGo(status);
               } : undefined, !repeated),
             // A click during a background save waits for the saved revision
-            // (write, read-back, reload): seconds, not a moment.
-            deadlineMs: 12_000,
+            // (write, read-back, reload): seconds, not a moment -- and on a
+            // busy server up to its lock's minute (any other press, or keys
+            // typed into a line opened since, supersede it).
+            deadlineMs: 45_000,
             onSettled: (outcome) => {
+              clearKeptWaitNotice();
               if (outcome !== "activated") letHeldGo(outcome);
               markPdfTextLatency("open.rebuild-click", { outcome });
-              // Kept for the whole wait and still refused: say why.
+              // Kept for the whole wait and still refused: say why; and a
+              // line that only waited for a save that never finished says
+              // that, rather than nothing.
               const reason = outcome === "expired" && !refusal && span?.isConnected
                 ? readNativeTextEditBoxRefusal(span) : null;
               if (reason) setPdfActionNotice(reason);
+              else if (outcome === "expired" && !refusal && keptLine && !nativeTextEditingActiveRef.current) {
+                toast({ title: t("pdf.viewer.lineOpenAfterSaveTimedOut") });
+              }
             },
           });
         }
@@ -39430,7 +39586,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       event.preventDefault();
       event.stopPropagation();
     },
-    [activateNativeTextEditBox, currentPage, setPdfActionNotice, readNativeTextEditBoxRefusal],
+    [activateNativeTextEditBox, currentPage, setPdfActionNotice, readNativeTextEditBoxRefusal, t],
   );
   // The Edit Content box under the pointer, highlighted as the box a press
   // there opens: found by its frame (pdfNativeTextEditBoxAtPoint), not by
@@ -39659,9 +39815,14 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           : "pdf.capability.commandUnavailable",
         reasonLabel: disabledReason,
       });
+      // Insert Text arms on the pages drawn without the inspection (above).
+      const context =
+        invocation.action === PDF_CROSS_TAB_COMMANDS.freeTextActivate.action
+          ? readerEditOpeningCapabilityContext
+          : readerCapabilityContext;
       const resolved = readerNativeActivationAuthority.resolve(
         invocation,
-        readerCapabilityContext,
+        context,
         runtime,
       );
       if (resolved.reasonKey === "pdf.capability.registryStale") {
@@ -39697,7 +39858,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       });
       pendingReaderNativeActivationRef.current = pending;
       return readerNativeActivationAuthority
-        .execute(invocation, readerCapabilityContext, runtime)
+        .execute(invocation, context, runtime)
         .finally(() => {
           if (pendingReaderNativeActivationRef.current === pending) {
             pendingReaderNativeActivationRef.current = null;
@@ -39706,6 +39867,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     },
     [
       readerCapabilityContext,
+      readerEditOpeningCapabilityContext,
       readerNativeActivationAuthority,
       readerRuntimeFor,
       requestReaderNativeActivationRecovery,
@@ -40739,36 +40901,12 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // close it without changing layout on outside press or Escape.
   useEffect(() => {
     return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (
-        target &&
-        (target as Element).closest?.(".pdf-viewer__layout-presets")
-      ) {
-        return;
-      }
-      setLayoutMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setLayoutMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
   }, [false]);
   // Benchmark off the page nearest the current scroll position so fitting a
   // mixed-orientation PDF uses a representative page; falls back to the first
   // visible page. Rotated pages swap their effective width/height.
-  const fitBenchmarkPage = useCallback(() => {
-    if (visiblePages.length === 0) return null;
-    const page =
-      visiblePages.find(
-        (p) => p.pageNumber === nearestVisiblePage(currentPage),
-      ) ?? visiblePages[0];
-    const sizeOf = (item: (typeof visiblePageItems)[number]) => {
+  const fitPageSizeOf = useCallback(
+    (item: (typeof visiblePageItems)[number]) => {
       if (item.kind === "inserted") return { width: item.page.width, height: item.page.height };
       const rotation = resolvedPageRotation(item.page.pageNumber);
       const rotated = rotation === 90 || rotation === 270;
@@ -40776,6 +40914,29 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         width: rotated ? item.page.height : item.page.width,
         height: rotated ? item.page.width : item.page.height,
       };
+    },
+    [resolvedPageRotation],
+  );
+  // The size most of the shown pages have (rotation applied), for the fits
+  // the viewer makes by itself.
+  const typicalFitPageSize = useMemo(
+    () => typicalPageSize(visiblePageItems.map(fitPageSizeOf)),
+    [fitPageSizeOf, visiblePageItems],
+  );
+  const fitBenchmarkPage = useCallback(() => {
+    if (visiblePages.length === 0) return null;
+    const page =
+      visiblePages.find(
+        (p) => p.pageNumber === nearestVisiblePage(currentPage),
+      ) ?? visiblePages[0];
+    // In Continuous and Two Pages one zoom draws every page: a fit the viewer
+    // makes by itself takes a lone stand-out page (a cover sixteen times the
+    // text pages) at the typical size, so the document stays readable. Single
+    // Page fits the one page it shows, and the reader's own Fit fits the page.
+    const automatic = fitTargetRef.current === "document" && viewMode !== "single";
+    const sizeOf = (item: (typeof visiblePageItems)[number]) => {
+      const size = fitPageSizeOf(item);
+      return automatic ? automaticFitSize(size, typicalFitPageSize) : size;
     };
     const own = sizeOf({ kind: "original", page });
     if (viewMode !== "spread") return { ...own, pages: 1 };
@@ -40797,7 +40958,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       height: Math.max(own.height, other.height),
       pages: 2,
     };
-  }, [currentPage, nearestVisiblePage, resolvedPageRotation, viewMode, visiblePageItems, visiblePages]);
+  }, [currentPage, fitPageSizeOf, nearestVisiblePage, typicalFitPageSize, viewMode, visiblePageItems, visiblePages]);
   // Apply a fit computation for the given mode against the CURRENT container
   // size + layout. `fitWidthBudget` yields the width available to one page —
   // spread mode halves it (minus the column gap) so two fitted pages share a
@@ -40853,10 +41014,12 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // The toolbar buttons arm the STICKY fit mode (re-applied on container
   // resize / layout change until a manual zoom clears it) and fit immediately.
   const fitWidth = useCallback(() => {
+    fitTargetRef.current = "page";
     setFitMode("width");
     runFitMode("width");
   }, [runFitMode]);
   const fitPage = useCallback(() => {
+    fitTargetRef.current = "page";
     setFitMode("page");
     runFitMode("page");
   }, [runFitMode]);
@@ -40873,7 +41036,10 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     const observer = new ResizeObserver(() => {
       if (initial) {
         initial = false;
-        return;
+        // A fit restored with the view (not armed by a click) has not been
+        // run at this size: the stored zoom is another window's.
+        if (fitRestoredRef.current !== fitMode) return;
+        fitRestoredRef.current = null;
       }
       runFitMode(fitMode);
     });
@@ -40891,6 +41057,9 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // 114% and its bottom out of view (user audit PDF 0026).
   useEffect(() => {
     if (!fitMode) {
+      // A manual zoom ends the reader's fit: the next armed fit is the
+      // viewer's own until the reader presses Fit again.
+      fitTargetRef.current = "document";
       fitPageSizeRef.current = null;
       fitOnArrivalRef.current = null;
       return;
@@ -43430,33 +43599,6 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     {
       return;
     }
-    // The drag making this selection is still held: the mark takes what is
-    // selected when it is let go, not the drag's first character.
-    if (selectionPressHeldRef.current) {
-      armedSelectionAwaitsReleaseRef.current = true;
-      return;
-    }
-    // Held only while the mark is measured (its page's geometry): it is
-    // drawn then and written behind, and the next press is taken at once.
-    ribbonMarkupBusyRef.current = true;
-    setRibbonMarkupError(null);
-    void handleHighlightRequest(
-      selection.text,
-      selection.pageNumber,
-      selection.rects,
-      null,
-      selection.pageParts,
-    )
-      .then(() => {
-        setPendingRibbonMarkupStyle(null);
-        dismissSelection();
-      })
-      .catch((error: unknown) => {
-        setRibbonMarkupError(highlightFailureReason(error));
-      })
-      .finally(() => {
-        ribbonMarkupBusyRef.current = false;
-      });
   }, [
     armedSelectionReleases,
     dataItemId,
@@ -44000,126 +44142,10 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
 
   useEffect(() => {
     return;
-    let cancelled=false;
-    const requested=pdfDoc;
-    void (async()=>{
-      const bytes=Uint8Array.from(await requested.getData());
-      try{
-        if(engineReaderResourceId)registerPdfNativeReaderHead(sourceSha256,engineReaderResourceId);
-        const targets=await nativePlannersRef.current.inspectPdfTaggedTextTargets(bytes,sourceSha256);
-        if(!cancelled&&pdfDocRef.current===requested)setTaggedTextInventory({sourceSha256,targets,failed:false});
-      }finally{bytes.fill(0);}
-    })().catch(()=>{if(!cancelled&&pdfDocRef.current===requested)setTaggedTextInventory({sourceSha256,targets:[],failed:true});});
-    return()=>{cancelled=true;};
   },[false,pdfDoc,sourceSha256,onTaggedTextApply,engineReaderResourceId]);
 
   useEffect(() => {
     return;
-    let cancelled = false;
-    const requestedDocument = pdfDoc;
-    queueMicrotask(() => {
-      if (!cancelled && pdfDocRef.current === requestedDocument) {
-        setAccessibilityAuditBusy(true);
-      }
-    });
-    void (async () => {
-      let untaggedPageCount = 0;
-      let incompleteReadingOrderPageCount = 0;
-      let semanticObjectCount = 0;
-      let missingAltTextCount = 0;
-      const issues: PdfAccessibilityIssue[] = [];
-      try {
-        for (let pageNumber = 1; pageNumber <= requestedDocument.numPages; pageNumber += 1) {
-          if (cancelled || pdfDocRef.current !== requestedDocument) return;
-          const page = await requestedDocument.getPage(pageNumber);
-          const taggedPage = page as typeof page & {
-            getStructTree?: () => Promise<unknown>;
-            getTextContent: (options?: {
-              includeMarkedContent?: boolean;
-            }) => Promise<{ items?: readonly unknown[] }>;
-          };
-          if (typeof taggedPage.getStructTree !== "function") {
-            untaggedPageCount += 1;
-            issues.push({ kind: "untagged-page", page: pageNumber });
-            continue;
-          }
-          const structTree = await taggedPage.getStructTree();
-          if (!structTree) {
-            untaggedPageCount += 1;
-            issues.push({ kind: "untagged-page", page: pageNumber });
-            continue;
-          }
-          const markedContent = await taggedPage.getTextContent({
-            includeMarkedContent: true,
-          });
-          const result = pdfTaggedReadingOrderText({
-            structTree,
-            markedContentItems: Array.isArray(markedContent.items)
-              ? markedContent.items
-              : [],
-          });
-          if (!result) {
-            incompleteReadingOrderPageCount += 1;
-            issues.push({
-              kind: "incomplete-reading-order",
-              page: pageNumber,
-            });
-            continue;
-          }
-          // Text the structure tree never placed is still extracted, but a
-          // page whose tags cover only part of its text does not pass for a
-          
-          if (!result.complete) {
-            incompleteReadingOrderPageCount += 1;
-            issues.push({
-              kind: "incomplete-reading-order",
-              page: pageNumber,
-            });
-          }
-          semanticObjectCount += result.semanticObjectCount;
-          missingAltTextCount += result.missingAltTextCount;
-          if (result.missingAltTextCount > 0) {
-            issues.push({
-              kind: "missing-alt-text",
-              page: pageNumber,
-              count: result.missingAltTextCount,
-            });
-          }
-        }
-        if (!cancelled && pdfDocRef.current === requestedDocument) {
-          setAccessibilityAudit({
-            document: requestedDocument,
-            failed: false,
-            pageCount: requestedDocument.numPages,
-            untaggedPageCount,
-            incompleteReadingOrderPageCount,
-            semanticObjectCount,
-            missingAltTextCount,
-            issues,
-          });
-        }
-      } catch {
-        if (!cancelled && pdfDocRef.current === requestedDocument) {
-          setAccessibilityAudit({
-            document: requestedDocument,
-            failed: true,
-            pageCount: requestedDocument.numPages,
-            untaggedPageCount: 0,
-            incompleteReadingOrderPageCount: 0,
-            semanticObjectCount: 0,
-            missingAltTextCount: 0,
-            issues: [],
-          });
-        }
-      } finally {
-        if (!cancelled && pdfDocRef.current === requestedDocument) {
-          setAccessibilityAuditBusy(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
   }, [pdfDoc, false]);
   const deskewViewRuntimeRef = useRef({
     pageNumber: currentPage,
@@ -44560,7 +44586,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           decrypted ??
           (await (await fetchPdfSource(url)).arrayBuffer());
         const { loadPdfForInspection } =
-          await import("../../../lib/pdf/encrypted-guard");
+          await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts");
         const doc = await loadPdfForInspection(bytes);
         // Encrypted bytes decode to nothing readable: the honest answer is
         // the empty list, same as a document with no attachments.
@@ -47764,9 +47790,15 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
   // text field (the page-number box, a note, a form field), so typing there is
   // never hijacked.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+    // `around`: the key's focus is outside the reader, on its own window
+    // around it (viewerOwnsKeystroke). Heard on the window, after every
+    // listener on the document: a key another handler there takes with the
+    // focus on the body (a selected picture's arrows) is not also the
+    // reader's.
+    const handleKeyDown = (event: KeyboardEvent, around: boolean) => {
       const commandShortcut = resolvePdfCommandShortcut(event);
       if (
+        !around &&
         commandShortcut?.featureId === "PDF-FIL-DOC-06" &&
         (pendingPrintPreflightRef.current !== null ||
           visiblePendingPrintPreflight !== null ||
@@ -47786,6 +47818,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
       // document's body, not in the viewer: their ⌘P / ⌘⇧S still ask for an
       // account instead of letting the browser print or save the web page.
       if (
+        !around &&
         onGuestExportRequest &&
         container &&
         (commandShortcut?.featureId === "PDF-FIL-DOC-06" ||
@@ -47800,8 +47833,13 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         onGuestExportRequest();
         return;
       }
-      // Only handle keystrokes that originate within this viewer.
-      if (!container || !target || !container.contains(target)) return;
+      // Only handle keystrokes that are this viewer's: those that originate
+      // within it, and those whose focus a press on the page left on its own
+      // window around it (viewerOwnsKeystroke).
+      const inside = Boolean(container && target && container.contains(target));
+      if (around ? inside || !viewerOwnsKeystroke(container, target) : !inside) return;
+      // (Out there the window's own handlers come first: a key one of them took is theirs.)
+      if (around && event.defaultPrevented) return;
       if (commandShortcut?.featureId === "PDF-FIL-DOC-06") {
         event.preventDefault();
         void executeReaderCommand(
@@ -47909,8 +47947,14 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           break;
       }
     };
+    const onKeyDown = (event: KeyboardEvent) => handleKeyDown(event, false);
+    const onKeyDownAround = (event: KeyboardEvent) => handleKeyDown(event, true);
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDownAround);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDownAround);
+    };
   }, [
     executeReaderCommand,
     currentDownloadRuntimeDecision,
@@ -47930,6 +47974,37 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     zoomOut,
     zoomReset,
   ]);
+
+  // Single Page view: a wheel turned at the shown page's end turns the page
+  // (createSinglePageWheelTurn), as Page Down does above.
+  const singlePageWheelTurnRef = useRef<ReturnType<typeof createSinglePageWheelTurn> | null>(null);
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    if (!root || viewMode !== "single" || presentationActive) return;
+    // One for the reader: a turn re-runs this effect, and the gesture that
+    // made it must still be known as the same gesture.
+    const turn = (singlePageWheelTurnRef.current ??= createSinglePageWheelTurn());
+    const onWheel = (event: WheelEvent) => {
+      // A pinch or Ctrl+wheel zooms; a field on the page scrolls itself.
+      if (event.ctrlKey || event.metaKey || event.defaultPrevented || isTypingTarget(event.target)) return;
+      let roomBelow = root.scrollHeight - root.clientHeight - root.scrollTop;
+      let roomAbove = root.scrollTop;
+      // The shown page's own ends, not the view's margin past them (as the
+      // keys read it).
+      const page = pageRefs.current.get(currentPageRef.current);
+      if (page && page.getClientRects().length > 0) {
+        const view = root.getBoundingClientRect();
+        const rect = page.getBoundingClientRect();
+        roomBelow = rect.bottom - view.bottom;
+        roomAbove = view.top - rect.top;
+      }
+      const to = turn({ now: performance.now(), deltaX: event.deltaX, deltaY: event.deltaY, roomBelow, roomAbove });
+      const ordinal = to === "next" ? nextVisibleOrdinal : to === "previous" ? previousVisibleOrdinal : null;
+      if (ordinal != null) goToVisibleOrdinal(ordinal);
+    };
+    root.addEventListener("wheel", onWheel, { passive: true });
+    return () => root.removeEventListener("wheel", onWheel);
+  }, [goToVisibleOrdinal, nextVisibleOrdinal, presentationActive, previousVisibleOrdinal, viewMode]);
 
   const findLabel = useMemo(
     () => matchCountLabel(findMatches.length, findActiveIndex),
@@ -51757,6 +51832,10 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
     },
   });
   const rotateGridPages = (pages: number[], degrees: 90 | -90) => {
+    if (onRotatePagesShownAhead) {
+      onRotatePagesShownAhead(pages, degrees === 90 ? "clockwise" : "counterclockwise");
+      return true;
+    }
     if (!onPageOrganizerApply) return false;
     onPageOrganizerApply(
       pages.map((page) => ({
@@ -52762,6 +52841,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
         contentEditModeLive ? "active" : "inactive"
       }
       data-testid="pdf-viewer"
+      data-pdf-read-view={undefined}
       data-pdf-ink-tool={readerInkTool ?? undefined}
       // No native drag starts on the pages, the rail or the panes but the
       // ones a control asks for (draggable="true") and text moved inside an
@@ -53571,8 +53651,12 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
             >
               <div className={PDF_TASK_PANE_BODY_CLASS}>
                 <ul ref={setThumbListElement}>
+                  {thumbnailRailPending.front.map(renderPendingThumbnail)}
                   {thumbnailPages.map((page) => {
-                    const isActive = page.pageNumber === currentPage;
+                    // On a page the file does not hold yet, that page's own
+                    // thumbnail is the current one, not the file page before it.
+                    const isActive = page.pageNumber === currentPage &&
+                      visiblePageItems[currentVisibleOrdinal - 1]?.kind !== "inserted";
                     const deleted = isPageDeleted(pageEdits, page.pageNumber);
                     // The number the page has now; a deleted page has none
                     // and keeps the one it had.
@@ -53603,9 +53687,12 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
                     // move buttons; deleted pages aren't in the visible order so they
                     // can't be dragged or be a drop target.
                     const reorderable = pageOpsEnabled && !deleted && !loading;
+                    // The page set in its place and held for Save, as the
+                    // page view shows it over the file's page.
+                    const heldReplacement = deleted ? undefined : heldPageImports?.replaced.get(page.pageNumber);
                     return (
+                      <Fragment key={`thumb-${page.pageNumber}`}>
                       <li
-                        key={`thumb-${page.pageNumber}`}
                         className="pdf-viewer__thumb-item"
                         // Dragged by the pointer path (useTouchReorder below).
                         draggable={false}
@@ -53642,11 +53729,24 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
                           })}
                         >
                           <span className="pdf-viewer__thumb-canvas">
-                            {deleted ? null : (
+                            {deleted ? null : heldReplacement ? (
+                              <PdfPendingPageThumb
+                                pdfDoc={null}
+                                image={heldReplacement.image}
+                                pageWidth={heldReplacement.width}
+                                pageHeight={heldReplacement.height}
+                                width={THUMBNAIL_TARGET_WIDTH}
+                              />
+                            ) : (
                               <canvas ref={setThumbCanvasRef(page.pageNumber)} />
                             )}
                           </span>
                           <em>{shownNumber}</em>
+                          {heldReplacement ? (
+                            <span className="pdf-viewer__thumb-unsaved" data-testid="pdf-thumb-unsaved">
+                              {t("pdf.pageWindow.unsaved")}
+                            </span>
+                          ) : null}
                         </button>
                         {showPageOps ? (
                           <PdfPageOpsControls
@@ -53665,6 +53765,8 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
                           />
                         ) : null}
                       </li>
+                      {deleted ? null : (thumbnailRailPending.after.get(page.pageNumber) ?? []).map(renderPendingThumbnail)}
+                      </Fragment>
                     );
                   })}
                 </ul>
@@ -54119,10 +54221,14 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
           cadExportFailure={cadExportFailure}
           imageOnlyExportStatus={imageOnlyExportStatus}
           imageOnlyExportSummary={imageOnlyExportSummary}
-          presentationActive={presentationActive}
+          presentationActive={presentationActive || false}
           visiblePageCount={visiblePageCount}
           applyContinuousZoomScale={applyContinuousZoomScale}
+          views={
+            undefined
+          }
         />
+        {null}
       </div>
 
       {/* The floating toolbar over a text selection (WPS's "Font Floatbar":
@@ -54333,39 +54439,7 @@ export default function PDFViewer({ url: savedUrl, filename, downloadUrl, renewD
 
       {null}
 
-      <OfficeDialogShell
-        open={existingFormFieldDeleteSession !== null}
-        title={
-          t("pdf.viewer.deleteFormField")
-        }
-        description={
-          nativeFormMode
-            ? t("pdf.viewer.deleteFormFieldFromOriginalDescription", { name: existingFormFieldDeleteSession?.accessibleName ?? "" })
-            : t("pdf.viewer.deleteFormFieldFromCopyDescription", { name: existingFormFieldDeleteSession?.accessibleName ?? "" })
-        }
-        defaultActionLabel={
-          nativeFormMode
-            ? t("pdf.viewer.deleteFromOriginal")
-            : t("pdf.viewer.deleteFromCopy")
-        }
-        cancelActionLabel={
-          t("pdf.viewer.cancel")
-        }
-        busy={existingFormFieldDeleteBusy}
-        busyActionLabel={
-          t("pdf.viewer.creatingCopy")
-        }
-        initialFocus="cancel"
-        returnFocusRef={existingFormFieldDeleteReturnFocusRef}
-        onDefaultAction={() => {
-          void handleConfirmExistingFormFieldDelete();
-        }}
-        onCancel={() => {
-          existingFormFieldDeleteGenerationRef.current += 1;
-          setExistingFormFieldDeleteSession(null);
-        }}
-        testIdPrefix="pdf-form-field-delete"
-      />
+      {null}
 
       {xfaVerdict ? (
         <PdfXfaGuardDialog

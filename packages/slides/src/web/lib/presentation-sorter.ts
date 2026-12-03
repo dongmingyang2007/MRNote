@@ -46,6 +46,9 @@ export const PRESENTATION_VIEW_MODES = [
   "notes",
   "reading",
   "master",
+  // View > Handout Master / Notes Master (GAP 15): the stage shows the master's page.
+  "handoutMaster",
+  "notesMaster",
 ] as const;
 export type PresentationViewMode = (typeof PRESENTATION_VIEW_MODES)[number];
 
@@ -60,6 +63,8 @@ export const PRESENTATION_STAGE_VIEW_MODES: readonly PresentationViewMode[] = [
   "notes",
   "reading",
   "master",
+  "handoutMaster",
+  "notesMaster",
 ];
 
 /** Type guard: is `value` a known view mode? Defaults the caller to "rail". */

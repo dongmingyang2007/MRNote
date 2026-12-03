@@ -500,6 +500,7 @@ function appendPreservedSlotPicture(
   before: Element,
   slot: PreservedSlotPicture,
   media: Promise<Readonly<Record<string, string>> | null>,
+  memberSizeEmu?: { readonly width: number; readonly height: number },
 ): void {
   const painted = (Array.from(memberSvg.children) as SVGElement[]).filter((shape) =>
     ["path", "rect", "circle", "ellipse", "polygon"].includes(shape.tagName.toLowerCase()),
@@ -565,6 +566,55 @@ function appendPreservedSlotPicture(
     const url = images?.[slot.embed];
     if (!url || !layer.isConnected) {
       layer.dataset.documentShapeSlotPicture = "unavailable";
+      return;
+    }
+    if (slot.tile) {
+      // A texture (`a:tile`, row 1184): the picture at its own size, scaled,
+      // aligned, offset and mirrored over the member's box as Office tiles a
+      // shape's picture fill -- the shared pattern a Docs shape's own tiled
+      // fill is drawn with.
+      const geometry = memberSizeEmu
+        ? officePictureFillPattern({
+            width: Math.max(1, memberSizeEmu.width / EMU_PER_PX),
+            height: Math.max(1, memberSizeEmu.height / EMU_PER_PX),
+            natural: officePictureNaturalSize(url),
+            options: { tile: slot.tile },
+          })
+        : null;
+      if (!geometry) {
+        layer.dataset.documentShapeSlotPicture = "unavailable";
+        return;
+      }
+      const id = `document-shape-slot-tile-${++documentShapeMarkerSequence}`;
+      const tiles = svgElement("svg", { width: "100%", height: "100%", "aria-hidden": "true" });
+      Object.assign(tiles.style, { position: "absolute", inset: "0", pointerEvents: "none" });
+      const pattern = svgElement("pattern", {
+        id,
+        patternUnits: "objectBoundingBox",
+        patternContentUnits: "objectBoundingBox",
+        x: geometry.x,
+        y: geometry.y,
+        width: geometry.width,
+        height: geometry.height,
+        "data-picture-fill": "tile",
+      });
+      for (const image of geometry.images) {
+        pattern.append(svgElement("image", {
+          href: url,
+          x: image.x,
+          y: image.y,
+          width: image.width,
+          height: image.height,
+          preserveAspectRatio: "none",
+          ...(image.transform ? { transform: image.transform } : {}),
+        }));
+      }
+      const defs = svgElement("defs", {});
+      defs.append(pattern);
+      tiles.append(defs, svgElement("rect", { x: 0, y: 0, width: "100%", height: "100%", fill: `url(#${id})` }));
+      stretchBox.append(tiles);
+      layer.append(outline);
+      layer.dataset.documentShapeSlotPicture = "drawn";
       return;
     }
     const picture = document.createElement("img");
@@ -3890,6 +3940,7 @@ const SHAPE_CLIPBOARD_PAYLOAD_KEYS = [
   "groupCoordinateWidthEmu",
   "groupCoordinateHeightEmu",
   "groupFill",
+  "groupParkedMembers",
   "smartArtKind",
   "smartArtGroupId",
   "smartArtStyle",
@@ -6046,6 +6097,8 @@ function createDocumentShapeNodeView(
             nativeLook: inputs.nativeLook,
             themeAccents: inputs.themeAccents,
             linkedValueNumberFormat: inputs.linkedValueNumberFormat,
+            // The chart's own drawing (reading 517, corpus R511-D29's labels).
+            chartUserShapes: inputs.chartUserShapes,
           });
           requestChartPicture({ ...content, width: widthPx, height: heightPx })
             .then((picture) => {
@@ -6285,7 +6338,10 @@ function createDocumentShapeNodeView(
         }
         const slotPicture = slotPictures?.slots.get(member.memberId);
         if (slotPicture && slotMedia) {
-          appendPreservedSlotPicture(memberElement, memberSvg, memberText, slotPicture, slotMedia);
+          appendPreservedSlotPicture(memberElement, memberSvg, memberText, slotPicture, slotMedia, {
+            width: member.widthEmu,
+            height: member.heightEmu,
+          });
         }
         // A member's WordArt (a Word 2007 canvas's bent label, R05-D09).
         if (member.textWarp && member.text.trim()) {
@@ -9365,6 +9421,11 @@ export const DocumentShapeBlock = Node.create<DocumentShapeOptions>({
       // The group's own fill its `a:grpFill` members wear: undeclared,
       // ProseMirror drops it and those members draw their fallback colour.
       groupFill: shapeClipboardPayloadAttr("groupFill"),
+      // Members Word parks off every page (offset 2147483647 EMU; the API's
+      // reading 448): drawn nowhere and never edited here, carried so a
+      // save that writes the group anew puts them back where they stood.
+      // Undeclared, ProseMirror drops them and that save loses them.
+      groupParkedMembers: shapeClipboardPayloadAttr("groupParkedMembers"),
       // The identity a group that IS a SmartArt carries (`document-shapes.ts`,
       // all-or-nothing). The schema has to declare it or ProseMirror drops it
       // on the way in, and neither an inserted diagram nor an imported one

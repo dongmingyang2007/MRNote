@@ -57,6 +57,12 @@ export interface NativePageCausalHost {
   viewMirrorsRoom?(): boolean;
   /** Why the last viewMirrorsRoom() said no, as a content-free code. */
   viewMirrorRefusal?(): string | null;
+  /** Whether the server holds a newer page than `page` (the read a view was
+   * set up from), asked once when the room first connects: what was saved
+   * between that read and the connection is read again, and nothing is when
+   * nothing was. Absent, or failing: the first connection is answered as a
+   * reconnect (the page read again), as before. */
+  serverAhead?(page: PageItem): Promise<boolean>;
 }
 
 export interface NativePageCausalModel {
@@ -325,16 +331,37 @@ export function createNativePageCausalAdapter(host: NativePageCausalHost, codec:
       retryPreparation(),
     );
     let connected = session.network?.connected ?? false;
+    // A room's first connection is not a reconnect: the view was set up from a
+    // read moments before, and reading the whole page again (and its edit
+    // verdict) just because the socket came up cost a document's warm open
+    
+    // of the page and its verdict, the last from this connection). What was
+    // saved between that read and the connection is still read: the server
+    // is asked, cheaply, whether it holds a newer page, and only then is it
+    // answered as a reconnect. A connection that was lost and comes back is
+    // a reconnect, read again as before.
+    let everConnected = connected;
     const unsubscribe = session.network?.subscribeConnection?.((next) => {
-      const reconnect = next && !connected;
+      const comesUp = next && !connected;
+      const reconnect = comesUp && everConnected;
       connected = next;
       if (next) {
+        everConnected = true;
         seedWhenReady();
         retryPreparation();
       }
-      if (reconnect && current() && status === "ready")
-        for (const source of registrations.values())
-          if (sourceCurrent(source)) source.onReconnect();
+      if (!comesUp || !current() || status !== "ready") return;
+      for (const source of registrations.values()) {
+        if (!sourceCurrent(source)) continue;
+        if (reconnect || !host.serverAhead) {
+          source.onReconnect();
+          continue;
+        }
+        void host.serverAhead(source.page).then(
+          (ahead) => { if (ahead && sourceCurrent(source)) source.onReconnect(); },
+          () => { if (sourceCurrent(source)) source.onReconnect(); },
+        );
+      }
     });
     unwatch = () => {
       session.ydoc.off("update", update);

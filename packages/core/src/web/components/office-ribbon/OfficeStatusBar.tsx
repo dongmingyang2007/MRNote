@@ -21,7 +21,7 @@ import {
 
 import { useOfficeScreenTipRegion } from "./OfficeScreenTipProvider";
 import { useTransferWhile } from "../../lib/transfer-progress";
-
+import "./ribbonIconStroke.css";
 import styles from "./OfficeStatusBar.module.css";
 
 
@@ -44,6 +44,11 @@ export interface OfficeStatusBarProps {
   readonly status?: ReactNode;
   readonly zoom?: ReactNode;
   readonly right?: ReactNode;
+  
+
+
+
+  readonly views?: ReactNode;
   /** After the right slot: popovers or dialogs anchored to the bar. */
   readonly children?: ReactNode;
   /** The editor's own skin classes, beside the shared defaults. */
@@ -58,20 +63,22 @@ export interface OfficeStatusBarProps {
   readonly data?: OfficeStatusBarData;
 }
 
-export function OfficeStatusBar({
-  left,
-  status,
-  zoom,
-  right,
-  children,
-  className,
-  docked,
-  portalTarget,
-  ariaLive = "polite",
-  style,
-  testId,
-  data,
-}: OfficeStatusBarProps): React.JSX.Element {
+
+
+
+
+
+
+
+export function officeStatusViewGroup(className?: string): {
+  className?: string;
+  style?: CSSProperties;
+  "data-office-status-view-group"?: "";
+} {
+  return className === undefined ? {} : { className };
+}
+
+export function OfficeStatusBar({ left, status, zoom, right, children, className, docked, portalTarget, ariaLive = "polite", style, testId, data }: OfficeStatusBarProps): React.JSX.Element {
   // Inside an editor's ScreenTip provider, the bar's buttons show the card.
   const screenTipRegion = useOfficeScreenTipRegion();
   const bar = (

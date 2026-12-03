@@ -1,4 +1,4 @@
-
+ 
 
 .mr-window-embed-card,
 .mr-window-embed-start,
@@ -71,7 +71,7 @@
   flex: 1 1 auto;
   background: var(--office-surface-muted, rgba(0, 0, 0, 0.03));
 }
-
+/* Locked (CONTRACTS 17.8): the running window under a pane that takes every click and says why */
 .mr-window-embed-shield {
   position: absolute;
   inset: 0;
@@ -167,7 +167,7 @@
   padding: 10px;
   color: var(--office-text-muted, #616161);
 }
-
+/* "AI window here" (CONTRACTS 17.1): what the window should do */
 .mr-window-ai__field {
   box-sizing: border-box;
   width: 100%;
@@ -206,7 +206,8 @@
   opacity: 0.5;
   cursor: default;
 }
-
+/* A window over its picture on a slide (CONTRACTS 17.6): the host's box, no layer of its own
+   (the show keeps ink and the laser above it) */
 .mr-window-slide-overlay {
   position: absolute;
   inset: 0;
@@ -222,7 +223,7 @@
   height: 100%;
 }
 
-
+ 
 .mr-window-ai__existing {
   display: flex;
   flex-direction: column;
@@ -238,7 +239,7 @@
   overflow-y: auto;
 }
 
-
+ 
 .mr-window-embed-poster {
   position: absolute;
   inset: 0;
@@ -249,7 +250,7 @@
   pointer-events: none;
   z-index: 1;
 }
-
+ 
 .mr-window-confirm__backdrop {
   opacity: 0;
   transition: opacity 180ms ease;
@@ -288,7 +289,7 @@
     transition: none;
   }
 }
-
+ 
 .mr-window-embed-note {
   display: flex;
   align-items: center;
@@ -326,7 +327,7 @@
   }
 }
 
-
+ 
 .mr-window-embed-beyond {
   position: absolute;
   left: 8px;
@@ -376,7 +377,7 @@
   .mr-window-embed-beyond { animation: none; }
 }
 
-
+ 
 .mr-window-chooser--grid {
   width: min(720px, calc(100vw - 48px));
   max-height: min(640px, calc(100vh - 80px));

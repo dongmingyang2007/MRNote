@@ -13,7 +13,7 @@ const reaches = new Map<string, number>();
 /** The sidebar's reach from the window's left edge, in screen pixels; null when it goes. */
 export function publishCanvasCoveredLeft(
   px: number | null,
-  source: "sidebar" | "drawer" = "sidebar",
+  source: "sidebar" | "drawer" | "inbox" = "sidebar",
 ): void {
   if (typeof document === "undefined") return;
   if (px === null) reaches.delete(source);
@@ -48,4 +48,22 @@ export function canvasSidebarCoveredLeft(
   if (!viewport || sidebar <= 0) return 0;
   const reach = sidebar - viewport.getBoundingClientRect().left;
   return Math.max(0, Math.min(reach, viewport.clientWidth / 2));
+}
+
+
+
+
+
+
+
+
+
+export function canvasCoveredBottom(viewport: Element | null | undefined): number {
+  const value = Number.parseFloat(viewport?.getAttribute("data-covered-bottom") || "0");
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+export function canvasCoveredTop(viewport: Element | null | undefined): number {
+  const value = Number.parseFloat(viewport?.getAttribute("data-covered-top") || "0");
+  return Number.isFinite(value) && value > 0 ? value : 0;
 }

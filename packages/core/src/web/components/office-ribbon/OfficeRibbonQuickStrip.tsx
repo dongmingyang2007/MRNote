@@ -1,30 +1,9 @@
 "use client";
-
 /*!
  * MR Office - https://mroffice.ai
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-/**
- * The ribbon title-row quick cluster — ONE implementation of the
- * fold-behind-"⋯" behaviour that the document, spreadsheet and presentation
- * ribbons each used to carry as a private copy (the drift between those
- * copies is exactly how the three editors ended up with three different
- * top-bar formats).
- *
- * Contract shared by every editor:
- * - `children` is the always-visible head — undo/redo (plus any pinned
- *   editor-specific toggle) stays inline at any width.
- * - `tail` is the collapsible run, in the product-wide order:
- *   save status · save · import · editor tools · print · export (last).
- * - `overflowOnlyTail` is never rendered inline. It mounts only inside the
- *   existing flyout while that flyout is open, for editor commands that must
- *   remain available without becoming permanent title-row chrome.
- * - `alwaysOverflow` parks the tail behind an "⋯" trigger whose flyout
- *   dismisses on outside pointerdown and Escape. The cluster is the same at
- *   every window width: a row too narrow for it scrolls sideways.
- */
-
 import {
   createContext,
   useCallback,
@@ -421,7 +400,10 @@ export function OfficeRibbonQuickStrip({
         aria-hidden="true"
         style={{ display: "none" }}
       />
-      {(alwaysOverflow && hasTail) || hasOverflowOnlyTail ? (
+      {
+
+}
+      {((alwaysOverflow && hasTail) || hasOverflowOnlyTail) ? (
         <div
           className={classes("note-editor-ribbon-quick__more", styles.more)}
           ref={moreRef}

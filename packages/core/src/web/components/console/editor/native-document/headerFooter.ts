@@ -305,6 +305,38 @@ export function resolvePageBandsWithOddEven(
   return { header: normalHeader, footer: normalFooter };
 }
 
+/**
+ * The paged view's plain text bands are CSS chrome painted on every sheet
+ * (`--sheet-header-text` / `--sheet-footer-text`, note-editor.css). With
+ * Different First Page on, the first sheet shows the first-page header and
+ * footer instead (empty by default: Word's bare title page, where a cover or
+ * a masthead picture sits), as {@link resolvePageBands} and the DOCX export's
+ * w:titlePg do; the page number keeps its own visibility rule.
+ *
+ * Returns the first sheet's variables, or null when the plain chrome does not
+ * resolve the first page: the option is off, per-section bands or the rich
+ * story paint the bands, or the first-page text carries PAGE-field tokens
+ * (those are painted per sheet by the band overlay). Null leaves the surface
+ * exactly as it was. PURE.
+ */
+export function plainFirstPageBandVars(
+  firstPage: FirstPageConfig,
+  bands: { sectionBands: boolean; richFooter: boolean },
+): Record<"--sheet-first-header-text" | "--sheet-first-footer-text" | "--sheet-first-footer-lead", string> | null {
+  if (!firstPage.differentFirstPage || bands.sectionBands) return null;
+  const header = firstPage.firstPageHeader ?? "";
+  // A rich footer story owns the footer's words; only the page number is CSS.
+  const footer = bands.richFooter ? "" : firstPage.firstPageFooter ?? "";
+  if (bandHasFieldTokens(header) || bandHasFieldTokens(footer)) return null;
+  return {
+    "--sheet-first-header-text": cssBandString(header),
+    "--sheet-first-footer-text": cssBandString(footer),
+    // The page number is its own line under the footer's words (the rule for
+    // the other sheets), or the whole footer when the first page has none.
+    "--sheet-first-footer-lead": cssBandString(footer ? `${footer}\n` : ""),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // RICH bands (Word letterhead parity): paragraph runs + pictures + mini
 // tables for header/footer parts the plain text band cannot express. The

@@ -2210,6 +2210,39 @@
   transform: rotate(270deg) translateX(-100%);
 }
 
+/* The words of a page held for Save (imported with AutoSave off), over its
+   picture (PdfHeldPageTextLayer): laid out as a text layer's are, selected
+   and copied, never marked -- the page is not in the file yet. */
+.pdf-viewer__held-text-layer {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0.25;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  user-select: text;
+  -webkit-user-select: text;
+  z-index: 1;
+}
+
+.pdf-viewer__held-text-layer span {
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  color: transparent;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pdf-viewer__held-text-layer ::selection {
+  background: var(--console-accent, #0d9488);
+}
+
 /* Text a switched-off layer draws is not on the page the reader sees: it is
    neither selected nor hit (user audit PDF 0036). */
 .pdf-viewer__text-layer [data-pdf-hidden-layer] {
@@ -4993,6 +5026,34 @@ textarea[data-pdf-native-text-format-preview="true"] + [data-office-inactive-sel
   border-radius: 0;
 }
 
+ 
+.pdf-viewer[data-pdf-read-view="true"] .pdf-viewer__office-ribbon,
+.pdf-viewer[data-pdf-read-view="true"] .pdf-viewer__navigation-rail,
+.pdf-viewer[data-pdf-read-view="true"] .pdf-viewer__thumbnails,
+.pdf-viewer[data-pdf-read-view="true"] .pdf-viewer__outline,
+.pdf-viewer[data-pdf-read-view="true"] .pdf-viewer__docsearch,
+.pdf-viewer[data-pdf-read-view="true"] .pdf-viewer__annotations,
+.pdf-viewer[data-pdf-read-view="true"] .pdf-viewer__task-pane.office-dialog.office-dialog {
+  display: none;
+}
+
+/* The task panes that are not the reader's own children by class: the docks
+   inside the reader (the object-graph pane, Format Shape) and, beside the
+   reader in the page window, the comments column. Seen on the shared stack:
+   with the comments pane open, Read Mode left it on screen and in the Tab
+   order. */
+.pdf-viewer[data-pdf-read-view="true"] [data-office-task-pane-overlay],
+.pdf-page-window__body:has(.pdf-viewer[data-pdf-read-view="true"]) > .pdf-page-window__side {
+  display: none;
+}
+
+ 
+[data-mr-comment-pick="true"] [data-mr-comment-id] {
+  cursor: pointer;
+  outline: 2px solid color-mix(in srgb, var(--office-accent, #0f766e) 70%, transparent);
+  outline-offset: 1px;
+}
+
 /* Transient confirmation toast for the snapshot copy. */
  
 .pdf-viewer__feedback-host > span,
@@ -6305,4 +6366,68 @@ textarea[data-pdf-native-text-format-preview="true"] + [data-office-inactive-sel
 .pdf-viewer__reflow-more { display: block; margin: 0 auto; min-height: 44px; padding: 0 16px; border: 1px solid #d0d7de; border-radius: 8px; background: #fff; font: inherit; font-size: 15px; }
 @media (prefers-color-scheme: dark) {
   .dark .pdf-viewer__reflow, :root[data-theme="dark"] .pdf-viewer__reflow { background: #111418; color: #e6e8eb; }
+}
+
+/* A cover only hides what is under it: said beside the shape's commands for
+   as long as one is selected, with the way to the tool that removes. */
+.pdf-viewer__visual-mask-notice {
+  display: flex;
+  /* Gives way in a narrow window before it runs past the ribbon's edge. */
+  flex: 0 1 300px;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-width: 190px;
+  margin-inline: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #92400e;
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: normal;
+}
+.pdf-viewer__visual-mask-notice-action {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid rgba(146, 64, 14, 0.4);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pdf-viewer__visual-mask-notice-action:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.2);
+}
+.pdf-viewer__visual-mask-notice-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:is(.dark, [data-theme="dark"]) .pdf-viewer__visual-mask-notice {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+
+/* A page the reader shows that the file does not hold yet (a copy, a blank,
+   a page held for Save), in the thumbnail rail: its picture, its number and
+   that it is not saved. */
+.pdf-viewer__thumb-item--pending .pdf-viewer__thumb-canvas {
+  border-style: dashed;
+}
+.pdf-viewer__thumb-unsaved {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #92400e;
+  font-size: 0.625rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+:is(.dark, [data-theme="dark"]) .pdf-viewer__thumb-unsaved {
+  color: #fcd34d;
 }

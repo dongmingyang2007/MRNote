@@ -29,7 +29,7 @@ import {
 } from "../../../../lib/office-float-anchor";
 
 import { documentShapeRelativeHeight } from "../../../../lib/document-shapes";
-import { floatHostParagraphAnchor } from "./floatingTextBoxLayout";
+import { floatHostParagraphAnchor } from "./floatHostParagraph";
 
 /** Word's default Square wrap distance beside the picture: 0.125 inch. */
 const DEFAULT_SIDE_DIST_EMU = 114300;

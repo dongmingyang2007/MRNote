@@ -23,6 +23,7 @@ import {
 } from "@mrnote/core/web/lib/presentation-text-buttons.ts";
 import type { DeckTheme } from "@mrnote/core/web/lib/presentation-theme.ts";
 import { designPxToPoints } from "@mrnote/core/web/lib/presentation/text-units.ts";
+import { UNSIZED_BODY_TEXT_PX } from "./presentation-unsized-text";
 
 /** PowerPoint's size for words no level of their chain sizes. */
 const POWERPOINT_UNSIZED_TEXT_PT = 18;
@@ -68,6 +69,6 @@ export function presentationHomeFallbackSizePt(
   const px =
     typeof resolved.fontSize === "number"
       ? resolved.fontSize
-      : emptyPlaceholderFontSize(block, slide.layout) ?? placeholderStageFontSize(block, slide.layout) ?? 17;
+      : emptyPlaceholderFontSize(block, slide.layout) ?? placeholderStageFontSize(block, slide.layout) ?? UNSIZED_BODY_TEXT_PX;
   return designPxToPoints(px);
 }

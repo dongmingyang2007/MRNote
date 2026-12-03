@@ -74,3 +74,31 @@ export function firstFittingAutofitStep(
   }
   return steps[steps.length - 1]!;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function autofitTrailingBlankRows(paragraphs: unknown): number {
+  if (!Array.isArray(paragraphs)) return 0;
+  const words = (paragraph: unknown): string => {
+    if (typeof paragraph !== "object" || paragraph === null) return "";
+    const runs = (paragraph as { runs?: unknown }).runs;
+    if (Array.isArray(runs) && runs.length > 0) {
+      return runs.map((run) => (typeof run === "object" && run !== null && typeof (run as { text?: unknown }).text === "string" ? (run as { text: string }).text : "")).join("");
+    }
+    const text = (paragraph as { text?: unknown }).text;
+    return typeof text === "string" ? text : "";
+  };
+  let count = 0;
+  for (let index = paragraphs.length - 1; index > 0 && !words(paragraphs[index]); index -= 1) count += 1;
+  return count;
+}

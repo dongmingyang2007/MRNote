@@ -1,5 +1,19 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useSyncExternalStore, type CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 
@@ -66,7 +80,9 @@ export function BoardDrawRibbon(props: {
       style={place}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      {/* */}
+      {
+
+}
       <div className={`${styles.drawRibbonShell} pdf-office-ribbon-shell`}>
         <div className={`${styles.drawRibbonSkin} office-ribbon-skin`}>
           <PdfRibbonFitContext.Provider value={fit.collapsed}>

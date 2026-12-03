@@ -121,7 +121,15 @@ export function PdfRibbonGroupFlyout({
     const view = document.documentElement.clientWidth;
     const left = Math.max(4, Math.min(anchor.left, view - origin.width - 4));
     panel.style.left = `${(left - origin.left) / scale}px`;
-    panel.style.top = `${(anchor.bottom + 2 - origin.top) / scale}px`;
+    // Under its button; over it when the band stands at the bottom of the
+    
+    
+    const viewHeight = document.documentElement.clientHeight;
+    const below = anchor.bottom + 2;
+    const top = below + origin.height > viewHeight - 4 && anchor.top - 2 - origin.height >= 4
+      ? anchor.top - 2 - origin.height
+      : below;
+    panel.style.top = `${(top - origin.top) / scale}px`;
     panel.style.visibility = "visible";
   }, [open, host]);
 

@@ -467,7 +467,10 @@ export default function VersionHistoryPanel({
           const kept = await readPageSaveHold(scope.pageId, hold.id, scope.controller.signal);
           if (!isCurrentAction(scope)) return;
           if (!kept?.content_json || typeof kept.content_json !== "object") throw new Error("");
-          if (how === "open") {
+          // A room's changes kept as its updates (they could not be read as
+          // the page's content, page_room_fold): no page to open, the file.
+          const roomUpdates = (kept.content_json as { type?: unknown }).type === "mrnote.page-room-updates.v1";
+          if (how === "open" && !roomUpdates) {
             try {
               await host.onOpenAsPage(kept.content_json, kept.created_at ?? hold.created_at);
             } catch {
@@ -597,7 +600,7 @@ export default function VersionHistoryPanel({
           }}
         >
           <span style={{ minWidth: 0, flex: "1 1 auto" }}>
-            {t("versions.changesToMerge", { time: heldTime(hold.created_at) })}
+            {t(hold.origin === "room" ? "versions.changesToMergeFromRoom" : "versions.changesToMerge", { time: heldTime(hold.created_at) })}
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto", flex: "0 0 auto" }}>
             <button

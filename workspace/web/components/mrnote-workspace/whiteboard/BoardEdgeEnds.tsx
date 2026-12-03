@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useBoardEdges, type BoardEdgeEnd } from "@/lib/mrnote-workspace/whiteboard/board-edges";
 
 /** The end's drawing in a 12 x 12 box, its tip at (12, 6). */
@@ -57,7 +60,7 @@ export function EdgeEndMarker({ id, end, color, width, start }: { id: string; en
 
 /** An end drawn as it stands on a line, for menus (a short line and its end), size px wide. */
 export function EndGlyph({ end, size = 44, start = false }: { end: BoardEdgeEnd; size?: number; start?: boolean }) {
-
+  
   // nearly half the glyph's width
   return (
     <svg viewBox="0 -2 30 16" width={size} height={(size * 16) / 30} aria-hidden="true" overflow="visible" style={start ? { transform: "scaleX(-1)" } : undefined}>

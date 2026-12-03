@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "カスタム",
  "zoom.levels": "ズーム倍率",
+ "webBuild.staleTitle": "サイトが更新されました",
+ "webBuild.reload": "ページを再読み込み",
  "dialog.close": "閉じる",
  "toast.close": "通知を閉じる",
  "button.confirm": "OK",

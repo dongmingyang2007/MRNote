@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { CSSProperties } from "react";
 
 import { officeWordArtRecipe } from "@/lib/office-wordart-gallery";
@@ -96,7 +100,7 @@ export function textBoxPaint(element: BoardElement): CSSProperties | undefined {
   const format = textBoxFormat(element);
   // the ribbon's and the dock's galleries are PowerPoint's twenty (`ppt-wordart-<n>`, the default Office theme); a box
   // styled from the earlier fifteen keeps its look (officeWordArtRecipe reads both). Looking in the fifteen alone
-
+  
   const recipe = format.wordArt ? officeWordArtRecipe(format.wordArt) ?? undefined : undefined;
   const ownFill = typeof d.text_fill === "string" ? d.text_fill : null;
   const ownOutline = typeof d.text_outline === "string" ? d.text_outline : null;

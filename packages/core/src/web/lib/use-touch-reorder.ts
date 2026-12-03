@@ -93,7 +93,26 @@ export interface TouchReorderOptions {
   mouse?: boolean;
   /** Set false to attach nothing. */
   enabled?: boolean;
+  /**
+   * The lifted items were let go outside the list (over another window, say):
+   * the host may take them there (a reference to a slide dropped into a
+   * document). Without it, letting go outside the list does what it always
+   * did. While the pointer is outside, the place-in-the-list mark is hidden
+   * and a small tag with the item's name follows the pointer.
+   */
+  onDropOutside?: (drop: TouchReorderOutsideDrop) => void;
 }
+
+export interface TouchReorderOutsideDrop {
+  readonly ids: readonly string[];
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly source: "touch" | "mouse";
+}
+
+/** How far (px) past the list's edge the pointer is before it counts as outside. */
+export const TOUCH_REORDER_OUTSIDE_PX = 24;
+const CARRY_TEST_ID = "touch-reorder-carry";
 
 /** Distance (px) from the scrolling edge where auto-scroll begins. */
 export const TOUCH_REORDER_EDGE_PX = 48;
@@ -236,7 +255,58 @@ export function attachTouchReorder(
     drop: { id: string; position: TouchReorderPosition } | null;
     frame: number | null;
     indicator: HTMLDivElement;
+    /** The pointer is outside the list and the host takes drops there. */
+    outside: boolean;
+    carry: HTMLDivElement | null;
   } | null = null;
+
+  /** Outside the list, with a host that takes drops there: the tag that follows the pointer. */
+  const paintOutside = (): boolean => {
+    if (!drag) return false;
+    const box = container.getBoundingClientRect();
+    const outside =
+      Boolean(read().onDropOutside) &&
+      (drag.lastX < box.left - TOUCH_REORDER_OUTSIDE_PX ||
+        drag.lastX > box.right + TOUCH_REORDER_OUTSIDE_PX ||
+        drag.lastY < box.top - TOUCH_REORDER_OUTSIDE_PX ||
+        drag.lastY > box.bottom + TOUCH_REORDER_OUTSIDE_PX);
+    drag.outside = outside;
+    if (!outside) {
+      drag.carry?.remove();
+      drag.carry = null;
+      container.removeAttribute("data-touch-reorder-outside");
+      return false;
+    }
+    container.setAttribute("data-touch-reorder-outside", "true");
+    if (!drag.carry) {
+      const carry = document.createElement("div");
+      carry.setAttribute("data-testid", CARRY_TEST_ID);
+      carry.setAttribute("aria-hidden", "true");
+      carry.textContent = drag.lifted[0]?.getAttribute("aria-label") ?? "";
+      Object.assign(carry.style, {
+        position: "fixed",
+        pointerEvents: "none",
+        zIndex: "2147483000",
+        maxWidth: "240px",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+        padding: "4px 8px",
+        borderRadius: "6px",
+        font: "12px/16px system-ui, sans-serif",
+        color: "#ffffff",
+        background: "var(--office-accent, #c43e1c)",
+        boxShadow: "0 4px 14px rgb(0 0 0 / 24%)",
+      });
+      document.body.appendChild(carry);
+      drag.carry = carry;
+    }
+    drag.carry.style.left = `${drag.lastX + 14}px`;
+    drag.carry.style.top = `${drag.lastY + 14}px`;
+    drag.drop = null;
+    drag.indicator.style.display = "none";
+    return true;
+  };
 
   const paintLifted = () => {
     if (!drag) return;
@@ -254,6 +324,7 @@ export function attachTouchReorder(
 
   const paintIndicator = () => {
     if (!drag) return;
+    if (paintOutside()) return;
     const options = read();
     const orientation = options.orientation ?? "vertical";
     const moving = new Set(drag.ids);
@@ -324,6 +395,8 @@ export function attachTouchReorder(
       element.removeAttribute("data-touch-reorder-lifted");
     }
     drag.indicator.remove();
+    drag.carry?.remove();
+    container.removeAttribute("data-touch-reorder-outside");
     container.removeAttribute("data-touch-reordering");
     drag = null;
   };
@@ -405,6 +478,8 @@ export function attachTouchReorder(
             drop: null,
             frame: null,
             indicator,
+            outside: false,
+            carry: null,
           };
           paintLifted();
           options.onLift?.(id);
@@ -432,6 +507,15 @@ export function attachTouchReorder(
           endDrag();
           gesture = null;
           releaseTouch();
+          if (moved && current?.outside) {
+            read().onDropOutside?.({
+              ids: current.ids,
+              clientX: current.lastX,
+              clientY: current.lastY,
+              source: mouse ? "mouse" : "touch",
+            });
+            return;
+          }
           if (!moved || !current?.drop) return;
           read().onReorder({
             ids: current.ids,

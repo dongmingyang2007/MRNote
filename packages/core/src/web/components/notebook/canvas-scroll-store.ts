@@ -8,6 +8,13 @@ import { useSyncExternalStore } from "react";
 export interface CanvasScrollPosition {
   readonly left: number;
   readonly top: number;
+  
+
+
+
+
+
+  readonly zoom?: number;
 }
 
 export interface CanvasScrollStore {
@@ -23,8 +30,8 @@ export function createCanvasScrollStore(): CanvasScrollStore {
   return {
     get: () => current,
     set(next) {
-      if (next.left === current.left && next.top === current.top) return;
-      current = { left: next.left, top: next.top };
+      if (next.left === current.left && next.top === current.top && next.zoom === current.zoom) return;
+      current = next.zoom === undefined ? { left: next.left, top: next.top } : { left: next.left, top: next.top, zoom: next.zoom };
       for (const listener of [...listeners]) listener();
     },
     subscribe(listener) {

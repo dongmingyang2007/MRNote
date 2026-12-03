@@ -1098,14 +1098,20 @@ export function pivotLiveSource(
     };
   }
   if (!config || !sourceSheet) return null;
-  const range = pivotLiveSourceRange(config, sourceSheet.dataTables);
-  if (!range) return null;
+  const sourceRange = pivotLiveSourceRange(config, sourceSheet.dataTables);
+  if (!sourceRange) return null;
   const evaluator = evaluatorFor(sourceSheet.name || sourceSheet.id);
   const sourceSpill = buildSpillOverlay(
     sourceSheet.cells,
     coveredCells(normalizeMerges(sourceSheet.merges)),
     evaluator,
   );
+  // A whole-column source (Table!A1:K1048576) is read to one blank row below
+  // its data, as the grid's report and the PivotChart read it
+  // (pivotSourceRowsRead): reading every row of it on each entry held the
+  
+  // never returned).
+  const range = pivotSourceRowsRead(sourceRange, sourceSheet, sourceSpill);
   const matrix: string[][] = [];
   const scalarMatrix: PivotNativeScalarMatrix = [];
   for (let r = range.r1; r <= range.r2; r += 1) {

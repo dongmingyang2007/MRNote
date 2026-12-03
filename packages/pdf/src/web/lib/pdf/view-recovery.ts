@@ -18,10 +18,16 @@ import {
 } from "./invert-filter";
 import {
   PDF_DEFAULT_VIEW_MODE,
+  PDF_FIT_MODES,
   PDF_VIEW_MODES,
   clampScale,
+  type PdfFitMode,
   type PdfViewMode,
 } from "./view-modes";
+
+function isPdfFitMode(value: unknown): value is PdfFitMode {
+  return typeof value === "string" && (PDF_FIT_MODES as readonly string[]).includes(value);
+}
 
 export interface PdfViewRecoverySnapshot {
   version: 1;
@@ -32,6 +38,13 @@ export interface PdfViewRecoverySnapshot {
   /** Absolute container position; reused only for the exact same structure. */
   scrollTop: number;
   scale: number;
+  
+
+
+
+
+
+  fitMode?: PdfFitMode;
   viewMode: PdfViewMode;
   readMode: PdfReadMode;
   /** Source-page count, excluding locally inserted pages. */
@@ -47,6 +60,8 @@ export interface ResolvedPdfViewRecovery {
   /** Present only when the saved and live page structure match exactly. */
   scrollTop: number | null;
   scale: number;
+  /** The fit to arm and run again, or null for the stored zoom. */
+  fitMode: PdfFitMode | null;
   viewMode: PdfViewMode;
   readMode: PdfReadMode;
 }
@@ -274,6 +289,7 @@ export function normalizePdfViewRecoverySnapshot(
     visibleOrdinal,
     scrollTop,
     scale: clampScale(record.scale),
+    ...(isPdfFitMode(record.fitMode) ? { fitMode: record.fitMode } : {}),
     viewMode: record.viewMode as PdfViewMode,
     readMode: record.readMode,
     pageCount,
@@ -348,6 +364,7 @@ export function resolvePdfViewRecovery(
       : null,
     scrollTop: sameStructure ? snapshot.scrollTop : null,
     scale: clampScale(snapshot.scale),
+    fitMode: isPdfFitMode(snapshot.fitMode) ? snapshot.fitMode : null,
     viewMode: VIEW_MODE_SET.has(snapshot.viewMode)
       ? snapshot.viewMode
       : PDF_DEFAULT_VIEW_MODE,

@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Pielāgots",
  "zoom.levels": "Tālummaiņas līmeņi",
+ "webBuild.staleTitle": "Vietne ir atjaunināta",
+ "webBuild.reload": "Pārlādēt lapu",
  "dialog.close": "Aizvērt",
  "toast.close": "Aizvērt paziņojumu",
  "button.confirm": "Labi",

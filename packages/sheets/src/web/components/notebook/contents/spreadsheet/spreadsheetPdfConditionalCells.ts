@@ -55,6 +55,18 @@ function conditionalStyleOf(display: ConditionalDisplay): SpreadsheetPdfConditio
     out.underline = style.textDecoration.includes("underline");
     out.strikethrough = style.textDecoration.includes("line-through");
   }
+  // A rule's border prints as the grid draws it over the cell's own (R523-X16:
+  // a formula rule's top thin edge over A1:N107 marks each group's first row,
+  // 82 lines Windows Excel prints and the page printed none of).
+  if (style.borderEdges) {
+    const edges: NonNullable<SpreadsheetPdfConditionalStyle["borderEdges"]> = {};
+    for (const edge of ["top", "right", "bottom", "left"] as const) {
+      const line = style.borderEdges[edge];
+      if (!line || typeof line.style !== "string" || !line.style) continue;
+      edges[edge] = { style: line.style, ...(line.color && HEX.test(line.color) ? { color: line.color.toLowerCase() } : {}) };
+    }
+    if (Object.keys(edges).length) out.borderEdges = edges;
+  }
   return Object.keys(out).length ? out : undefined;
 }
 

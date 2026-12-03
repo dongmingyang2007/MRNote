@@ -4,7 +4,6 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { nativeNoteIdToken } from "./native-note-roundtrip";
-import { pdfLibParseSpeed } from "./pdf-lib-pacing";
 
 export type PdfManagedNoteSourceIdentity =
   | { readonly kind: "managed"; readonly id: string; readonly text: string | null }
@@ -33,8 +32,8 @@ export async function readManagedPdfTextNoteIdentities(
 ): Promise<PdfManagedNoteIdentityIndex | null> {
   if (!sourceBytes.byteLength || sourceBytes.byteLength > 134_217_728) return null;
   try {
-    const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFBool, PDFString, PDFHexString } = await import("pdf-lib");
-    const document = await PDFDocument.load(sourceBytes, { parseSpeed: pdfLibParseSpeed(), updateMetadata: false });
+    const { PDFName, PDFDict, PDFArray, PDFRef, PDFBool, PDFString, PDFHexString } = await import("pdf-lib");
+    const document = await (await import("./encrypted-guard")).loadPdfRefusingEncrypted(sourceBytes, { updateMetadata: false });
     if (document.isEncrypted || document.getPageCount() > 10_000) return null;
     const index = new Map<string, PdfManagedNoteSourceIdentity>();
     const claims = new Map<string, string[]>();
@@ -169,8 +168,8 @@ async function readManagedPdfIdentities(
   const namePrefix = `MRNote:${kindPrefix}`;
   if (!sourceBytes.byteLength || sourceBytes.byteLength > 134_217_728) return null;
   try {
-    const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFBool, PDFString, PDFHexString } = await import("pdf-lib");
-    const document = await PDFDocument.load(sourceBytes, { parseSpeed: pdfLibParseSpeed(), updateMetadata: false });
+    const { PDFName, PDFDict, PDFArray, PDFRef, PDFBool, PDFString, PDFHexString } = await import("pdf-lib");
+    const document = await (await import("./encrypted-guard")).loadPdfRefusingEncrypted(sourceBytes, { updateMetadata: false });
     if (document.isEncrypted || document.getPageCount() > 10_000) return null;
     const byRef = new Map<string, string>();
     const claims = new Map<string, number>();
@@ -268,8 +267,8 @@ export async function readManagedPdfAnnotationNames(
 ): Promise<ReadonlyMap<string, string> | null> {
   if (!sourceBytes.byteLength || sourceBytes.byteLength > 134_217_728) return null;
   try {
-    const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFString, PDFHexString } = await import("pdf-lib");
-    const document = await PDFDocument.load(sourceBytes, { parseSpeed: pdfLibParseSpeed(), updateMetadata: false });
+    const { PDFName, PDFDict, PDFArray, PDFRef, PDFString, PDFHexString } = await import("pdf-lib");
+    const document = await (await import("./encrypted-guard")).loadPdfRefusingEncrypted(sourceBytes, { updateMetadata: false });
     if (document.isEncrypted || document.getPageCount() > 10_000) return null;
     const byRef = new Map<string, string>();
     const claims = new Map<string, number>();

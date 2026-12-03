@@ -1,5 +1,20 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
@@ -29,7 +44,7 @@ export function ChatList({ notebookId }: { readonly notebookId: string }) {
   const [items, setItems] = useState<ConversationRow[] | null>(null);
   useEffect(() => {
     let live = true;
-
+    
     // earlier AI panel made go first, then the list (a refused tidy still lists)
     const notebook = encodeURIComponent(notebookId);
     apiPost(`/api/v1/mrnote-workspace/conversations/tidy?notebook_id=${notebook}`, {})
@@ -168,6 +183,7 @@ export function SidebarFootLate({ notebookId }: { readonly notebookId: string })
 export { InboxSidePanel } from "./InboxSidePanel";
 
 // ---- Quick Find: "Search or ask" -----------------------------------------------------------
+
 
 export { QuickFind } from "./QuickFind";
 

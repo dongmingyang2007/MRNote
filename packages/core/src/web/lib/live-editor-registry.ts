@@ -31,6 +31,8 @@ export type LiveContent = Record<string, unknown>;
 export interface LiveCell {
   readonly value?: string;
   readonly formula?: string;
+  /** The cell's own formatting, as far as a writer here reads it: its number format code (absent: General). */
+  readonly style?: { readonly numberFormat?: string };
 }
 
 export interface LiveSheet {
@@ -62,11 +64,16 @@ export interface LiveSpreadsheetEditor {
    * and the values store reads it (the window's backgroundCalculation
    * settledView barrier); false when the source moved on or it failed. */
   calculated?(): Promise<boolean>;
-  /** Values typed into cells of one sheet, as the formula bar enters them
-   * (``asTyped``: "50%", dates and numbers read as Excel reads them typed;
-   * "=…" is a formula), committed as one undoable step of the window's own
-   * commit (history, collaboration room, autosave). */
-  writeCells(sheetId: string, writes: readonly { row: number; col: number; value: string }[], asTyped: boolean): LiveWriteOutcome;
+  
+
+  refreshPivots?(touched?: { sheetId: string; r1: number; c1: number; r2: number; c2: number }): number;
+  
+
+
+
+
+
+  writeCells(sheetId: string, writes: readonly { row: number; col: number; value: string; numberFormat?: string }[], asTyped: boolean): LiveWriteOutcome;
   /** A new sheet after the last (the window's Insert Sheet), named ``name``
    * when given; null when the workbook refused it. */
   addSheet(name?: string): { id: string; name: string } | null;
@@ -80,8 +87,9 @@ export interface LiveSpreadsheetEditor {
   /** The workbook's sheets after one command (the same sheets, the changed
    * ones replaced), committed as one undoable step of the window's own commit
    * (commitSheets: history, collaboration room, autosave). A whole-line edit
-   * also travels to collaborators as the ribbon's does. */
-  commitWorkbook?(sheets: readonly LiveContent[], lineEdit?: LiveLineEdit): LiveWriteOutcome;
+   * also travels to collaborators as the ribbon's does; several (one step deleting several runs of rows) travel in
+   * the order given, each placed as it was after the ones before it. */
+  commitWorkbook?(sheets: readonly LiveContent[], lineEdit?: LiveLineEdit | readonly LiveLineEdit[]): LiveWriteOutcome;
   /** The sheet tab commands (Rename, Delete, Hide / Unhide), as the tab menu
    * runs them: Protect Workbook and the window's own notices included. */
   renameSheet?(sheetId: string, name: string): LiveWriteOutcome;
@@ -91,9 +99,61 @@ export interface LiveSpreadsheetEditor {
   activateSheet?(sheetId: string): boolean;
   /** Select a range (0-based, its sheet opened), as Go To selects one. */
   select?(sheetId: string, rect: { r1: number; c1: number; r2: number; c2: number }): boolean;
+  
+
+
+  selectQuietly?(sheetId: string, rect: { r1: number; c1: number; r2: number; c2: number }): boolean;
+  
+
+
+
+
+  holdFormulaBar?(hold: { blank: boolean; readOnly?: boolean; onLeave?: () => void } | null): void;
+   
+  undo?(): void;
+  redo?(): void;
+  
+
+  viewMode?(): string;
+  setViewMode?(mode: "normal" | "pageLayout" | "pageBreakPreview"): boolean;
+  
+
+  openCreateTable?(): boolean;
+  createTableOpen?(): boolean;
+  
+
+
+
+
+  rangePicture?(sheetId: string, rect: { r1: number; c1: number; r2: number; c2: number }, scale: number): { key: string; width: number; height: number; src: string | null } | null;
+  
+
+
+  holdsUnsavedChanges?(): boolean;
   /** Insert > Pictures > This Device with this picture, over the selected
    * cell of the open sheet as that command places it; false when refused. */
   insertPicture?(file: File): boolean;
+  
+
+  selectChart?(sheetId: string, chartId: string): boolean;
+  
+
+
+  saveState?(): string;
+  saveNow?(): Promise<boolean>;
+  
+
+
+
+  saveHealth?(): { state: "saved" | "saving" | "unsaved" | "save-failed"; reason: string | null; message: string | null };
+  /** The window's own Retry of a held or failed save (its banner's). True once nothing is left unsaved. */
+  retrySave?(): Promise<boolean>;
+  
+
+  escapeActs?(): boolean;
+  
+
+  focusSelection?(): boolean;
 }
 
 /** Whole rows or columns inserted or deleted (lib/collab/workbook-line-edits). */
@@ -122,6 +182,9 @@ export interface LiveCommandWorkbook {
   readonly partialSheetIds: readonly string[];
   /** Sheets read in tiles, whose rows and columns only the server moves. */
   readonly tiledSheetIds: readonly string[];
+  /** The save of the page (its `content_version`) the window's workbook stands on: what a reading of it is
+   * dated by where the server may have changed the workbook since (a table's schema reported to its collection). */
+  readonly contentVersion?: number | null;
   /** Who a comment is written by: the person in this window. */
   readonly commentAuthor: { readonly name: string; readonly id: string | null };
 }
@@ -141,6 +204,21 @@ export interface LivePresentationEditor {
   goToSlide(index: number): boolean;
   /** The shapes (block ids) selected on the slide shown. */
   selectedShapeIds?(): readonly string[];
+  
+
+  selectShapes?(shapeIds: readonly string[]): boolean;
+  
+
+  presentFrom?(index: number): boolean;
+   
+  root?(): HTMLElement | null;
+   
+  setInkTool?(tool: "pen" | "pencil" | "highlighter" | "eraser" | "off"): void;
+  
+
+  renameSectionAt?(startSlideId: string, name: string): boolean;
+   
+  inkTool?(): "pen" | "pencil" | "highlighter" | "eraser" | "off";
   /** A number that changes whenever the deck's content does (anyone's edit, Undo). */
   generation?(): number;
 }

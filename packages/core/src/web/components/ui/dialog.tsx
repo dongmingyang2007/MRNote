@@ -12,6 +12,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { RemoveScroll } from "react-remove-scroll";
 import { useTranslations } from "../../../host/next-intl";
 
+import { heldCentredTopRef } from "../../lib/centred-layer-top";
 import { cn } from "../../lib/utils";
 import { DOCUMENT_FLAGS, holdDocumentFlag } from "../../lib/document-flag";
 import { usePortalLayer } from "./portal-host";
@@ -268,13 +269,20 @@ const DialogContent = React.forwardRef<
     // The content node, for the scrim's scroll lock to leave scrolling
     // inside it free (Radix's overlay read the same node from its context).
     const contentRef = React.useRef<HTMLDivElement | null>(null);
+    // A centred card keeps its top edge while its height changes (rows that
+    // load after it opens, a filtered list): it lengthens downwards instead
+    // of jumping by half of each change (lib/centred-layer-top.ts).
+    // (One hold per mounted node: a new forwarded ref detaches and re-attaches
+    // the same node within one commit, which must not centre it again.)
+    const holdTop = React.useMemo(() => heldCentredTopRef(), []);
     const setContentRef = React.useCallback(
       (node: HTMLDivElement | null) => {
+        holdTop(node);
         contentRef.current = node;
         if (typeof ref === "function") ref(node);
         else if (ref) ref.current = node;
       },
-      [ref],
+      [ref, holdTop],
     );
     // iPad: scrolling a dialog closes its keyboard instead of being pulled
     // back to the focused field.

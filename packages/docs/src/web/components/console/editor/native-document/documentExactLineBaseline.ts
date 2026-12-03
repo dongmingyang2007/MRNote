@@ -4,6 +4,7 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { mergedRanges } from "@mrnote/core/web/components/console/editor/native-document/touchedTextblocks.ts";
+import { carryMovedBlockDecorations, isLedgerMove, movedBlockCarryOn } from "@mrnote/core/web/components/console/editor/native-document/paged/movedBlockDecorations.ts";
 import { ptToPx } from "@mrnote/core/web/lib/office-units.ts";
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -223,9 +224,16 @@ export const DocumentExactLineBaseline = Extension.create({
         key: exactLineBaselineKey,
         state: {
           init: () => DecorationSet.empty,
-          apply: (transaction, previous) =>
-            (transaction.getMeta(exactLineBaselineKey) as DecorationSet | undefined) ??
-            previous.map(transaction.mapping, transaction.doc),
+          apply: (transaction, previous) => {
+            const measured = transaction.getMeta(exactLineBaselineKey) as DecorationSet | undefined;
+            if (measured) return measured;
+            const mapped = previous.map(transaction.mapping, transaction.doc);
+            // A paragraph the page ledger moved keeps its shift at its new
+            // place: not drawn a frame on the browser's baseline.
+            return isLedgerMove(transaction) && movedBlockCarryOn()
+              ? carryMovedBlockDecorations(transaction, previous, mapped).set
+              : mapped;
+          },
         },
         props: { decorations: (state) => exactLineBaselineKey.getState(state) },
         view(view) {

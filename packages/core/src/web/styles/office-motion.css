@@ -337,6 +337,21 @@
   pointer-events: none;
 }
 
+/* Content still on its way under content already shown (a workbook's rows
+   still being imported): a soft band sweeping across the area it will fill,
+   on the settle shimmer's keyframes. The host places and sizes it. */
+.office-pending-rows {
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--text, #111827) 3%, transparent) 0%,
+    color-mix(in srgb, var(--text, #111827) 8%, transparent) 50%,
+    color-mix(in srgb, var(--text, #111827) 3%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  animation: office-settle-shimmer 1.6s ease-in-out infinite;
+}
+
 /* Locate: lib/page-locate.ts revealLocatedElement marks the target with the
    `is-located` class or, for a React-owned node whose className a re-render
    would reset, with data-located="true". */
@@ -379,6 +394,7 @@
   .office-rise-in,
   .office-surface-enter,
   .office-settle-shimmer::before,
+  .office-pending-rows,
   [data-office-chrome-reveal] {
     animation: none;
   }

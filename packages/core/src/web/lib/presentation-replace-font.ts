@@ -203,7 +203,12 @@ export function collectDeckFonts<S extends { blocks?: unknown[] }>(
     // cell) is the cell's own `fontFamily` (PPT-B379).
     if (typeof rec.fontFamily === "string") add(rec.fontFamily);
     if (Array.isArray(rec.runs)) {
-      for (const run of rec.runs) add(styleFont((run as { style?: unknown })?.style));
+      for (const run of rec.runs) {
+        const style = (run as { style?: unknown })?.style;
+        add(styleFont(style));
+        // The faces its East Asian / complex-script words draw from (reading row 1053).
+        for (const face of scriptFacesOf(style)) add(face);
+      }
     }
   };
   for (const slide of slides) {
@@ -223,7 +228,18 @@ export function collectDeckFonts<S extends { blocks?: unknown[] }>(
   return [...fonts.values()].sort();
 }
 
+/** The script faces a run style states (`scriptFaces`, reading row 1053). */
+function scriptFacesOf(style: unknown): string[] {
+  const faces = style && typeof style === "object" ? (style as { scriptFaces?: unknown }).scriptFaces : undefined;
+  return faces && typeof faces === "object" && !Array.isArray(faces)
+    ? Object.values(faces as Record<string, unknown>).filter((face): face is string => typeof face === "string" && face !== "")
+    : [];
+}
+
 function swapStyle(style: unknown, from: string, to: string, literalOnly = false): unknown {
+  // The Latin face alone moves, as PowerPoint's Fonts.Replace writes `a:latin`
+  // and leaves `a:ea` / `a:cs` (truth probe replacefont): a run's script
+  // faces (`scriptFaces`, reading row 1053) stay as they are.
   const font = styleFont(style);
   if (literalOnly && style && typeof style === "object" && (style as { themeFontRole?: unknown }).themeFontRole) {
     return style;

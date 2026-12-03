@@ -64,6 +64,12 @@ export function setPrintedCellScripts(on: boolean): void {
   printedScripts = on;
 }
 
+/** The scale a superscript or subscript run is drawn at against its own
+ * stated size (scriptBaselineCss). */
+export function cellScriptFontScale(): number {
+  return printedScripts ? PRINTED_SCRIPT_FONT_SCALE : SPREADSHEET_SCRIPT_FONT_SCALE;
+}
+
 /** The underline a cell wears, or null when it has none. */
 export function cellUnderlineKind(style: EffectStyle): SpreadsheetUnderlineKind | null {
   if (style?.underline !== true) return null;

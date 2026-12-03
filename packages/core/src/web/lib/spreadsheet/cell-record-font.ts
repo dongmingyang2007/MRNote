@@ -53,6 +53,11 @@ export function dropRecordFontOverridden(
   if ("fontFamily" in patch && !("fontRecord" in patch) && patch.fontFamily !== previous?.fontFamily) {
     delete style.fontRecord;
   }
+  // A colour of the cell's own: the record's ink is that colour, no longer
+  // automatic (`fontInkAutomatic`, reading rows 1188/1189/1192 mark only a
+  // record with no colour). The file it is saved to reads back unmarked
+  // (xlsx-rounds R529-X91 WALK1: Font Color #ffc000 over marked cells).
+  if (typeof patch.color === "string" && patch.color !== "") delete style.fontInkAutomatic;
   if ("bold" in patch) delete style.cellFontBold;
   if ("italic" in patch) delete style.cellFontItalic;
   if ("underline" in patch) delete style.cellFontUnderline;

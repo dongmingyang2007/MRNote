@@ -44,6 +44,7 @@ import {
   uninstall,
 } from "./libreoffice-installer";
 import { loadBundledPage } from "../bundled-page";
+import { quitUnderWay } from "../quit-state";
 import { productDisplayName } from "./product";
 import { layout } from "./services";
 import { appSpeaksChinese } from "../app-locale";
@@ -129,11 +130,13 @@ let abort: AbortController | null = null;
 let progressState: { phase: Phase; received: number; total: number } | null = null;
 let progressWindow: BrowserWindow | null = null;
 let lastNotified = 0;
-let quitting = false;
+/** The app is quitting (../quit-state.ts: a quit a page calls off is none). */
+const quitting = () => quitUnderWay();
 
-app.on("before-quit", () => {
-  quitting = true;
-  // A download still running is stopped; the part kept resumes next time.
+// Once every window has closed, when the quit can no longer be called off: a
+// download still running is stopped; the part kept resumes next time. (At
+// before-quit, a quit the person then called off with Stay had stopped it.)
+app.on("will-quit", () => {
   abort?.abort();
 });
 
@@ -209,7 +212,7 @@ function showProgress(context: LibreOfficeContext): void {
   progressWindow = window;
   window.on("close", (event) => {
     // Closing it keeps the download going (the Dock / taskbar still shows it).
-    if (!quitting && running) {
+    if (!quitting() && running) {
       event.preventDefault();
       window.hide();
     }
@@ -321,7 +324,7 @@ export function installLibreOffice(context: LibreOfficeContext, owner: BrowserWi
     try {
       for (;;) {
         const outcome = await installOnce(context);
-        if (outcome.ok || outcome.cancelled || context.hidden || quitting) return outcome;
+        if (outcome.ok || outcome.cancelled || context.hidden || quitting()) return outcome;
         const options = {
           type: "warning" as const,
           buttons: [say("重试", "Try Again"), say("关闭", "Close")],
@@ -371,7 +374,7 @@ function systemLibreOffice(): boolean {
 
 
 export function prefetchLibreOffice(context: LibreOfficeContext): void {
-  if (context.hidden || running || quitting) return;
+  if (context.hidden || running || quitting()) return;
   const pkg = thisPackage();
   if (!pkg) return;
   const paths = libreOfficePaths();

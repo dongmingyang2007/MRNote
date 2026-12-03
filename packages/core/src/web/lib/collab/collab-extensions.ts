@@ -24,7 +24,7 @@
 import { MappablePosition, getUpdatedPosition, type AnyExtension, type Content, type Editor } from "@tiptap/core";
 import Collaboration, { type CollaborationOptions, type CollaborationStorage } from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
-import { initProseMirrorDoc, yCursorPlugin, yUndoPluginKey, yCursorPluginKey, ySyncPluginKey } from "@tiptap/y-tiptap";
+import { initProseMirrorDoc, relativePositionToAbsolutePosition, yCursorPlugin, yUndoPluginKey, yCursorPluginKey, ySyncPluginKey } from "@tiptap/y-tiptap";
 import type { JSONContent } from "@tiptap/core";
 import type { Awareness } from "y-protocols/awareness";
 import { Plugin, type Transaction } from "@tiptap/pm/state";
@@ -37,7 +37,7 @@ import { installBranchSafeHistory } from "./branch-safe-undo";
 import { isLocalUsersOtherConnection, sanitizeCollabUser } from "./collab-state";
 import { cachedSelfCollabIdentity } from "./self-identity";
 import { PagedDocumentBridge, PAGED_CANONICAL_REMOTE_META, type PagedDocumentBridgeIssue } from "./paged-document-bridge";
-import { MAX_DRAWN_CARETS } from "./peer-caret-overlay";
+import { MAX_DRAWN_CARETS, publishPeerCarets, type PeerCaret } from "./peer-caret-overlay";
 import { COLLABORATIVE_DOCUMENT_ATTRS_REMOTE_META } from "../../components/console/editor/native-document/collaborationDocumentAttrs";
 import { REBALANCE_META } from "../../components/console/editor/native-document/paged/pageRebalanceExtension";
 import { SAVED_WITHOUT_HISTORY_META } from "../../components/console/editor/native-document/readOnlyTransactionAuthority";
@@ -255,6 +255,18 @@ export function documentRoomEstablished(editor: Editor): boolean {
   return bridge?.isEstablished() ?? false;
 }
 
+/** Waits up to `timeoutMs` for the page's room to be read into the view
+ * (PagedDocumentBridge.whenEstablished) before an explicit save prepares it.
+ * True at once without a canonical bridge (nothing to wait for: the
+ * preparation reports `no_bridge` as before); false when the bridge closed or
+ * the time ran out, and the preparation then refuses as it always did. */
+export function waitForDocumentRoomEstablished(editor: Editor, timeoutMs: number): Promise<boolean> {
+  const bridge = (editor.storage?.collaboration as (CollaborationStorage & {
+    pagedBridge?: PagedDocumentBridge | null;
+  }) | undefined)?.pagedBridge;
+  return bridge ? bridge.whenEstablished(timeoutMs) : Promise.resolve(true);
+}
+
 /** The blocks merges into the room kept twice since last asked (scheme C). */
 export function takeDocumentRecoveryConflicts(editor: Editor): Array<{ kept: string | null; copy: string | null }> {
   const bridge = (editor.storage?.collaboration as (CollaborationStorage & {
@@ -344,6 +356,50 @@ function renderCollabCaret(rawUser: Record<string, unknown>): HTMLElement {
 
 export { MAX_DRAWN_CARETS };
 
+/**
+ * The others' carets in a y-prosemirror editor, where its caret plugin draws
+ * them: each member's awareness `cursor` (relative positions) read against
+ * the editor's binding. This person's other tabs and members the plugin's
+ * filter leaves out are not listed.
+ */
+export function ySyncPeerCarets(
+  view: { readonly state: Parameters<typeof ySyncPluginKey.getState>[0] },
+  awareness: Awareness,
+  filter?: (currentClientId: number, userClientId: number, state: unknown) => boolean,
+): PeerCaret[] {
+  const ystate = ySyncPluginKey.getState(view.state) as
+    | { doc?: Y.Doc; type?: Y.XmlFragment; binding?: { mapping: unknown } | null }
+    | undefined;
+  if (!ystate?.doc || !ystate.type || !ystate.binding) return [];
+  const states = awareness.getStates() as Map<number, Record<string, unknown>>;
+  const max = Math.max(view.state.doc.content.size - 1, 0);
+  const carets: PeerCaret[] = [];
+  for (const [clientId, value] of states) {
+    if (clientId === awareness.clientID || !value) continue;
+    const cursor = value.cursor as { anchor?: unknown; head?: unknown } | null | undefined;
+    if (!cursor?.anchor || !cursor.head) continue;
+    if (filter && !filter(ystate.doc.clientID, clientId, value)) continue;
+    if (isLocalUsersOtherConnection(states, awareness.clientID, value)) continue;
+    try {
+      const at = (relative: unknown) =>
+        relativePositionToAbsolutePosition(
+          ystate.doc!,
+          ystate.type!,
+          Y.createRelativePositionFromJSON(relative),
+          ystate.binding!.mapping as Parameters<typeof relativePositionToAbsolutePosition>[3],
+        );
+      const anchor = at(cursor.anchor);
+      const head = at(cursor.head);
+      if (anchor === null || head === null) continue;
+      const user = sanitizeCollabUser((value.user ?? {}) as { id?: unknown; name?: unknown; color?: unknown });
+      carets.push({ clientId, userId: user.id, name: user.name, color: user.color, anchor: Math.min(anchor, max), head: Math.min(head, max) });
+    } catch {
+      /* a cursor this document cannot place: not listed */
+    }
+  }
+  return carets;
+}
+
 /** The caret filter for one editor: never its own, nor its user's other
  * connections, and only the `MAX_DRAWN_CARETS` most recently moved once the
  * room holds more. */
@@ -386,6 +442,18 @@ export function recentCaretFilter(awareness: Awareness, limit = MAX_DRAWN_CARETS
  * array if (defensively) no session/doc is available, so a caller that flips the
  * flag on before a session exists simply gets the non-collab editor.
  */
+
+
+
+
+
+
+
+function extendedFor<T extends AnyExtension>(parent: AnyExtension, child: T): T {
+  if ((parent as { child: unknown }).child === child) (parent as { child: unknown }).child = null;
+  return child;
+}
+
 export function buildCollabExtensions(
   options: CollabExtensionOptions | null | undefined,
 ): AnyExtension[] {
@@ -409,7 +477,7 @@ export function buildCollabExtensions(
         : user,
   );
 
-  const collaboration = options.canonical ? InitializedCollaboration.extend<CollaborationOptions, CollaborationStorage & { pagedBridge: PagedDocumentBridge | null }>({
+  const collaboration = options.canonical ? extendedFor(InitializedCollaboration, InitializedCollaboration.extend<CollaborationOptions, CollaborationStorage & { pagedBridge: PagedDocumentBridge | null }>({
     addStorage() { return { isDisabled: false, pagedBridge: null }; },
     onBeforeCreate(event) {
       if (!this.editor.schema.nodes.pageBlock) { this.parent?.(event); return; }
@@ -451,15 +519,16 @@ export function buildCollabExtensions(
       };
     },
     onDestroy() { this.storage.pagedBridge?.destroy(); this.storage.pagedBridge = null; },
-  }) : InitializedCollaboration;
-  const caret = (options.canonical ? CollaborationCaret.extend({
+  })) : InitializedCollaboration;
+  const caretBase = options.canonical ? extendedFor(CollaborationCaret, CollaborationCaret.extend({
     addProseMirrorPlugins() {
       const plugins = this.parent?.() ?? [];
       return this.editor.schema.nodes.pageBlock
         ? plugins.filter(plugin => plugin.spec.key !== yCursorPluginKey)
         : plugins;
     },
-  }) : CollaborationCaret).extend({
+  })) : CollaborationCaret;
+  const caret = extendedFor(caretBase, caretBase.extend({
     addProseMirrorPlugins() {
       const plugins = this.parent?.() ?? [];
       const index = plugins.findIndex(plugin => plugin.spec.key === yCursorPluginKey);
@@ -472,9 +541,34 @@ export function buildCollabExtensions(
         awarenessStateFilter: recent.filter,
       });
       const release = new Plugin({ view: () => ({ destroy: recent.dispose }) });
-      return [...plugins.slice(0, index), cursor, release, ...plugins.slice(index + 1)];
+      // The same carets for what else shows where people are (the status
+      
+      // them in the text itself, the paged bridge on its own layer.
+      const feed = new Plugin({
+        view(view) {
+          let frame = 0;
+          const publish = () => {
+            frame = 0;
+            if (!view.isDestroyed) publishPeerCarets(view, ySyncPeerCarets(view, session.awareness, recent.filter));
+          };
+          const schedule = () => {
+            if (frame === 0 && typeof requestAnimationFrame === "function") frame = requestAnimationFrame(publish);
+          };
+          session.awareness.on("change", schedule);
+          schedule();
+          return {
+            update: schedule,
+            destroy: () => {
+              session.awareness.off("change", schedule);
+              if (frame !== 0 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+              publishPeerCarets(view, []);
+            },
+          };
+        },
+      });
+      return [...plugins.slice(0, index), cursor, release, feed, ...plugins.slice(index + 1)];
     },
-  });
+  }));
   return [
     collaboration.configure({
       document: session.ydoc,

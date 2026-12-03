@@ -1,5 +1,20 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -46,6 +61,7 @@ function localDay(date: Date): string {
 export type TaskGroup = "overdue" | "today" | "next7" | "later" | "noDate" | "conversation";
 const GROUPS: readonly TaskGroup[] = ["overdue", "today", "next7", "later", "noDate", "conversation"];
 
+ 
 export function taskGroup(item: TaskItem, today: string): TaskGroup {
   // 消息's conversation tasks are a group of their own (来自会话): they have no due date
   if (item.source === "conversation") return "conversation";
@@ -58,6 +74,8 @@ export function taskGroup(item: TaskItem, today: string): TaskGroup {
   return start <= localDay(week) ? "next7" : "later";
 }
 
+/** Marking a task done, or taking that back: the owners' own writes (a table's or database's record batch, a
+ * document's to-do check), each an ordinary edit with its history. */
 async function writeDone(item: TaskItem, done: boolean): Promise<void> {
   if (!item.done) return;
   if (item.done.kind === "chat_task") {
@@ -80,7 +98,14 @@ async function writeDone(item: TaskItem, done: boolean): Promise<void> {
  * "My tasks": on the home a card of the notebook's first twelve; `expanded` (the sidebar's 我的任务, the home's
  * "Show all"), every workspace's tasks grouped by due date, each naming its workspace.
  */
-export function MyTasks({ notebookId, expanded = false, onExpand }: { readonly notebookId: string; readonly expanded?: boolean; readonly onExpand?: () => void }) {
+export function MyTasks({ notebookId, expanded = false, onExpand, hideEmpty = false, onShown }: {
+  readonly notebookId: string;
+  readonly expanded?: boolean;
+  readonly onExpand?: () => void;
+   
+  readonly hideEmpty?: boolean;
+  readonly onShown?: (shown: boolean) => void;
+}) {
   const t = useTranslations("console-notebooks");
   const tConsole = useTranslations("console");
   const windows = useWindowManagerActions();
@@ -104,6 +129,9 @@ export function MyTasks({ notebookId, expanded = false, onExpand }: { readonly n
     const timer = window.setTimeout(() => setLastDone((current) => (current === lastDone ? null : current)), 6000);
     return () => window.clearTimeout(timer);
   }, [lastDone]);
+  // (the last task just marked done keeps the card while its Undo is offered)
+  const shown = !hideEmpty || expanded || Boolean(items?.length) || lastDone !== null;
+  useEffect(() => onShown?.(shown), [onShown, shown]);
   const today = localDay(new Date());
   const day = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
   const setBusyFor = (address: string, on: boolean) =>
@@ -114,6 +142,7 @@ export function MyTasks({ notebookId, expanded = false, onExpand }: { readonly n
     });
   const complete = async (item: TaskItem) => {
     if (!item.done) return;
+    
     setItems((current) => current?.filter((entry) => entry.address !== item.address) ?? current);
     setBusyFor(item.address, true);
     try {
@@ -178,7 +207,7 @@ export function MyTasks({ notebookId, expanded = false, onExpand }: { readonly n
     ? GROUPS.map((group) => ({ group, list: items.filter((item) => taskGroup(item, today) === group) })).filter((entry) => entry.list.length > 0)
     : null;
   return (
-    <section className={styles.card} aria-labelledby="office-home-my-tasks" data-testid="office-home-my-tasks" data-expanded={expanded || undefined}>
+    <section hidden={!shown} className={styles.card} aria-labelledby="office-home-my-tasks" data-testid="office-home-my-tasks" data-expanded={expanded || undefined}>
       <h2 id="office-home-my-tasks" className={styles.heading} tabIndex={-1}>
         {expanded ? t("mrnoteWorkspace.workspace.tasks.everyWorkspace") : t("mrnoteWorkspace.workspace.home.myTasks")}
         {!expanded && onExpand && items && items.length > 0 ? (
@@ -222,6 +251,9 @@ export default function HomeSections({ notebookId }: { readonly notebookId: stri
   // the sidebar's 我的任务 (mr-office-home-show {view: "my-tasks"}): every workspace's tasks, by due date, in view
   const [tasksExpanded, setTasksExpanded] = useState(false);
   const rowRef = useRef<HTMLDivElement | null>(null);
+  
+  const [upcoming, setUpcoming] = useState<number | null>(null);
+  const [tasksShown, setTasksShown] = useState(false);
   const expandTasks = useCallback(() => {
     setTasksExpanded(true);
     window.requestAnimationFrame(() => {
@@ -241,17 +273,23 @@ export default function HomeSections({ notebookId }: { readonly notebookId: stri
     return () => window.removeEventListener(OFFICE_HOME_SHOW_EVENT, onShow);
   }, [expandTasks]);
   return (
-    <div ref={rowRef} className={styles.row} data-testid="office-home-sections" data-tasks-expanded={tasksExpanded || undefined}>
-      <section className={styles.card} aria-labelledby="office-home-upcoming" data-testid="office-home-upcoming">
+    <div
+      ref={rowRef}
+      hidden={!upcoming && !tasksShown}
+      className={styles.row}
+      data-testid="office-home-sections"
+      data-tasks-expanded={tasksExpanded || undefined}
+    >
+      <section hidden={!upcoming} className={styles.card} aria-labelledby="office-home-upcoming" data-testid="office-home-upcoming">
         <h2 id="office-home-upcoming" className={styles.heading}>
           {t("mrnoteWorkspace.workspace.section.upcoming")}
           <button type="button" className={styles.more} onClick={openCalendar}>
             {tc("nav.calendar")}
           </button>
         </h2>
-        <UpcomingList limit={5} days={7} notebookId={notebookId} onOpenCalendar={openCalendar} />
+        <UpcomingList limit={5} days={7} notebookId={notebookId} onOpenCalendar={openCalendar} onCount={setUpcoming} />
       </section>
-      <MyTasks notebookId={notebookId} expanded={tasksExpanded} onExpand={expandTasks} />
+      <MyTasks notebookId={notebookId} expanded={tasksExpanded} onExpand={expandTasks} hideEmpty onShown={setTasksShown} />
     </div>
   );
 }

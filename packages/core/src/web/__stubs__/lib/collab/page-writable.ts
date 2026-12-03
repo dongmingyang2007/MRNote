@@ -12,6 +12,10 @@ import { inertClass, inertComponent, inertFunction, inertHook, inertValue } from
 export const PAGE_AUTHORITY_OUTAGE_GRACE_MS: any = 60_000;
 export type PAGE_AUTHORITY_OUTAGE_GRACE_MS = any;
 export type PageWritable = any;
+export const invalidatePageWritable: any = inertFunction("lib/collab/page-writable.ts#invalidatePageWritable", "void");
+export type invalidatePageWritable = any;
+export const pageWritableUnknownCause: any = inertFunction("lib/collab/page-writable.ts#pageWritableUnknownCause", "null");
+export type pageWritableUnknownCause = any;
 export const publishPageCollabAuthority: any = inertFunction("lib/collab/page-writable.ts#publishPageCollabAuthority", "void");
 export type publishPageCollabAuthority = any;
 export const useLastVerifiedPageCollabBinding: any = inertHook("lib/collab/page-writable.ts#useLastVerifiedPageCollabBinding", "unknown");

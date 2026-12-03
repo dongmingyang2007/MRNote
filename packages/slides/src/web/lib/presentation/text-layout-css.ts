@@ -14,6 +14,7 @@
  */
 
 import officeLineMetrics from "@mrnote/core/web/lib/office-fonts/office-line-metrics.generated.json";
+import { measuredCssHalfEm } from "@mrnote/core/web/lib/presentation/measured-leading.ts";
 import { eastAsianMeasuredFirstBaselineEm } from "@mrnote/core/web/lib/text-engine/east-asian-lines.ts";
 import { ptToPx } from "@mrnote/core/web/lib/office-units.ts";
 import { officeTextOutlineCss } from "@mrnote/core/web/lib/office-text-outline/office-text-outline-css.ts";
@@ -41,7 +42,7 @@ import {
   normalizeParagraphAlign,
   paragraphStatesIndent,
 } from "@mrnote/core/web/lib/presentation-paragraphs.ts";
-import { type RunStyle, type TextRun, normalizeRuns } from "@mrnote/core/web/lib/presentation-point-runs.ts";
+import { type RunStyle, type TextRun, normalizeDisplayRuns } from "@mrnote/core/web/lib/presentation-point-runs.ts";
 import {
   exactLineSpacingCss,
   pointsToPx,
@@ -388,7 +389,7 @@ export function importedPptxTextHasPreview(block: PresentationBlock): boolean {
       // to the caret's paragraph), the ribbon lit up, and the text on the
       // slide never moved.
       (paragraphs && ownsParagraphRichLayout(paragraphs)) ||
-      normalizeRuns(textBlock.runs) ||
+      normalizeDisplayRuns(textBlock.runs) ||
       normalizeColumnCount(textBlock.columnCount) > 1 ||
       // A middle or bottom anchor: the bare textarea always draws its text
       // at the top, so Top / Bottom left the canvas unchanged while the show
@@ -760,10 +761,14 @@ export function textBlockStyleCss(
     // row 805), else Home > Text Shadow's own -- scaled as PowerPoint scales
     // it by the size of the text (`powerPointTextShadowScale`; the box's size
     // here, each line's largest in the engine).
+    // An unfilled placeholder's own shape shadow, which PowerPoint draws from its words (K9p: Ion's picture
+    // placeholder holding text; truth k9p-pic slide 6, 4 pt below at 16 pt), is not scaled by their size.
     ...((style as { textShadow?: unknown } | undefined)?.textShadow === true
       ? presentationTextShadowStyles(
           (style as { textShadowEffect?: unknown } | undefined)?.textShadowEffect,
-          cssPxToPoints(presentationFontSizeCss(effectiveFontSize, fontSizeUnit)),
+          (style as { textShadowFromShape?: unknown } | undefined)?.textShadowFromShape === true
+            ? undefined
+            : cssPxToPoints(presentationFontSizeCss(effectiveFontSize, fontSizeUnit)),
         )
       : {}),
     ...spacingCss,
@@ -837,16 +842,16 @@ function autofitDrawnFontSize(
     : "design-px";
   const statedRuns: unknown[] = [];
   const paragraphs = Array.isArray(block.paragraphs) ? block.paragraphs : [];
-  let unrunText = paragraphs.length === 0 && !normalizeRuns(block.runs);
+  let unrunText = paragraphs.length === 0 && !normalizeDisplayRuns(block.runs);
   if (paragraphs.length === 0) statedRuns.push(block.runs);
   for (const paragraph of paragraphs) {
-    const runs = normalizeRuns((paragraph as { runs?: unknown }).runs);
+    const runs = normalizeDisplayRuns((paragraph as { runs?: unknown }).runs);
     if (runs) statedRuns.push(runs);
     else if (typeof paragraph?.text === "string" && paragraph.text) unrunText = true;
   }
   let largest = unrunText ? blockFontSize : 0;
   for (const runs of statedRuns) {
-    for (const run of normalizeRuns(runs) ?? []) {
+    for (const run of normalizeDisplayRuns(runs) ?? []) {
       if (!run.text) continue;
       const size = presentationFontSizeCss(
         typeof run.style?.fontSize === "number" ? run.style.fontSize : undefined,
@@ -1003,6 +1008,8 @@ const SMARTART_LABEL_FIT_CACHE = new WeakMap<
 export function smartArtLabelFitScale(
   block: PresentationBlock,
   siblings: readonly PresentationBlock[] | undefined,
+  /** The smallest scale the fit may reach (the shared fit's `minScale`; its own floor when not given). */
+  minScale?: number,
 ): number | null {
   if (!siblings || block.type !== "text") return null;
   const marker = readSmartArtBlockMarker(block);
@@ -1016,7 +1023,8 @@ export function smartArtLabelFitScale(
     byGroup = new Map();
     SMARTART_LABEL_FIT_CACHE.set(siblings, byGroup);
   }
-  const cached = byGroup.get(marker.groupId);
+  const cacheKey = minScale === undefined ? marker.groupId : `${marker.groupId}\u0000${minScale}`;
+  const cached = byGroup.get(cacheKey);
   if (cached !== undefined) return cached;
   const labels = siblings.flatMap((label) => {
     const labelMarker = readSmartArtBlockMarker(label);
@@ -1060,11 +1068,14 @@ export function smartArtLabelFitScale(
   const officeSpacing = labels.find((label) => label.spacing !== null)?.spacing ?? null;
   const scale = smartArtTextFitScale(
     labels,
-    officeSpacing !== null
-      ? { bold: labels.some((label) => label.bold), lineHeight: officeSpacing * IMPORTED_PPTX_NORMAL_LINE_HEIGHT }
-      : { bold: true },
+    {
+      ...(officeSpacing !== null
+        ? { bold: labels.some((label) => label.bold), lineHeight: officeSpacing * IMPORTED_PPTX_NORMAL_LINE_HEIGHT }
+        : { bold: true }),
+      ...(minScale !== undefined ? { minScale } : {}),
+    },
   );
-  byGroup.set(marker.groupId, scale);
+  byGroup.set(cacheKey, scale);
   return scale;
 }
 
@@ -1308,7 +1319,11 @@ export function runStyleCss(
   if (!style) return {};
   const css: CSSProperties = {};
   if (style.bold) css.fontWeight = 700;
+  // A run stating "not bold" / "not italic" over a bold or italic level, layout or master (b="0", i="0") is drawn
+  // so, as PowerPoint draws it, not in the weight it would inherit (consistency recon K6).
+  else if (style.bold === false) css.fontWeight = 400;
   if (style.italic) css.fontStyle = "italic";
+  else if (style.italic === false) css.fontStyle = "normal";
   const decorations: string[] = [];
   if (style.underline) decorations.push("underline");
   if (style.strike) decorations.push("line-through");
@@ -1421,7 +1436,7 @@ export function importedPptxRunLineBoxCss(
   autofitScale: number = 1,
 ): CSSProperties {
   if (fontSizeUnit !== "point") return {};
-  const normalized = normalizeRuns(runs);
+  const normalized = normalizeDisplayRuns(runs);
   const firstRun = normalized?.find((run) => run.text.length > 0);
   const runCss = runStyleCss(firstRun?.style, fontSizeUnit, fontAliases, autofitScale);
   const sizes = (normalized ?? []).filter((run) => run.text.length > 0).map((run) => run.style?.fontSize);
@@ -1556,14 +1571,14 @@ export function splitParagraphListTextStyle(style: CSSProperties): {
 
 
 
-export function officePercentLeadingCss(lineHeight: unknown, fontFamily?: unknown): CSSProperties {
-  const shift = officePercentLeading(lineHeight, fontFamily).shift;
+export function officePercentLeadingCss(lineHeight: unknown, fontFamily?: unknown, drawn?: OfficeLeadingDrawnSize): CSSProperties {
+  const shift = officePercentLeading(lineHeight, fontFamily, drawn).shift;
   return shift === 0 ? {} : { position: "relative", top: `${shift}em` };
 }
 
 /** The last row's foot under {@link officePercentLeadingCss}: its flow ends at PowerPoint's last descent. */
-export function officePercentLeadingTailCss(lineHeight: unknown, fontFamily?: unknown): CSSProperties {
-  const tail = officePercentLeading(lineHeight, fontFamily).tail;
+export function officePercentLeadingTailCss(lineHeight: unknown, fontFamily?: unknown, drawn?: OfficeLeadingDrawnSize): CSSProperties {
+  const tail = officePercentLeading(lineHeight, fontFamily, drawn).tail;
   return tail === 0 ? {} : { marginBottom: `${-tail}em` };
 }
 
@@ -1577,22 +1592,31 @@ export function officePercentLeadingTailCss(lineHeight: unknown, fontFamily?: un
 
 
 
-export function officePercentLeadingFlatRowCss(lineHeight: unknown, fontFamily?: unknown): CSSProperties {
-  return { ...officePercentLeadingCss(lineHeight, fontFamily), ...officePercentLeadingTailCss(lineHeight, fontFamily) };
+export function officePercentLeadingFlatRowCss(lineHeight: unknown, fontFamily?: unknown, drawn?: OfficeLeadingDrawnSize): CSSProperties {
+  return { ...officePercentLeadingCss(lineHeight, fontFamily, drawn), ...officePercentLeadingTailCss(lineHeight, fontFamily, drawn) };
 }
 
 /**
  * The row's face as PowerPoint and the browser measure it, per em: its
- * descent, and half its ascent less its descent (where CSS puts the baseline
- * past the middle of the line box). Read from the Office files recorded for
- * Word (`wordFontMetrics`; a metric-compatible stand-in draws with the same
- * numbers), Calibri's for any other face; null for an East Asian face, whose
- * lines PowerPoint lays out by other rules.
+ * descent as PowerPoint sets it (the Office file's share of a single 1.2 em
+ * line, `office-line-metrics.generated.json`) and half its ascent less its
+ * descent (where CSS puts the baseline past the middle of the line box) -- the
+ * served face's, which the browser's own measure of the face it draws replaces
+ * where the row states its drawn size (`drawnCssHalf`, GAP K9f). ONE source for
+ * every percentage spacing, above single and below. A face the table lacks
+ * reads Word's record of it, Calibri's otherwise. Word's record first put the
+ * rows where Word's Mac file does, not PowerPoint (Arial 0.2119 for
+ * PowerPoint's 0.2254, truth k9c-lnspc-faces), and for a face Word records
+ * only through a stand-in another face's box (Gill Sans MT, Parcel's titles
+ * 4.4 px low, K9c). Null for an East Asian face, whose lines PowerPoint lays
+ * out by other rules.
  */
-function officeRowFaceVerticals(fontFamily: unknown): { descent: number; cssHalf: number } | null {
+function officeRowFaceVerticals(fontFamily: unknown, bold = false): { descent: number; cssHalf: number } | null {
   const fallback = { descent: 0.264, cssHalf: 0.35 };
   if (typeof fontFamily !== "string" || fontFamily.trim() === "") return fallback;
   const primary = fontFamily.split(",")[0].trim().replace(/^["']|["']$/g, "");
+  const office = officeLineFace(primary, false, bold);
+  if (office) return office.eastAsian ? null : { descent: office.descent, cssHalf: office.cssHalf };
   if (wordFontIsEastAsian(primary)) return null;
   const line = wordFontLineMetrics(primary);
   const descent = wordFontLineDescent(primary, false);
@@ -1607,11 +1631,24 @@ function officeRowFaceVerticals(fontFamily: unknown): { descent: number; cssHalf
  * slide table's cell lays its lines out by the same rule (look-fit
  * truth-probes/lookfit-cell-spacing-probe.pptx). Pure.
  */
-export function officePercentLeadingEm(lineHeight: unknown, fontFamily?: unknown): { shift: number; tail: number } {
-  return officePercentLeading(lineHeight, fontFamily);
+export function officePercentLeadingEm(lineHeight: unknown, fontFamily?: unknown, drawn?: OfficeLeadingDrawnSize): { shift: number; tail: number } {
+  return officePercentLeading(lineHeight, fontFamily, drawn);
 }
 
-function officePercentLeading(lineHeight: unknown, fontFamily?: unknown): { shift: number; tail: number } {
+/**
+ * The size (CSS px, or a `"<n>px"` string) and weight a row's glyphs are drawn
+ * at: with them the browser's own half box of the face the page draws is read
+ * (`measuredCssHalfEm`, GAP K9f) in place of the table's served face's.
+ */
+export type OfficeLeadingDrawnSize = { readonly fontSize?: unknown; readonly fontWeight?: unknown };
+
+function drawnPx(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === "string" && /^\d+(?:\.\d+)?px$/.test(value.trim())) return Number.parseFloat(value);
+  return undefined;
+}
+
+function officePercentLeading(lineHeight: unknown, fontFamily?: unknown, drawn?: OfficeLeadingDrawnSize): { shift: number; tail: number } {
   if (typeof lineHeight !== "number" || !Number.isFinite(lineHeight) || lineHeight <= 0) {
     return { shift: 0, tail: 0 };
   }
@@ -1642,19 +1679,21 @@ function officePercentLeading(lineHeight: unknown, fontFamily?: unknown): { shif
     // Below single (Office's own 90 % body and titles, an autofit's
     // `lnSpcReduction`) PowerPoint keeps the face's descent at the foot of
     // the line and takes what the line lost from above it -- the first
-    // baseline L less the descent -- down to 0.7547 L, under which the
+    // baseline L less the descent -- down to 0.75 L, under which the
     // baseline goes on falling with the line whatever the face; and the last
     // descent stays under the last baseline. CSS shares the loss half above,
-    // half below. PowerPoint's PDF, 30 pt at 95-50 % (MRAI-corpus/
+    
     
     // Aptos 24.0, Arial 25.92, Times 24.96 pt, at 70 % all four 18.96 and at
     // 50 % 13.92 pt; under a bottom anchor the last baseline 7.92 pt over the
     // foot at every spacing. CSS had a 90 % Calibri body 2 pt low, a 70 %
     // one 3.5 pt.
-    const face = officeRowFaceVerticals(fontFamily);
+    const face = officeRowFaceVerticals(fontFamily, drawnBold(drawn));
     if (!face) return { shift: 0, tail: 0 };
-    const baseline = Math.max(lineHeight - face.descent, 0.7547 * lineHeight);
-    const shift = baseline - (lineHeight / 2 + face.cssHalf);
+    // Three quarters of the line exactly under single (truth k9c-lnspc-faces: 0.7504-0.7528 L at 70 and 80 %
+    // in four faces; the 0.7547 above single is that side's own fit).
+    const baseline = Math.max(lineHeight - face.descent, 0.75 * lineHeight);
+    const shift = baseline - (lineHeight / 2 + (drawnCssHalf(fontFamily, lineHeight, drawn) ?? face.cssHalf));
     const tail = lineHeight - baseline - face.descent;
     return { shift: round(shift), tail: round(tail) };
   }
@@ -1667,12 +1706,46 @@ function officePercentLeading(lineHeight: unknown, fontFamily?: unknown): { shif
   // em): `officeLineFace`, read from the font files. Calibri's 0.264 for every
   // face set Arial's last line 0.7 pt low at 20 pt, and its table rows that
   // much too tall.
-  const face = officeLineFace(fontFamily);
-  const cssBaseline = lineHeight / 2 + face.cssHalf;
+  const face = officeRowFaceVerticals(fontFamily, drawnBold(drawn)) ?? officeLineFace(fontFamily, true, drawnBold(drawn));
+  const cssBaseline = lineHeight / 2 + (drawnCssHalf(fontFamily, lineHeight, drawn) ?? face.cssHalf);
   const officeBaseline = Math.max(IMPORTED_PPTX_NORMAL_LINE_HEIGHT - face.descent, 0.7547 * lineHeight);
   const shift = Math.max(0, officeBaseline - cssBaseline);
   const tail = Math.max(0, lineHeight - cssBaseline - shift - face.descent);
   return { shift: round(shift), tail: round(tail) };
+}
+
+
+
+
+
+
+
+
+export function officePercentLeadingFace(lineHeight: number, fontFamily: unknown, bold = false): { descent: number; cssHalf: number } | null {
+  if (officeLineFace(fontFamily, false)?.eastAsian) return null;
+  if (Math.abs(lineHeight - IMPORTED_PPTX_NORMAL_LINE_HEIGHT) <= 0.001) return null;
+  if (lineHeight < IMPORTED_PPTX_NORMAL_LINE_HEIGHT) return officeRowFaceVerticals(fontFamily, bold);
+  const face = officeRowFaceVerticals(fontFamily, bold) ?? officeLineFace(fontFamily, true, bold);
+  return { descent: face.descent, cssHalf: face.cssHalf };
+}
+
+/**
+ * The browser's own half box of the face a row is drawn in, at its size, line
+ * height and weight, where the page has measured it (`measuredCssHalfEm`);
+ * undefined without a drawn size, before the faces are loaded, and where no
+ * browser lays the row out.
+ */
+/** Whether a row's glyphs are drawn bold (CSS weight 600 or more): its face's bold file's numbers (K9e). */
+function drawnBold(drawn: OfficeLeadingDrawnSize | undefined): boolean {
+  const weight = drawn?.fontWeight;
+  if (weight === "bold" || weight === "bolder") return true;
+  const numeric = typeof weight === "number" ? weight : typeof weight === "string" ? Number(weight) : Number.NaN;
+  return Number.isFinite(numeric) && numeric >= 600;
+}
+
+function drawnCssHalf(fontFamily: unknown, lineHeight: number, drawn: OfficeLeadingDrawnSize | undefined): number | undefined {
+  const sizePx = drawn ? drawnPx(drawn.fontSize) : undefined;
+  return sizePx === undefined ? undefined : measuredCssHalfEm(fontFamily, sizePx, lineHeight, drawn?.fontWeight);
 }
 
 /**
@@ -1690,17 +1763,26 @@ function officeLineFace(fontFamily: unknown): { descent: number; cssHalf: number
 function officeLineFace(
   fontFamily: unknown,
   calibriWhenUnknown: false,
+  bold?: boolean,
 ): { descent: number; cssHalf: number; eastAsian: boolean } | undefined;
 function officeLineFace(
   fontFamily: unknown,
+  calibriWhenUnknown: true,
+  bold?: boolean,
+): { descent: number; cssHalf: number; eastAsian: boolean };
+function officeLineFace(
+  fontFamily: unknown,
   calibriWhenUnknown = true,
+  /** A bold run: the bold file's descent share where the table holds one (its fourth number, truth k9e-faces). */
+  bold = false,
 ): { descent: number; cssHalf: number; eastAsian: boolean } | undefined {
   const primary = typeof fontFamily === "string" ? fontFamily.split(",")[0].trim().replace(/^["']|["']$/g, "").toLowerCase() : "";
   const stated = OFFICE_LINE_FACES.get(primary) ?? (calibriWhenUnknown ? OFFICE_LINE_FACES.get("calibri") : undefined);
   // An East Asian face PowerPoint for Windows sets apart from the rule keeps
   // what its measured first baseline leaves (`eastAsianMeasuredFirstBaselineEm`).
   const measured = stated?.[2] === 1 ? eastAsianMeasuredFirstBaselineEm(primary) : undefined;
-  if (stated) return { descent: measured !== undefined ? Math.round((IMPORTED_PPTX_NORMAL_LINE_HEIGHT - measured) * 10000) / 10000 : stated[0]!, cssHalf: stated[1]!, eastAsian: stated[2] === 1 };
+  const descent = bold && typeof stated?.[3] === "number" ? stated[3] : stated?.[0];
+  if (stated) return { descent: measured !== undefined ? Math.round((IMPORTED_PPTX_NORMAL_LINE_HEIGHT - measured) * 10000) / 10000 : descent!, cssHalf: stated[1]!, eastAsian: stated[2] === 1 };
   return calibriWhenUnknown ? { descent: 0.264, cssHalf: 0.35, eastAsian: false } : undefined;
 }
 
@@ -1749,7 +1831,7 @@ export function paragraphRowTextStyle(
     // Line Spacing > Exactly: the row's lines are that many points tall, the
     // glyphs where PowerPoint puts them in each (`exactLineSpacingCss`), at
     // the row's largest type size (its runs', else the box's).
-    const runSizes = (normalizeRuns(paragraph.runs) ?? [])
+    const runSizes = (normalizeDisplayRuns(paragraph.runs) ?? [])
       .map((run) => run.style?.fontSize)
       .filter((value): value is number => typeof value === "number");
     const fallbackSize =
@@ -1832,7 +1914,7 @@ export function suppressImportedFirstParagraphSpaceBefore(
     const spaceAfter =
       typeof rowStyle.paddingBottom === "number" ? rowStyle.paddingBottom : 0;
     if (index === 0) firstSpaceBefore = spaceBefore;
-    const runFontSizes = (normalizeRuns(paragraph.runs) ?? [])
+    const runFontSizes = (normalizeDisplayRuns(paragraph.runs) ?? [])
       .map((run) => run.style?.fontSize)
       .filter((value): value is number => typeof value === "number")
       .map(pointsToPx);
@@ -2010,10 +2092,10 @@ const SHAPE_LABEL_UNIFORM_RUN_KEYS = [
  */
 export function shapeLabelUniformRunStyle(block: PresentationBlock): Partial<RunStyle> {
   const record = block as { runs?: unknown; paragraphs?: unknown };
-  const runs: TextRun[] = [...(normalizeRuns(record.runs) ?? [])];
+  const runs: TextRun[] = [...(normalizeDisplayRuns(record.runs) ?? [])];
   if (Array.isArray(record.paragraphs)) {
     for (const paragraph of record.paragraphs) {
-      runs.push(...(normalizeRuns(asRecord(paragraph)?.runs) ?? []));
+      runs.push(...(normalizeDisplayRuns(asRecord(paragraph)?.runs) ?? []));
     }
   }
   const written = runs.filter((run) => run.text.length > 0);
@@ -2084,8 +2166,8 @@ export function shapeLabelNeedsRichEditor(block: PresentationBlock): boolean {
     return true;
   }
   const runs = [
-    ...(normalizeRuns(record.runs) ?? []),
-    ...(paragraphs ?? []).flatMap((paragraph) => normalizeRuns(paragraph.runs) ?? []),
+    ...(normalizeDisplayRuns(record.runs) ?? []),
+    ...(paragraphs ?? []).flatMap((paragraph) => normalizeDisplayRuns(paragraph.runs) ?? []),
   ].filter((run) => run.text.length > 0);
   // An equation among the words is drawn (and walked through) as an
   // equation, which a plain field cannot do.
@@ -2093,6 +2175,24 @@ export function shapeLabelNeedsRichEditor(block: PresentationBlock): boolean {
   if (runs.length < 2) return false;
   const first = JSON.stringify(runs[0].style ?? {});
   return runs.some((run) => JSON.stringify(run.style ?? {}) !== first);
+}
+
+/**
+ * Whether a shape's label names a face anywhere -- its own style, a run of it
+ * or of one of its rows. A label that names none takes the deck's body face
+ * (its shape's p:style fontRef minor, as PowerPoint draws it: consistency
+ * recon K4).
+ */
+export function shapeLabelNamesAFace(block: PresentationBlock): boolean {
+  const named = (style: unknown) =>
+    typeof (style as { fontFamily?: unknown } | undefined)?.fontFamily === "string" &&
+    ((style as { fontFamily: string }).fontFamily.trim() !== "");
+  if (named(block.style)) return true;
+  const record = block as { runs?: unknown; paragraphs?: unknown };
+  const runs = Array.isArray(record.runs) ? record.runs : [];
+  const rows = Array.isArray(record.paragraphs) ? record.paragraphs : [];
+  return [...runs, ...rows.flatMap((row) => (Array.isArray((row as { runs?: unknown })?.runs) ? (row as { runs: unknown[] }).runs : []))]
+    .some((run) => named((run as { style?: unknown } | undefined)?.style));
 }
 
 /**
@@ -2106,21 +2206,41 @@ export function shapeLabelEditorTextCss(
   block: PresentationBlock,
   fontSizeUnit: PresentationFontSizeUnit,
   fontAliases: PresentationFontAliases = EMPTY_PRESENTATION_FONT_ALIASES,
+  /** The deck's body face (a CSS stack), for a label that names none (`shapeLabelNamesAFace`). */
+  deckBodyFace?: string,
 ): CSSProperties {
   const style = {
     ...((block.style as Record<string, unknown> | undefined) ?? {}),
     ...shapeLabelUniformRunStyle(block),
   } as PresentationTextStyle;
   const base = textBlockStyleCss(style, undefined, fontSizeUnit, fontAliases);
+  if (base.fontFamily === undefined && deckBodyFace && !shapeLabelNamesAFace(block)) base.fontFamily = deckBodyFace;
   const sized =
     typeof base.fontSize === "number"
       ? withAutofitFontSize(base, autofitRenderForBlock(block, { width: 0, height: 0 }, base.fontSize), fontSizeUnit)
       : { ...base, fontSize: SHAPE_LABEL_DEFAULT_FONT_PX };
   const wraps = (block.style as { textWrap?: unknown } | undefined)?.textWrap !== false;
+  // The space before the first row is the rest drawing's (ShapeTextOverlay's
+  // `suppressFirstSpaceBefore`): none where the box states
+  // `spaceFirstLastPara: false`, the paragraph's own otherwise. Stated as the
+  // four margins, never left to a `margin` shorthand beside it: with the
+  // space kept on a box that drops it, entering editing moved a No Fill
+  // subtitle's words 16 px down out of their frame, and a click on the line
+  
+  
+  const words = { ...(sized as CSSProperties) };
+  const spaceBefore = words.marginTop;
+  delete words.marginTop;
+  delete words.marginBottom;
+  const noFirstSpace = (block.style as { spaceFirstLastPara?: unknown } | undefined)?.spaceFirstLastPara === false;
   return {
-    ...sized,
+    ...words,
     ...shapeLabelTextAlignCss(block),
     whiteSpace: wraps ? "pre-wrap" : "pre",
     overflowWrap: wraps ? "anywhere" : "normal",
+    marginTop: noFirstSpace ? 0 : spaceBefore ?? 0,
+    marginRight: 0,
+    marginBottom: 0,
+    marginLeft: 0,
   };
 }

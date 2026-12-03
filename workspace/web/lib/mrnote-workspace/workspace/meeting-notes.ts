@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { openAppPageHref } from "@/lib/answer-citation-links";
 import { localizedAppHref } from "@/lib/chat-memory";
@@ -53,6 +56,11 @@ function peopleIds(event: Pick<MeetingEvent, "attendees" | "organizer_user_id">)
   return Array.from(ids);
 }
 
+
+
+
+
+
 export function isMeetingEvent(event: Pick<MeetingEvent, "attendees" | "organizer_user_id" | "meeting_url" | "location_name" | "location_address" | "description">): boolean {
   if (peopleIds(event).length >= 2) return true;
   if (joinableMeetingUrl(event)) return true;
@@ -65,7 +73,7 @@ export type MeetingKind = "oneOnOne" | "standup" | "review" | "retro" | "intervi
 
 const KIND_WORDS: readonly [MeetingKind, RegExp][] = [
   ["interview", /面试|面谈|候选人|招聘|interview|candidate|screening/iu],
-
+  
   // 需求评审 was given 做得好的/待改进): the retro's words first only when the title says one
   ["retro", /复盘|回顾|总结会|retro(?:spective)?|post-?mortem|lessons\s+learned/iu],
   ["review", /评审|审查|审核|走查|评估会|review|walk-?through|design\s+crit/iu],
@@ -272,7 +280,7 @@ const WORD_KEYS: readonly (keyof MeetingNotesWords)[] = [
   "objections", "nextSteps",
 ];
 
-/** The page's words from the `console-notebooks` catalogue (`mrnoteWorkspace.workspace.meetingNotes.*`). */
+ 
 export function meetingNotesWords(t: (key: string) => string): MeetingNotesWords {
   return Object.fromEntries(WORD_KEYS.map((key) => [key, t(`mrnoteWorkspace.workspace.meetingNotes.${key}`)])) as unknown as MeetingNotesWords;
 }
@@ -494,9 +502,9 @@ export async function openMeetingNotes(input: {
   readonly locale: string;
   /** How the event repeats, in words (`recurrenceCadence`), for the header. */
   readonly cadence?: string | null;
-
+   
   readonly transcribe?: { readonly block: Node; readonly request: (pageId: string) => void };
-
+   
   readonly labels?: Record<string, string>;
 }): Promise<string> {
   const { notebookId, event } = input;
@@ -507,11 +515,11 @@ export async function openMeetingNotes(input: {
   }
   // (a light module: no editor code)
   const meetings = await import("@/lib/mrnote-workspace/meetings/events");
-
+  
   // meetings", linked to the event (its date, attendees) -- which starts at once (JOIN_MAKES_MEETING_PAGE; off: the
   // notes page with a block below, as before)
   if ((input.transcribe || process.env.NEXT_PUBLIC_MRNOTE_WORKSPACE === "1") && meetings.JOIN_MAKES_MEETING_PAGE) {
-
+    
     // with the meeting's block in it, "Join and transcribe" a meeting page): the event's template -- its facts the
     // header does not show, what carries over, the kind's sections -- is the notes part of the page's meeting
     const { emptyMeetingNotes } = await import("@/components/mrnote-workspace/meetings/meetingBlockJson");
@@ -532,7 +540,7 @@ export async function openMeetingNotes(input: {
     openNotesPage(notebookId, pageId);
     return pageId;
   }
-
+  
   let aiBlock = input.transcribe?.block;
   if (!aiBlock && process.env.NEXT_PUBLIC_MRNOTE_WORKSPACE === "1") {
     const { emptyMeetingNotes } = await import("@/components/mrnote-workspace/meetings/meetingBlockJson");

@@ -36,6 +36,8 @@ export interface PdfThreadedAnnotationWrite {
   readonly replies: PdfAnnotationReply[];
   /** Whether the row held replies this writer had not sent. */
   readonly joined: boolean;
+  /** False when the write was left unmade (its `again` said no). */
+  readonly written?: boolean;
 }
 
 export interface PdfThreadedAnnotationWriter {
@@ -53,8 +55,18 @@ export interface PdfThreadedAnnotationWriter {
    * first and the thread is joined to it. `"place"` puts the row where the
    * page holds the annotation: over a row someone else changed, only its
    * `page`, `x` and `y` are this payload's, the other fields the stored ones.
+   *
+   * `again`, when given, is asked before a write refused as stale is made
+   * again over the stored row: false leaves the stored row as it is (a write
+   * that resolves with `written: false`) -- a place someone else wrote after
+   * the page moved on is theirs, not a stale one to put back.
    */
-  write(id: string, payload: Payload, fields: "mine" | "theirs" | "place"): Promise<PdfThreadedAnnotationWrite>;
+  write(
+    id: string,
+    payload: Payload,
+    fields: "mine" | "theirs" | "place",
+    again?: () => boolean | Promise<boolean>,
+  ): Promise<PdfThreadedAnnotationWrite>;
   /** The replies this writer knows the row to hold. */
   known(id: string): readonly PdfAnnotationReply[];
 }
@@ -115,7 +127,7 @@ export function createPdfThreadedAnnotationWriter(deps: {
     saw(id, payloadSha256, replies) {
       learn(id, payloadSha256, replies ?? []);
     },
-    async write(id, payload, fields) {
+    async write(id, payload, fields, again) {
       // The caller's thread is the reader's own typed one; a stored thread
       // is read through the reader's parser.
       const mine = Array.isArray(payload.replies) ? (payload.replies as PdfAnnotationReply[]) : [];
@@ -139,6 +151,9 @@ export function createPdfThreadedAnnotationWriter(deps: {
           const stored = storedRowOfStaleWrite(error);
           if (!stored || stale >= MAX_STALE_WRITES) throw error;
           learn(id, stored.sha, deps.parseReplies(id, stored.payload.replies));
+          if (again && !(await again())) {
+            return { payload: stored.payload, replies: [...known(id)], joined: false, written: false };
+          }
           thread = mergePdfAnnotationReplies(known(id), mine);
           // A stored payload the server could not read back comes as {}:
           // nothing to build on, so this writer's own fields are written.

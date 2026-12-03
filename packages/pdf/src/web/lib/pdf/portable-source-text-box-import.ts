@@ -6,6 +6,7 @@
 import {
   PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRef, PDFString,
 } from "pdf-lib";
+import { loadPdfRefusingEncrypted } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 import { PDF_JS_DOCUMENT_ASSETS, loadCompatiblePdfJs } from "@mrnote/core/web/lib/pdf/pdfjs-runtime.ts";
 import { createPdfSessionDestroyer, releasePdfCanvasBackingStore } from "./render-lifecycle";
 import { rotatedBoundingBox } from "@mrnote/core/web/lib/pdf/rotated-box.ts";
@@ -18,7 +19,7 @@ import type { TextBoxEditLike } from "./text-box-flatten";
 import { decodePdfTextBoxRunsField, pdfTextStyleRunsFromDrawnRuns } from "./text-box-runs";
 import { sha256PdfBytes } from "./engine/native/transaction-error";
 import { PDF_EDITABLE_MAX_BYTES } from "@mrnote/core/web/lib/document-size-limits.ts";
-import { pdfLibObjectsPerTick, pdfLibParseSpeed } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
+import { pdfLibObjectsPerTick } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
 
 const MAX_BYTES = PDF_EDITABLE_MAX_BYTES;
 const MAX_BOXES = 400;
@@ -50,7 +51,7 @@ export async function importPortableSourceTextBoxes(input: {
   if (input.signal.aborted) throw abort();
   if (!input.sourceBytes.length || input.sourceBytes.length > MAX_BYTES ||
     await sha256PdfBytes(input.sourceBytes) !== input.sourceSha256) throw Error("PDF import source changed");
-  const pdf = await PDFDocument.load(input.sourceBytes, { parseSpeed: pdfLibParseSpeed(), updateMetadata: false });
+  const pdf = await loadPdfRefusingEncrypted(input.sourceBytes, { updateMetadata: false });
   if (pdf.isEncrypted || pdf.getPageCount() > 10_000 ||
     !Number.isSafeInteger(input.pageNumber) || input.pageNumber < 1 ||
     input.pageNumber > pdf.getPageCount()) throw Error("PDF import source is unavailable");

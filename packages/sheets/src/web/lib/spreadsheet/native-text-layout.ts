@@ -13,6 +13,7 @@ import { breakLines, excelLineBreakOpportunities, lineBreakOpportunities } from 
 import { graphemesOf } from "@mrnote/core/web/lib/text-engine/measure.ts";
 import { fontLoadReach, type FontLoadReach } from "@mrnote/core/web/lib/spreadsheet/font-load-reach.ts";
 import { canvasLineBoxes } from "./canvas-line-boxes";
+import { cellScriptFontScale } from "@mrnote/core/web/lib/spreadsheet/cell-text-effects.ts";
 import { officeRowHeight, officeRowMetricsKnown } from "@mrnote/core/web/lib/spreadsheet/grid-sizing.ts";
 
 export interface NativeTextPart {
@@ -287,13 +288,43 @@ export function nativeLinesWithoutHangingSpaces(lines: readonly NativeTextLine[]
 
 export function measureNativeLineAdvance(parts: readonly NativeTextPart[], style: CSSProperties, dpi: number): number | undefined {
   let width = 0;
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
     if (/[\r\n]/u.test(part.text)) return undefined;
-    const runs = nativeTextAdvances(part.text, fontCss(resolveSpreadsheetTextStyle({ ...style, ...part.style }, nativeTextFontLead(part), dpi)), dpi, 1, "measure", width);
+    const resolved = resolveSpreadsheetTextStyle({ ...style, ...part.style }, nativeTextFontLead(part), dpi);
+    const runs = nativeTextAdvances(part.text, fontCss(resolved), dpi, 1, "measure", width);
     if (runs.some(run => run.advance === undefined)) return undefined;
-    width += runs.reduce((sum, run) => sum + (run.advance ?? 0), 0);
+    width += runs.reduce((sum, run) => sum + (run.advance ?? 0), 0) + nativeItalicRunGap(parts, index, resolved);
   }
   return width;
+}
+
+/** The share of an italic run's stated em Windows Excel sets the next run
+ * after it, its slant's reach past its last letter (lookwin p144w-lw:
+ * printed, Calibri 0.182-0.195 em, Arial 0.178, Times New Roman 0.176,
+ * Cambria 0.19 over 9-24 pt, whatever the run's last character and whatever
+ * the next run -- upright, or italic in another colour; a subscript run at
+ * its stated size, not its drawn one; R507-X97's bold italic "%" and
+ * subscript "1" before " Heart Rate"). The wrap's whole pixels of it are
+ * office-hinted-wrap's officeItalicWrapLess. */
+export const OFFICE_ITALIC_RUN_GAP_EM = 0.183;
+
+/** The px (the style's own, unscaled) Windows Excel leaves after part
+ * `index` of a line before the next: OFFICE_ITALIC_RUN_GAP_EM of an italic
+ * part's stated size; 0 for an upright part, the line's last, or one that
+ * ends at a line break. `resolved`: the part's resolved style. */
+export function nativeItalicRunGap(parts: readonly NativeTextPart[], index: number, resolved: CSSProperties): number {
+  const part = parts[index];
+  const next = parts[index + 1];
+  if (!part?.text || !next?.text || /[\r\n]$/u.test(part.text)) return 0;
+  // One run cut into parts (a line's pieces of it) sets no gap inside it.
+  if (next.style === part.style || JSON.stringify(next.style ?? {}) === JSON.stringify(part.style ?? {})) return 0;
+  if (resolved.fontStyle !== "italic" && !String(resolved.fontStyle ?? "").startsWith("oblique")) return 0;
+  const size = typeof resolved.fontSize === "number" ? resolved.fontSize
+    : typeof resolved.fontSize === "string" && /^\d+(\.\d+)?px$/u.test(resolved.fontSize) ? Number.parseFloat(resolved.fontSize) : NaN;
+  if (!(size > 0) || !Number.isFinite(size)) return 0;
+  const align = part.style?.verticalAlign;
+  const scripted = align !== undefined && align !== "baseline";
+  return (scripted ? size / cellScriptFontScale() : size) * OFFICE_ITALIC_RUN_GAP_EM;
 }
 
 /** Mac Excel aligns screen text using device advances, including substitute
@@ -583,7 +614,8 @@ function buildNativeTextProbe(parts: readonly NativeTextPart[], style: CSSProper
   };
   parts.forEach((part,partIndex) => {
     const resolved = resolveSpreadsheetTextStyle({...style,...part.style}, nativeTextFontLead(part), dpi);
-    for (const piece of part.text.split(/(\r\n|\r|\n)/)) {
+    const pieces = part.text.split(/(\r\n|\r|\n)/);
+    for (const [pieceIndex, piece] of pieces.entries()) {
       if (!piece) continue;
       if (/^(\r\n|\r|\n)$/.test(piece)) {
         const previous=atoms.at(-1);
@@ -601,6 +633,7 @@ function buildNativeTextProbe(parts: readonly NativeTextPart[], style: CSSProper
         continue;
       }
       const spanCss = probeSpanCss(resolved, scale);
+      let last: HTMLElement | undefined;
       for (const advance of nativeTextAdvances(piece,fontCss(resolved),dpi,scale,"measure")) {
         const span=probeElement("span"),marker=mark();
         span.style.cssText = spanCss;
@@ -608,7 +641,11 @@ function buildNativeTextProbe(parts: readonly NativeTextPart[], style: CSSProper
         span.style.letterSpacing = `${advance.spacing*scale}px`;
         span.appendChild(probeText(advance.text));span.appendChild(marker);root.appendChild(span);
         atoms.push({text:advance.text,part:partIndex,marker});
+        last = span;
       }
+      // The gap after an italic run, before the next (nativeItalicRunGap).
+      const gap = last && pieceIndex === pieces.length - 1 ? nativeItalicRunGap(parts, partIndex, resolved) : 0;
+      if (last && gap > 0) last.style.marginRight = `${gap * scale}px`;
     }
   });
   glueProbeToExcelBreaks(atoms);
@@ -1165,7 +1202,8 @@ function engineNativeTextLayout(parts: readonly NativeTextPart[], style: CSSProp
     const part = parts[partIndex];
     const resolved = resolveSpreadsheetTextStyle({ ...style, ...part.style }, nativeTextFontLead(part), dpi);
     const font = fontCss(resolved);
-    for (const piece of part.text.split(/(\r\n|\r|\n)/)) {
+    const pieces = part.text.split(/(\r\n|\r|\n)/);
+    for (const [pieceIndex, piece] of pieces.entries()) {
       if (!piece) continue;
       if (/^(\r\n|\r|\n)$/.test(piece)) {
         const previous = atoms.at(-1);
@@ -1192,6 +1230,10 @@ function engineNativeTextLayout(parts: readonly NativeTextPart[], style: CSSProp
         return canvasFallback("zeroAdvance", font, piece);
       }
       for (const advance of advances) atoms.push({ text: advance.text, part: partIndex, advance: advance.advance! });
+      // The gap after an italic run, before the next (nativeItalicRunGap).
+      const lastAtom = atoms.at(-1);
+      const gap = pieceIndex === pieces.length - 1 ? nativeItalicRunGap(parts, partIndex, resolved) : 0;
+      if (gap > 0 && lastAtom && !lastAtom.hardBreak) lastAtom.advance += gap;
     }
   }
   const lines: NativeTextLine[] = [];

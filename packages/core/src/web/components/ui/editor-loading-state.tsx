@@ -839,6 +839,10 @@ export function EditorLoadingState({
     let frame: number | null = null;
     let pendingSize: readonly [number, number] | null = null;
     const scheduleUpdate = (width: number, height: number) => {
+      // A box of no size is one not laid out yet (mounted in a container that
+      // is still being built), not a card of no room: taking it showed the
+      // minimal card for a frame between two full ones.
+      if (!(width > 0 && height > 0)) return;
       pendingSize = [width, height];
       if (frame !== null) return;
       frame = window.requestAnimationFrame(() => {
@@ -867,12 +871,36 @@ export function EditorLoadingState({
       const rect = element.getBoundingClientRect();
       scheduleUpdate(rect.width, rect.height);
     });
-    try {
-      observer.observe(element, { box: "border-box" });
-    } catch {
-      observer.observe(element);
-    }
+    // Observed once it has a box, from a frame: a card observed while it had
+    // none yet (its window or panel still being put up, or, under the dev
+    // server, its styles not applied) was reported at 0x0 and laid out to its
+    // full size in the same frame after the report, so the browser held the
+    // card's second report back and raised "ResizeObserver loop completed
+    // with undelivered notifications" (WebKit, the calendar and its AI panel
+    
+    // where the frame lays the page out anyway (not while mounting, which
+    
+    // that size at once, so no first size is missed, and the card shows its
+    // default density until then, as before. After a second of frames with no
+    // box it is observed as it is.
+    let observing: number | null = null;
+    const observeOnceLaidOut = (framesLeft: number) => {
+      observing = window.requestAnimationFrame(() => {
+        observing = null;
+        if (framesLeft > 0 && (element.offsetWidth === 0 || element.offsetHeight === 0)) {
+          observeOnceLaidOut(framesLeft - 1);
+          return;
+        }
+        try {
+          observer.observe(element, { box: "border-box" });
+        } catch {
+          observer.observe(element);
+        }
+      });
+    };
+    observeOnceLaidOut(60);
     return () => {
+      if (observing !== null) window.cancelAnimationFrame(observing);
       observer.disconnect();
       if (frame !== null) window.cancelAnimationFrame(frame);
     };

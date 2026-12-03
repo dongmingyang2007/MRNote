@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { OPEN_CITED_PLACE_EVENT, type OpenCitedPlaceDetail } from "@/lib/answer-citation-links";
 import { localizedAppHref } from "@/lib/chat-memory";
 import { requestPageLocate, type PageLocateTarget } from "@/lib/page-locate";
@@ -225,15 +228,15 @@ export function revealViewOfQuery(query: URLSearchParams): ObjectRevealView | nu
   return view;
 }
 
-/**
- * The link that opens the object in the app. `view` adds how the notebook is
- * to be shown (a frame, a rectangle of the canvas, a zoom); without it the
- * link is spelled exactly as before, so links already in documents and in
- * exported files do not change. A frame of the canvas is opened on the canvas
- * at that frame unless another view is given (`openPage` then carries the
- * place's word, `canvas`, as it carries a page id elsewhere: one grammar).
- * The API's twin is `mrnote_workspace_docx.object_href`.
- */
+
+
+
+
+
+
+
+
+
 export function objectHref(address: ObjectAddress, origin?: string, view?: ObjectRevealView | null): string {
   const base = origin ?? (typeof window !== "undefined" ? window.location.origin : "");
   const query = new URLSearchParams({ openPage: address.pageId });

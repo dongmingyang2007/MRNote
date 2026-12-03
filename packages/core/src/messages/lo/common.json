@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "ກຳນົດເອງ",
  "zoom.levels": "ລະດັບການຊູມ",
+ "webBuild.staleTitle": "ເວັບໄຊຖືກອັບເດດແລ້ວ",
+ "webBuild.reload": "ໂຫລດໜ້າຄືນໃໝ່",
  "dialog.close": "ປິດ",
  "toast.close": "ປິດການແຈ້ງເຕືອນ",
  "button.confirm": "ຕົກລົງ",

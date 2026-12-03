@@ -46,6 +46,7 @@ import {
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
+import { BULK_FILL_CHUNK_META, mappedThroughBulkFill, rebuildsAfterFill } from "./bulkFillTransaction";
 import { bulletGlyph, normalizeBulletStyle } from "./bulletListStyle";
 import { readDocumentNumberingMarkerFact } from "./documentNumberingLayout";
 import { officePrimaryFontFamily } from "../../../office-ribbon/officeTypographyCatalog";
@@ -61,12 +62,18 @@ import {
   type ListLevelDefinition,
 } from "./listLevelDefinition";
 import { MAX_LIST_START, normalizeListStart, normalizeListStyleType } from "./listNumbering";
-import { readNativeListIndent } from "./preciseIndent";
+import { listTakesNativeIndent, readNativeListIndent } from "./preciseIndent";
 import { numberingSuffixTabStopTwips } from "./documentNumberingLayout";
 import { wordDefaultTabStopTwips } from "./wordDocumentSettings";
 import { editsStayInsideTextblocks, plainTextEdits } from "./textblockOnlyEdits";
 import { fragmentCarries } from "./paged/fragmentRoles";
-import { headingListNumbers, headingsCountBodyRestartsOff } from "./headingListNumbers";
+import {
+  headingListNumbers,
+  headingsCountBodyRestartsOff,
+  restyledListContinues,
+  type RestyledCount,
+} from "./headingListNumbers";
+import { restyledParagraphListNumbering } from "./restyledParagraphNumbering";
 import { sourceContinuationListItems } from "./sourceHardBreakTail";
 
 export type HeadingListKind = "bullet" | "ordered";
@@ -167,6 +174,10 @@ interface WalkContext {
   restartedChains: Set<string>;
   /** The document walked, for its headings' live numbers. */
   doc: PmNode;
+  /** The numbering of the last restyled paragraph counted
+   *  (visitRestyledParagraphCount), with its count, until the next
+   *  top-level ordered list. */
+  restyled: (RestyledCount & { entry: ChainEntry }) | null;
 }
 
 function pt(value: number): string {
@@ -554,14 +565,8 @@ function listItemContainers(
   nativeContext: boolean,
 ): { containers: number[]; native: boolean } {
   const name = list.type.name;
-  const eligible =
-    nativeContext &&
-    (name === "bulletList"
-      ? !list.attrs.bulletStyle || list.attrs.bulletStyle === "disc"
-      : name === "orderedList"
-        ? list.attrs.listDefinition == null &&
-          (!list.attrs.listStyleType || list.attrs.listStyleType === "decimal")
-        : false);
+  // The same lists as DocumentFormatting's native list pass.
+  const eligible = nativeContext && listTakesNativeIndent(name, list.attrs);
   const native =
     eligible &&
     list.childCount > 0 &&
@@ -833,6 +838,12 @@ function visitOrderedRoot(
   const sourceContinuation =
     !nested && ctx.lastRoot !== null && ctx.sourceContinuations.get(pos + 1) === ctx.lastRootPos;
   const splitContinuation = !fragmentCarries("listLabel", list.attrs) || sourceContinuation;
+  // The next list of a restyled paragraph's numbering counts on from it
+  // (restyledParagraphNumbering), as Word counts one numbering instance.
+  const restyled = !nested && ctx.restyled && restyledListContinues(list.attrs as Record<string, unknown>, ctx.restyled)
+    ? ctx.restyled.entry
+    : null;
+  if (!nested) ctx.restyled = null;
   const wantsContinue = list.attrs.listContinue === true;
   const baseLevel = explicitOrderedListLevel(list) ?? nested?.level ?? 0;
   if (ctx.probe && !splitContinuation) {
@@ -850,6 +861,9 @@ function visitOrderedRoot(
     live = ctx.lastRootLive;
   } else if (splitContinuation && nested && chain && ctx.byChain.has(chain)) {
     state = ctx.byChain.get(chain)!.state;
+    live = true;
+  } else if (restyled) {
+    state = restyled.state;
     live = true;
   } else if (wantsContinue && (sourceFor(ctx, chain) ?? ctx.lastList)) {
     // A chained list whose instance has not appeared yet joins the previous
@@ -1059,6 +1073,32 @@ function visitHeading(ctx: WalkContext, heading: PmNode, pos: number): void {
   );
 }
 
+/**
+ * An imported paragraph restyled with a style that numbers
+ * (restyledParagraphNumbering): an item of that numbering, its number drawn
+ * by headingListNumbers. Its chain's counters take the number it draws, and
+ * the next list of the numbering counts on from it; the counts the import
+ * stated for the chain's later headings no longer hold (one more item stands
+ * before them), so they take the numbers they draw now.
+ */
+function visitRestyledParagraphCount(
+  ctx: WalkContext,
+  numbering: Record<string, unknown>,
+  pos: number,
+): void {
+  const values = headingListNumbers(ctx.doc).get(pos)?.values;
+  if (!values || !values.length) return;
+  const state = new ListCounterState();
+  values.forEach((value, level) => state.seedLevel(level, value + 1));
+  const entry: ChainEntry = { state, definition: normalizeListDefinition(numbering.definition) };
+  const chain = normalizeListChain(numbering.listChain);
+  if (chain) {
+    ctx.byChain.set(chain, entry);
+    ctx.restartedChains.add(chain);
+  }
+  ctx.restyled = { listChain: chain, definition: numbering.definition, entry };
+}
+
 /** Does the document hold anything this walk paints? (cheap early exit) */
 function needsWalk(doc: PmNode): boolean {
   let found = false;
@@ -1095,10 +1135,18 @@ export function buildListDefinitionDecorations(
     lastRootPos: -1,
     sourceContinuations: sourceContinuationListItems(doc),
     defaultTabStopTwips: wordDefaultTabStopTwips(doc.attrs?.wordSettings),
+    restyled: null,
   };
   const headingNumberingOn = doc.attrs?.headingNumbering === true;
-  doc.descendants((node, pos) => {
+  doc.descendants((node, pos, parent) => {
     const name = node.type.name;
+    if ((name === "paragraph" || name === "heading") && !headingNumberingOn && !node.attrs?.source?.listNumbering) {
+      const restyled = restyledParagraphListNumbering(doc, node, parent);
+      if (restyled) {
+        if (fragmentCarries("listLabel", node.attrs)) visitRestyledParagraphCount(ctx, restyled, pos);
+        return false;
+      }
+    }
     if (name === "orderedList") {
       visitOrderedRoot(ctx, node, pos);
       return false;
@@ -1487,6 +1535,11 @@ export const ListDefinitionMarkers = Extension.create({
           init: (_, state) => buildListDefinitionDecorations(state.doc),
           apply: (tr, previous, _old, next) => {
             if (!tr.docChanged) return previous;
+            // A fill's chunk or a later part's task but the last
+            // (bulkFillTransaction, paged/partFrames): the numbers once, on the
+            // last; the first change after them builds the whole set.
+            if (tr.getMeta(BULK_FILL_CHUNK_META) === true) return mappedThroughBulkFill(previous.map(tr.mapping, tr.doc));
+            if (rebuildsAfterFill(previous)) return buildListDefinitionDecorations(next.doc);
             // The walk reads lists and headings only: an edit inside a text
             // block that is neither a heading nor in a list changes no
             // number, and every keystroke of a long book walked it whole.

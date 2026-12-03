@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { afterFirstScreen } from "@/lib/mrnote-workspace/after-first-screen";
 
 import { getObjectAdapter, registerObjectAdapter } from "./adapters";
@@ -27,10 +30,10 @@ export function loadWorkspaceObjectExtras(): Promise<void> {
   later ??= Promise.all([
     import("./todos-collection"),
     import("./publish"),
-
+    
     // (an embed drawn before it shows the server's stand-in and is drawn again when the adapter arrives)
     import("@/lib/vibe-window/embed-insert"),
-
+    
     import("@/lib/mrnote-workspace/agent-embed"),
   ]).then(([todos, publish, windows, agents]) => {
     todos.registerWorkspaceTodos();
@@ -54,7 +57,7 @@ export function installWorkspaceObjectDefaults(): void {
   if (!getObjectAdapter("page")) registerObjectAdapter("page", { ...pageObjectAdapter, listObjects: serverListObjects });
   installDefaultObjectAdapters();
   registerMentionProvider(dateMentionProvider);
-
+  
   // listed dates alone until a document had been opened)
   for (const provider of CORE_MENTION_PROVIDERS) registerMentionProvider(provider);
   afterFirstScreen(() => {

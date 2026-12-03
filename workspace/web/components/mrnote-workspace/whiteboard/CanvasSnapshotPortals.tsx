@@ -1,5 +1,17 @@
 "use client";
 
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
+/**
+ * Objects edited beside the canvas (CONTRACTS 11.6b item 6) are mounted in the canvas's side panel. An adapter that
+ * draws its editor with React (a PDF page's editor, which needs the notebook's providers) asks the page's React tree
+ * to draw it (lib/workspace-objects/react-snapshots); a document draws those in its own editor and window, nothing
+ * drew those in the canvas's panel -- the panel stayed empty. The canvas draws them here, in its own tree.
+ */
+
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
@@ -7,6 +19,12 @@ import { reactSnapshotPortals, subscribeReactSnapshots } from "@/lib/workspace-o
 
 /** The host page the canvas's object picker is opened for (WhiteboardLayer `pickObject`). */
 export const CANVAS_PICKER_HOST_PAGE = "canvas";
+
+
+
+
+
+
 
 export function canvasOwnsSnapshotHost(shell: Element | null, host: Element): boolean {
   if (!shell) return false;

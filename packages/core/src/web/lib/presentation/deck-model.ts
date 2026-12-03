@@ -15,6 +15,7 @@
  * used to export so existing import paths keep working.
  */
 
+import { parseHandoutNotesMaster, type HandoutNotesMaster } from "../presentation-handout-notes-masters";
 import { normalizeFontReplacements, type FontReplacement } from "../presentation-replace-font";
 import { blockWithCommandStatedRuns } from "../presentation-command-stated-keys";
 import { randomUUID } from "../random-uuid";
@@ -398,6 +399,27 @@ export interface DeckSnapshot {
   fontReplacements?: FontReplacement[];
   /** Named custom-show registries and their exact playback order. */
   customSlideShows: PresentationCustomShows;
+  /** View > Handout Master / Notes Master (GAP 15), restored atomically; undefined while the deck has none. */
+  pageMasters?: PresentationPageMasters;
+}
+
+/**
+ * The deck's handout master and notes master as the page states them (`lib/presentation-handout-notes-masters`,
+ * reading row 1319): written back whenever the deck has them. An older editor does not state them; the server keeps
+ * the stored ones then (PPTX_EDITOR_CARRIED_DECK_READINGS).
+ */
+export interface PresentationPageMasters {
+  handoutMaster?: HandoutNotesMaster;
+  notesMaster?: HandoutNotesMaster;
+}
+
+/** The page's masters (each only in its one form), or undefined when it holds neither. */
+export function deckPageMastersOf(content: unknown): PresentationPageMasters | undefined {
+  const record = content && typeof content === "object" ? (content as Record<string, unknown>) : {};
+  const handoutMaster = parseHandoutNotesMaster("handout", record.handoutMaster);
+  const notesMaster = parseHandoutNotesMaster("notes", record.notesMaster);
+  if (!handoutMaster && !notesMaster) return undefined;
+  return { ...(handoutMaster ? { handoutMaster } : {}), ...(notesMaster ? { notesMaster } : {}) };
 }
 
 export { asRecord };
@@ -690,6 +712,16 @@ export function normalizePresentationBlock(
         ...BLOCK_FX_KEYS,
       ]),
     );
+    // A rect is no crop shape (`clipShape: "rect"` is refused by the body's
+    
+    // own rect so, and the deck could no longer be saved. Read as what it
+    // meant -- the picture's own rect where it fills a placeholder
+    // (`ownGeometry`, lib/presentation-placeholder-picture), else no crop.
+    if (extras.clipShape === "rect") {
+      delete extras.clipShape;
+      delete extras.clipShapeAdjustments;
+      if (typeof record.placeholder === "string" && record.placeholder) extras.ownGeometry = "rect";
+    }
     const canonicalCorrectionsSource = pictureCorrectionsSourceForLoad(
       record.source,
       record.brightness,
@@ -1815,6 +1847,8 @@ export function buildContent(
    * empty list included (an Undo leaves the list, so a peer's entry appended
    * meanwhile stays), absent on a deck that never had one. */
   fontReplacements?: readonly FontReplacement[],
+  /** View > Handout Master / Notes Master (GAP 15): stated when the deck has them. */
+  pageMasters?: PresentationPageMasters,
 ): Record<string, unknown> {
   // Normalize the deck theme at the serialize edge so only valid fields persist;
   // an empty / absent theme is omitted entirely so default decks stay byte-clean
@@ -1906,6 +1940,8 @@ export function buildContent(
     ...(fontReplacements !== undefined
       ? { fontReplacements: normalizeFontReplacements(fontReplacements) }
       : {}),
+    ...(pageMasters?.handoutMaster ? { handoutMaster: pageMasters.handoutMaster } : {}),
+    ...(pageMasters?.notesMaster ? { notesMaster: pageMasters.notesMaster } : {}),
   });
 }
 

@@ -1103,18 +1103,18 @@ export function officeChartBorderStyleCss(value: OfficeChartShapePaint | undefin
   if (value.lineDash === "dot" || value.lineDash === "sysDot") return "dotted";
   return value.lineDash ? "dashed" : undefined;
 }
-/**
- * A path gradient (`a:gradFill/a:path`) on a chart's element, as the picture
- * draws it once the chart is laid out (`chart-render-server`): over each
- * mark's own box (each bar, slice, doughnut segment, area; the legend key,
- * the plot and chart areas), rectangular contours for a rect (or shape) path
- * (`officeRectPathGradient`), each ray to a circle about the box's middle for
- * a circle path (`officeCirclePathGradient`). It rides on the colour the
- * engine is given (`OFFICE_CHART_PATH_GRADIENT`); the engine's own radial
- * stands in until then. Windows PowerPoint's print of MRAI-corpus/chart23
- * probes/chart23-pathgrad-probe(2).pptx: every case within 0.008 along the
- * stops, each bar and slice over its own box.
- */
+
+
+
+
+
+
+
+
+
+
+
+
 export const OFFICE_CHART_PATH_GRADIENT = "officePathGradient";
 export interface OfficeChartPathGradient {
   readonly kind: "rect" | "circle";

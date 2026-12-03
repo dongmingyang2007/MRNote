@@ -18,7 +18,7 @@ import {
 } from "pdf-lib";
 
 import { ACROFORM_MAX_FIELDS } from "@mrnote/core/web/lib/pdf/acroform.ts";
-import { loadPdfForInspection } from "./encrypted-guard";
+import { loadPdfForInspection } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 import {
   countMraiNativeIndirectObjectReferences,
   inspectMraiNativeObject,

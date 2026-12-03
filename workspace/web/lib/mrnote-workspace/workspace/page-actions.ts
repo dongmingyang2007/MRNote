@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { localizedAppHref } from "@/lib/chat-memory";
 import { dispatchNotebookPagesChanged } from "@/lib/notebook-events";
@@ -14,11 +17,13 @@ export interface TrashItem {
   readonly page_variant?: string | null;
   readonly parent_title: string | null;
   readonly pages: number;
-
+   
   readonly purge_at?: string | null;
   readonly trashed_at: string | null;
   readonly trashed_by: string | null;
+   
   readonly trashed_by_name?: string;
+   
   readonly parent_page_id?: string | null;
   readonly can_restore: boolean;
 }
@@ -41,6 +46,7 @@ export async function listTrash(notebookId: string, query = ""): Promise<TrashIt
   return Array.isArray(answer?.items) ? answer.items : [];
 }
 
+ 
 export async function previewTrashed(pageId: string, labels: { readonly noAccess: string; readonly deleted: string }): Promise<{ title: string; html: string }> {
   const params = new URLSearchParams({ no_access: labels.noAccess.slice(0, 60), deleted: labels.deleted.slice(0, 60) });
   return apiGet<{ title: string; html: string }>(`/api/v1/mrnote-workspace/trash/${encodeURIComponent(pageId)}/preview?${params.toString()}`);
@@ -58,9 +64,9 @@ export async function duplicatePage(notebookId: string, pageId: string): Promise
   return copy as unknown as { id: string; title: string; page_type?: string };
 }
 
-/*
- * sub-page takes its parent's access, a page made in Shared follows the notebook's members, one made in
- * Private is the maker's own (the server's rule, mrnote_workspace_workspace/page_defaults). */
+
+
+
 export async function createPageInside(
   notebookId: string,
   parentId: string | null,
@@ -88,6 +94,7 @@ export function openPageInNewTab(notebookId: string, pageId: string): void {
   const href = localizedAppHref(`/app/notebooks/${encodeURIComponent(notebookId)}?openPage=${encodeURIComponent(pageId)}`);
   window.open(href, "_blank", "noopener");
 }
+
 
 
 export interface SidebarUndo {

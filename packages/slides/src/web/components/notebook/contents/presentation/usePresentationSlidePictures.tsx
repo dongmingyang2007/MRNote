@@ -43,6 +43,7 @@ import { slideBounds } from "@mrnote/core/web/lib/presentation-object-buttons.ts
 import type { DeckTheme } from "@mrnote/core/web/lib/presentation-theme.ts";
 import type { SlideModel } from "@mrnote/core/web/lib/presentation/deck-model.ts";
 import { AUTOFIT_EMU_PER_PX } from "../../../../lib/presentation/text-layout-css";
+import { whenShowQuiet } from "../../../../lib/presentation-show-quiet";
 import {
   PresentationHeaderFooterOverlay,
   presentationHeaderFooterPlacement,
@@ -155,6 +156,8 @@ function SlidePictureFrame({
         const frame = frameRef.current;
         if (!frame) throw new ElementPictureError("unavailable");
         await settled(frame);
+        // Not serialized under a slide show's playing 3-D transition (`presentation-show-quiet`).
+        await whenShowQuiet();
         if (job.signal?.aborted) throw new ElementPictureError("aborted");
         const picture = await captureElementPicture(frame, {
           width,
@@ -207,7 +210,7 @@ function SlidePictureFrame({
             deckIndex={job.deckIndex}
             now={deck.now}
             testIdPrefix="presentation-picture"
-            placement={presentationHeaderFooterPlacement(job.slide, deck.masters)}
+            placement={presentationHeaderFooterPlacement(job.slide, deck.masters, deck.theme)}
           />
         }
       />

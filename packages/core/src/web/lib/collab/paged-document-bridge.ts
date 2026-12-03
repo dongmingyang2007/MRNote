@@ -5,11 +5,11 @@
  */
 import { msSinceTyping, TYPING_IDLE_MS } from "../typing-session";
 import { inkWritingActive } from "../ink-writing-session";
-import { isDocumentSaveMaintenance } from "./document-save-maintenance";
+import { isDerivedIdentityFillOnly, isDocumentSaveMaintenance } from "./document-save-maintenance";
 import { PAGED_AWAITS_FOLLOW_UP_META, PAGED_FOLLOW_UP_META, PAGED_HISTORY_APPLIED_META } from "./paged-history-meta";
 import { restoreStepTextByIdentity } from "./paged-history-text-fallback";
 import { TYPING_RUN_GAP_MS } from "../editor/typing-run-time";
-import { documentCausalSemanticContent, readDocumentCausalProjection } from "./document-page-causal-model";
+import { documentCausalSemanticContent, readDocumentCausalProjection, withRoomOnlyDocumentAttributes } from "./document-page-causal-model";
 import { bindUnchangedInSlices, noteForeignCanonicalXmlAttributes, updateCanonicalYFragment } from "./canonical-xml-attributes";
 import { holdsEveryBlock, mergeCanonicalBlocks, type MergeBlock } from "./canonical-block-merge";
 import { MappablePosition, getUpdatedPosition as mapCorePosition, type Editor, type GetUpdatedPositionResult } from "@tiptap/core";
@@ -22,6 +22,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { initProseMirrorDoc, relativePositionToAbsolutePosition, yCursorPluginKey, ySyncPluginKey, yUndoPluginKey, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import { COLLABORATIVE_DOCUMENT_ATTRS_MAP, COLLABORATIVE_DOCUMENT_ATTRS_REMOTE_META, publishCollaborativeDocumentAttrs, readCollaborativeDocumentAttrs } from "../../components/console/editor/native-document/collaborationDocumentAttrs";
 import { INLINE_ATOM_RUN_STYLE_META } from "../../components/console/editor/native-document/inlineAtomRunStyle";
+import { INLINE_ATOM_ROOM_MARKS_META } from "../../components/console/editor/native-document/inlineAtomRoomMarks";
 import * as Y from "yjs";
 import { WHITEBOARD_SCENE_META, serializeWhiteboardScenes } from "../../components/console/editor/extensions/whiteboardScene";
 import { pageDocumentJsonEquals } from "../page-save-acknowledgement";
@@ -42,7 +43,7 @@ import { createPagedDocumentPositionMap, derivePagedDocumentPositionMap, type Pa
 import { SAVED_WITHOUT_HISTORY_META, isTrustedReadOnlyDocumentMutation } from "../../components/console/editor/native-document/readOnlyTransactionAuthority";
 import { isImeCompositionActive, isImeDeferredUserEdit, onImeCompositionSettled } from "../../components/console/editor/native-document/imeCompositionGuard";
 import { msSinceLayoutStatusChange, PAGE_LEDGER_BACKGROUND_ATTR, PAGE_LEDGER_DEFERRED_ATTR } from "../../components/console/editor/native-document/documentLayoutStatus";
-import { PAGED_BULK_FILL_ATTR, writeDocumentLayoutStatus } from "../../components/console/editor/native-document/documentLayoutStatus";
+import { PAGED_BULK_FILL_ATTR, PAGED_ROOM_FILL_META, writeDocumentLayoutStatus } from "../../components/console/editor/native-document/documentLayoutStatus";
 import { BULK_FILL_CHUNK_META } from "../../components/console/editor/native-document/bulkFillTransaction";
 import { hollowSheetsEnabled, pageHollowSheetsKey, viewMayDrawHollow } from "../../components/console/editor/native-document/paged/pageHollowSheets";
 import { carriesInlineAtomRunStyle } from "../../components/console/editor/native-document/inlineAtomText";
@@ -150,7 +151,10 @@ export function layoutStillMoving(root: HTMLElement): boolean {
 export type PagedDocumentBridgeIssue = "legacy-room" | "model-not-negotiated" | "invalid-document" | "position-unavailable"
   // The room's document could not be read at all when the page opened: the
   // page says so instead of showing one empty paragraph (NoteEditor).
-  | "unreadable-document";
+  | "unreadable-document"
+  // The room holds a node or mark type this editor's schema lacks (a newer
+  // client's): read-only here, so its read form is never written over it.
+  | "newer-document";
 
 export interface PagedDocumentBridgeOptions {
   session: CollabSession;
@@ -546,6 +550,8 @@ export class PagedDocumentBridge {
   /** The room document this view last held exactly: the common base when
    * the view holds something the room does not (canonical-block-merge). */
   private agreedCanonical: ProseMirrorNode | null = null;
+  /** The view has been given room text (PAGED_ROOM_FILL_META marks the first). */
+  private shownRoomText = false;
   private recoverTimer: ReturnType<typeof setTimeout> | null = null;
   private recoverAttempts = 0;
   private meta: ReturnType<typeof initProseMirrorDoc>["meta"] = { mapping: new VersionedMapping(), isOMark: new Map() };
@@ -611,6 +617,8 @@ export class PagedDocumentBridge {
   private openStep: { readonly awaitsFollowUp: boolean; settled: boolean } | null = null;
   private issue: PagedDocumentBridgeIssue | null = null;
   private established = false;
+  /** Callers of whenEstablished() waiting for the room's first read. */
+  private establishedWaiters = new Set<(established: boolean) => void>();
   private explicitSaveRefusal: string | null = null;
   private recoveryConflicts: Array<{ kept: string | null; copy: string | null }> = [];
   private cursorKey: string | null = null;
@@ -691,7 +699,9 @@ export class PagedDocumentBridge {
             // mapped the whole book to the room and published it back as an
             // undoable edit (~1.7 s of the task that opens the book). One
             // that sets the attribute (the user's own formatting) still is.
-            const drawsAtomMarks = !remote && tr.getMeta(INLINE_ATOM_RUN_STYLE_META) === true &&
+            // The same for an atom's other marks put back from its roomMarks.
+            const drawsAtomMarks = !remote &&
+              (tr.getMeta(INLINE_ATOM_RUN_STYLE_META) === true || tr.getMeta(INLINE_ATOM_ROOM_MARKS_META) === true) &&
               tr.steps.every((step) => !(step instanceof AttrStep));
             let textEdit = startsBatch ? null : previous.textEdit;
             if (!remote && tr.getMeta(REBALANCE_META) !== true && !oldState.doc.content.eq(tr.doc.content)) {
@@ -1138,9 +1148,24 @@ export class PagedDocumentBridge {
       }
       this.meta = roomBinding(this.fragment, this.canonical);
       this.established = true;
+      this.settleEstablishedWaiters(true);
       // The room was upgraded to its logical document (or re-seeded): the
       // physical-room hold is over. Negotiation holds still apply.
       if (this.issue === "legacy-room") { this.setIssue(null); this.refreshNetworkModel(); }
+      // A node or mark type this schema lacks is read as its words (an embed
+      // without words as an empty paragraph, an inline object splitting its
+      // paragraph), and this client's first write would put that read form
+      // in the room for every member: the node and all its attributes gone,
+      
+      // through as they stand, such a room is read-only here (the host says
+      // why); a peer's edit that takes them out lifts it.
+      const repair = canonicalReadRepairOf(this.canonical);
+      if (repair && (repair.unknownNodeTypes.length > 0 || repair.unknownMarkTypes.length > 0)) {
+        this.setIssue("newer-document");
+      } else if (this.issue === "newer-document") {
+        this.setIssue(null);
+        this.refreshNetworkModel();
+      }
       this.armFirstEditWarm();
       return true;
     } catch (error) {
@@ -2006,6 +2031,10 @@ export class PagedDocumentBridge {
       // the page ledger composes progressively (provisionalPages).
       const bulkFill = map.canonical.childCount <= 1 && map.canonical.textContent === "" &&
         this.canonical.childCount >= provisionalPagesMinBlocks();
+      // The room's text going into a view that has shown none of it: the
+      // document's content arriving (PAGED_ROOM_FILL_META), not an edit.
+      const roomFill = !this.shownRoomText && this.historyTarget === undefined &&
+        map.canonical.textContent === "" && this.canonical.textContent !== "";
       // The kept layout the fill would open on has not come in yet: the
       // fill waits for it (the page's read now answers before the rows of a
       // long document do, and the fill laid it out cold).
@@ -2050,7 +2079,7 @@ export class PagedDocumentBridge {
         if (bulkFill) rememberOpenedProjectionContent(view.dom, { ...(this.canonical.toJSON() as JSONContent), attrs: { ...view.state.doc.attrs, ...(roomAttrs ?? {}) } });
         const local = restored ?? wrapCanonicalDocument(this.canonical, this.options.schema,
           roomAttrs ? { ...view.state.doc.attrs, ...roomAttrs } : view.state.doc.attrs, knownSizes);
-        if (bulkFill && this.fillInChunks(view, local, roomAttrs)) return;
+        if (bulkFill && this.fillInChunks(view, local, roomAttrs, roomFill)) return;
         tr.replaceWith(0, tr.doc.content.size, local.content);
         if (bulkFill && viewMayDrawHollow(view, tr.doc)) fillHollowFrom(tr, local.content);
         if (roomAttrs) for (const [key, value] of Object.entries(roomAttrs)) tr.setDocAttribute(key, value);
@@ -2058,8 +2087,10 @@ export class PagedDocumentBridge {
       const restored = this.selectionFor(tr.doc, selection);
       if (restored) tr.setSelection(restored);
       tr.setMeta(PAGED_CANONICAL_REMOTE_META, true).setMeta(ySyncPluginKey, { isChangeOrigin: true, isUndoRedoOperation: this.historyTarget !== undefined }).setMeta("addToHistory", false);
+      if (roomFill) tr.setMeta(PAGED_ROOM_FILL_META, true);
       this.applying = true;
       try { view.dispatch(tr); } finally { this.applying = false; }
+      if (this.canonical.textContent !== "") this.shownRoomText = true;
       this.agreedCanonical = this.canonical;
       // A fitted step was proven to project to the canonical content above.
       if (fitted && view.state.doc === tr.doc) this.confirmedPair = { doc: tr.doc, canonical: this.canonical };
@@ -2181,7 +2212,7 @@ export class PagedDocumentBridge {
     }
   }
 
-  private fillInChunks(view: EditorView, local: ProseMirrorNode, roomAttrs: Record<string, unknown> | null = null): boolean {
+  private fillInChunks(view: EditorView, local: ProseMirrorNode, roomAttrs: Record<string, unknown> | null = null, roomFill = false): boolean {
     // A long document fills an empty view in chunks, a task each: the single
     // dispatch of a 298-page book's pages was one main-thread task of 5-6 s
     
@@ -2220,7 +2251,9 @@ export class PagedDocumentBridge {
     writeDocumentLayoutStatus(view.dom, PAGED_BULK_FILL_ATTR, "true", view);
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, pages.slice(0, next));
     if (roomAttrs) for (const [key, value] of Object.entries(roomAttrs)) tr.setDocAttribute(key, value);
+    if (roomFill) tr.setMeta(PAGED_ROOM_FILL_META, true);
     this.dispatchFill(view, tr.setMeta(BULK_FILL_CHUNK_META, true));
+    if (local.textContent !== "") this.shownRoomText = true;
     this.scheduleFillChunk();
     return true;
   }
@@ -2401,7 +2434,10 @@ export class PagedDocumentBridge {
     try {
       const projected = projectPagedDocument(this.view!.state.doc);
       const original = readDocumentCausalProjection(this.options.session.ydoc);
-      const requested = documentCausalSemanticContent(serializeWhiteboardScenes(projected.toJSON()));
+      // (A document attribute of a newer build is the room's alone: the view
+      // cannot hold it, and its absence here is no edit of this view's.)
+      const requested = withRoomOnlyDocumentAttributes(
+        documentCausalSemanticContent(serializeWhiteboardScenes(projected.toJSON())), original);
       if (!isDocumentSaveMaintenance(original, requested, this.schema)) {
         // Edits the room never took (a publication that failed, a change
         // outside Undo): merged with what the room took meanwhile and
@@ -2410,6 +2446,14 @@ export class PagedDocumentBridge {
         return this.reconcileViewIntoRoom();
       }
       if (pageDocumentJsonEquals(original, requested)) return true;
+      // Only the anchors this view derived for its headings (filled where the
+      // room has none): nothing of the author's to save. They stay the view's
+      // and go into the room with the next published edit; written now, an
+      
+      // v2 -> v3, Word saving nothing). `window.__docsExplicitSaveWritesAnchorsOn
+      // = true` writes them (old).
+      if (isDerivedIdentityFillOnly(original, requested) &&
+          (globalThis as { __docsExplicitSaveWritesAnchorsOn?: boolean }).__docsExplicitSaveWritesAnchorsOn !== true) return true;
       this.publishing = true;
       try {
         this.options.session.ydoc.transact(() => {
@@ -2586,6 +2630,33 @@ export class PagedDocumentBridge {
 
   /** Whether the room's document has been read into this bridge. */
   isEstablished(): boolean { return this.established && !this.closed; }
+
+  
+
+
+
+
+
+
+
+
+  whenEstablished(timeoutMs: number): Promise<boolean> {
+    if (this.closed) return Promise.resolve(false);
+    if (this.established) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const settle = (established: boolean) => {
+        clearTimeout(timer);
+        this.establishedWaiters.delete(settle);
+        resolve(established);
+      };
+      const timer = setTimeout(() => settle(false), Math.max(0, timeoutMs));
+      this.establishedWaiters.add(settle);
+    });
+  }
+
+  private settleEstablishedWaiters(established: boolean) {
+    for (const settle of [...this.establishedWaiters]) settle(established);
+  }
 
   takeRecoveryConflicts(): Array<{ kept: string | null; copy: string | null }> {
     const taken = this.recoveryConflicts;
@@ -2939,8 +3010,8 @@ export class PagedDocumentBridge {
         const anchor = map.toLocal(acrossDifference(this.canonical, map.canonical, a), 1);
         const head = map.toLocal(acrossDifference(this.canonical, map.canonical, h), 1);
         if (anchor === null || head === null) continue;
-        const user = sanitizeCollabUser((value.user ?? {}) as { name?: unknown; color?: unknown });
-        carets.push({ clientId, name: user.name, color: user.color, anchor, head });
+        const user = sanitizeCollabUser((value.user ?? {}) as { id?: unknown; name?: unknown; color?: unknown });
+        carets.push({ clientId, userId: user.id, name: user.name, color: user.color, anchor, head });
       } catch { /* An invalid peer cursor has no document authority. */ }
     }
     return carets;
@@ -2987,6 +3058,7 @@ export class PagedDocumentBridge {
   destroy() {
     if (this.closed) return;
     this.closed = true;
+    this.settleEstablishedWaiters(false);
     this.compositionHold?.release(); this.compositionHold = null;
     this.unsubscribeConnection?.(); this.unsubscribeConnection = null;
     this.options.session.ydoc.off("beforeAllTransactions", this.onBeforeYTransactions);

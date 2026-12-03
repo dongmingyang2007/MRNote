@@ -1,6 +1,11 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { fitInkStrokeToShape, inkSamplesForFitting, type InkShapeFit } from "@/lib/office-ink-shape-fit";
 
+import { inkBounds, inkElementStrokes } from "./ink-erase";
 import type { BoardElement, BoardOp, XYWH } from "./model";
 
 interface Stroke {
@@ -12,8 +17,9 @@ interface Stroke {
   id?: string;
 }
 
+/** An ink element's strokes where they are drawn: in its box, wherever it was moved or resized to (ink-erase). */
 export function inkStrokes(element: BoardElement): Stroke[] {
-  return Array.isArray(element.data.strokes) ? (element.data.strokes as Stroke[]) : [];
+  return inkElementStrokes<Stroke & { width: number }>(element);
 }
 
 const PRESET_OF: Record<string, { type?: string; preset?: string }> = {
@@ -78,8 +84,8 @@ export function inkToShapeOps(elements: readonly BoardElement[], newId: () => st
     }
     if (kept.length === strokes.length) continue;
     if (kept.length) {
-      const all = kept.flatMap((stroke) => stroke.points);
-      ops.push({ op: "patch", id: element.id, set: { xywh: boxOf(all, Math.max(...kept.map((stroke) => stroke.width ?? 2)) / 2), data: { strokes: kept } } });
+      // (the box the strokes are kept in: their bounds, as the pen writes it)
+      ops.push({ op: "patch", id: element.id, set: { xywh: inkBounds(kept.map((stroke) => ({ points: stroke.points, width: stroke.width ?? 2 }))), data: { strokes: kept } } });
     } else ops.push({ op: "delete", id: element.id });
   }
   return made ? ops : null;

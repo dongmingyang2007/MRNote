@@ -22,21 +22,10 @@
  *
  * The API's revision projection reads the same attribute
  * (document_export_revision_policy), so the export, Accept and Reject see
- * the revision whichever way the page was stored.
+ * the revision whichever way the page was stored. The mechanism is the
+ * shared atom mark carrier (atomMarkCarrier.ts).
  */
-import { Extension } from "@tiptap/core";
-import type { Mark, Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, type Transaction } from "@tiptap/pm/state";
-import {
-  AddMarkStep,
-  AddNodeMarkStep,
-  AttrStep,
-  Mapping,
-  RemoveMarkStep,
-  RemoveNodeMarkStep,
-} from "@tiptap/pm/transform";
-
-import { imeSafeAppendTransaction } from "@mrnote/core/web/components/console/editor/native-document/imeCompositionGuard.ts";
+import { createAtomMarkCarrier } from "./atomMarkCarrier";
 import { INSERTION_MARK_NAME } from "@mrnote/core/web/components/console/editor/native-document/trackChanges.ts";
 
 export const TRACKED_INSERTION_CARRIER_ATTR = "trackedInsertion";
@@ -66,135 +55,13 @@ export function trackedInsertionCarrier(value: unknown): Record<string, string |
   return Object.keys(out).length > 0 ? out : null;
 }
 
-function sameCarrier(a: unknown, b: unknown): boolean {
-  return JSON.stringify(trackedInsertionCarrier(a)) === JSON.stringify(trackedInsertionCarrier(b));
-}
-
-interface Touched {
-  ranges: [number, number][];
-  /** Ranges (final positions) a removed insertion mark covered. */
-  cleared: [number, number][];
-}
-
-function touchedRanges(transactions: readonly Transaction[], size: number): Touched {
-  const touched: Touched = { ranges: [], cleared: [] };
-  const allMaps = transactions.flatMap((tr) => tr.mapping.maps);
-  let offset = 0;
-  for (const tr of transactions) {
-    tr.steps.forEach((step, index) => {
-      const later = new Mapping(allMaps.slice(offset + index + 1));
-      const clamp = (pos: number) => Math.max(0, Math.min(size, pos));
-      step.getMap().forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-        touched.ranges.push([clamp(later.map(newStart, -1)), clamp(later.map(newEnd, 1))]);
-      });
-      if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) {
-        const range: [number, number] = [clamp(later.map(step.from, 1)), clamp(later.map(step.to, -1))];
-        touched.ranges.push(range);
-        if (step instanceof RemoveMarkStep && step.mark.type.name === INSERTION_MARK_NAME) touched.cleared.push(range);
-      } else if (step instanceof AddNodeMarkStep || step instanceof RemoveNodeMarkStep || step instanceof AttrStep) {
-        const pos = clamp(later.map(step.pos, 1));
-        touched.ranges.push([pos, Math.min(size, pos + 1)]);
-        if (step instanceof RemoveNodeMarkStep && step.mark.type.name === INSERTION_MARK_NAME) {
-          touched.cleared.push([pos, Math.min(size, pos + 1)]);
-        }
-      }
-    });
-    offset += tr.steps.length;
-  }
-  return touched;
-}
-
-export const AtomTrackedInsertionCarrier = Extension.create({
+export const AtomTrackedInsertionCarrier = createAtomMarkCarrier({
   name: "atomTrackedInsertionCarrier",
-
-  addGlobalAttributes() {
-    return [
-      {
-        types: [...TRACKED_INSERTION_CARRIER_TYPES],
-        attributes: {
-          [TRACKED_INSERTION_CARRIER_ATTR]: {
-            default: null,
-            parseHTML: (element: HTMLElement) => {
-              const raw = element.getAttribute("data-tracked-insertion");
-              if (!raw || raw.length > 2048) return null;
-              try {
-                return trackedInsertionCarrier(JSON.parse(raw));
-              } catch {
-                return null;
-              }
-            },
-            renderHTML: (attrs: Record<string, unknown>) => {
-              const carrier = trackedInsertionCarrier(attrs[TRACKED_INSERTION_CARRIER_ATTR]);
-              return carrier ? { "data-tracked-insertion": JSON.stringify(carrier) } : {};
-            },
-          },
-        },
-      },
-    ];
-  },
-
-  // A page opened with the attribute only (stored from the room) shows its
-  // revisions at once; later loads replace the whole document and pass
-  // through the plugin below.
-  onCreate() {
-    const { state, view } = this.editor;
-    const markType = state.schema.marks[INSERTION_MARK_NAME];
-    if (!markType) return;
-    const tr = state.tr;
-    state.doc.descendants((node, pos) => {
-      if (!TRACKED_INSERTION_CARRIER_TYPES.has(node.type.name)) return true;
-      const carrier = trackedInsertionCarrier(node.attrs[TRACKED_INSERTION_CARRIER_ATTR]);
-      if (carrier && !markType.isInSet(node.marks)) tr.addNodeMark(pos, markType.create(carrier));
-      return false;
-    });
-    if (tr.docChanged) view.dispatch(tr.setMeta("addToHistory", false));
-  },
-
-  addProseMirrorPlugins() {
-    return [
-      new Plugin({
-        appendTransaction: imeSafeAppendTransaction((transactions, _old, state) => {
-          if (!transactions.some((tr) => tr.docChanged)) return null;
-          const markType = state.schema.marks[INSERTION_MARK_NAME];
-          if (!markType) return null;
-          const size = state.doc.content.size;
-          const { ranges, cleared } = touchedRanges(transactions, size);
-          if (ranges.length === 0) return null;
-          const tr = state.tr;
-          const seen = new Set<number>();
-          const visit = (node: ProseMirrorNode, pos: number) => {
-            if (!TRACKED_INSERTION_CARRIER_TYPES.has(node.type.name) || seen.has(pos)) return;
-            seen.add(pos);
-            const mark: Mark | undefined = markType.isInSet(node.marks);
-            const carried = node.attrs[TRACKED_INSERTION_CARRIER_ATTR];
-            if (mark) {
-              const wanted = trackedInsertionCarrier(mark.attrs);
-              if (!sameCarrier(wanted, carried)) tr.setNodeAttribute(pos, TRACKED_INSERTION_CARRIER_ATTR, wanted);
-              return;
-            }
-            const carrier = trackedInsertionCarrier(carried);
-            if (!carrier) {
-              if (carried != null) tr.setNodeAttribute(pos, TRACKED_INSERTION_CARRIER_ATTR, null);
-              return;
-            }
-            if (cleared.some(([from, to]) => pos >= from && pos < to)) {
-              tr.setNodeAttribute(pos, TRACKED_INSERTION_CARRIER_ATTR, null);
-            } else {
-              tr.addNodeMark(pos, markType.create(carrier));
-            }
-          };
-          for (const [from, to] of ranges) {
-            const start = Math.max(0, Math.min(from, to));
-            const end = Math.min(size, Math.max(from, to));
-            if (end > start) state.doc.nodesBetween(start, end, (node, pos) => (visit(node, pos), true));
-            else {
-              const node = state.doc.nodeAt(start);
-              if (node) visit(node, start);
-            }
-          }
-          return tr.docChanged ? tr.setMeta("addToHistory", false) : null;
-        }),
-      }),
-    ];
-  },
+  markName: INSERTION_MARK_NAME,
+  attr: TRACKED_INSERTION_CARRIER_ATTR,
+  htmlAttr: "data-tracked-insertion",
+  types: TRACKED_INSERTION_CARRIER_TYPES,
+  normalize: trackedInsertionCarrier,
+  fromMarks: (marks) => trackedInsertionCarrier(marks[0]?.attrs),
+  toMarks: (markType, carrier) => [markType.create(carrier)],
 });

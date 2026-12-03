@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 // The three nodes are main's (workspaceObjectNodes.ts: a page written with the switch on keeps its meeting notes when
 
 import {
@@ -21,7 +24,7 @@ export interface MrMeetingNotesAttrs {
   /** The summary version the Summary part holds (0: none written). */
   summaryVersion: number;
   template: MeetingTemplate;
-
+   
   event?: string;
   block_id: string | null;
 }

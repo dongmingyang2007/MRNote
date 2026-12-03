@@ -48,7 +48,7 @@ export function PdfSourceReplacementAuditNotice({
         // it made the whole PDF window inert on every open of a replaced PDF
         // -- closing it did not keep it closed (each open remounts it) -- so
         // the pages, the ribbon and a reference's "Pick again" card could not
-        // be pressed until it was dismissed again (mrnote-workspace 3610,
+        
         
         passive
       >

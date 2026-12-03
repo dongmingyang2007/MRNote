@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Brugerdefineret",
  "zoom.levels": "Zoomniveauer",
+ "webBuild.staleTitle": "Webstedet er blevet opdateret",
+ "webBuild.reload": "Genindlæs siden",
  "dialog.close": "Luk",
  "toast.close": "Luk meddelelse",
  "button.confirm": "OK",

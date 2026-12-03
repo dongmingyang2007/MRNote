@@ -15,7 +15,8 @@
  */
 
 import { PresentationTextEngineSurfaceContext } from "./PresentationEngineTextBody";
-import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SlideMiniaturesReleasedContext, SmallPicturesContext } from "@mrnote/core/web/lib/window-render-suspended.ts";
 import type { ReactNode } from "react";
 import { presentationRailVirtualEnabled } from "../../../../lib/presentation-flags";
 import { queueProgressiveBuild } from "@mrnote/core/web/lib/progressive-build.ts";
@@ -166,6 +167,9 @@ function useQuietHeavySlide(slide: SlideModel): SlideModel {
   return heavy && quiet.id === slide.id ? quiet : slide;
 }
 
+/** How long a rail miniature stays drawn out of the rail's view before it is let go (M1-2). */
+const MINIATURE_RELEASE_AFTER_MS = 20_000;
+
 export const SlideMiniThumbnail = memo(function SlideMiniThumbnail({
   slide,
   theme,
@@ -216,7 +220,14 @@ export const SlideMiniThumbnail = memo(function SlideMiniThumbnail({
   const [seenNearViewport, setSeenNearViewport] = useState(
     () => !presentationRailVirtualEnabled(),
   );
-  const nearViewport = seenNearViewport;
+  // The deck's window out of sight (M1 1(b)): the miniature is let go, and
+  // drawn again by the same turns as at first (nearest the view, one a frame)
+  // when the window is seen.
+  const released = useContext(SlideMiniaturesReleasedContext);
+  useEffect(() => {
+    if (released && presentationRailVirtualEnabled()) setSeenNearViewport(false);
+  }, [released]);
+  const nearViewport = seenNearViewport && !released;
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -253,7 +264,7 @@ export const SlideMiniThumbnail = memo(function SlideMiniThumbnail({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on the gate opening only
   }, [nearViewport]);
   useEffect(() => {
-    if (nearViewport) return;
+    if (nearViewport || released) return;
     const host = hostRef.current;
     if (eager && host) {
       // A tile of the screenful the deck opens on is drawn once the slide
@@ -297,7 +308,30 @@ export const SlideMiniThumbnail = memo(function SlideMiniThumbnail({
       stop?.();
       withdraw?.();
     };
-  }, [eager, nearViewport]);
+  }, [eager, nearViewport, released]);
+  
+  // seen once and kept, an 80-slide deck's rail held every tile scrolled past,
+  // 22k nodes and 144 MB of pictures. Only after it has stayed out of view
+  // (the rail clips its tiles, so "near" is not measurable here): a scroll
+  // back and forth does not draw the same tiles again and again.
+  useEffect(() => {
+    if (!nearViewport || !presentationRailVirtualEnabled()) return;
+    const host = hostRef.current;
+    if (!host) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const stop = observeElementIntersection(
+      host,
+      (entry) => {
+        if (timer) clearTimeout(timer);
+        timer = entry.isIntersecting ? null : setTimeout(() => setSeenNearViewport(false), MINIATURE_RELEASE_AFTER_MS);
+      },
+      { rootMargin: "600px" },
+    );
+    return () => {
+      if (timer) clearTimeout(timer);
+      stop?.();
+    };
+  }, [nearViewport]);
   // The slide as this tile draws it. A keystroke on the slide reaches its
   // tile in a deferred render that the next keystroke interrupts: typing
   // never waits for the miniature, which catches up when the typing pauses.
@@ -375,7 +409,10 @@ export const SlideMiniThumbnail = memo(function SlideMiniThumbnail({
           {/* Its lines are fitted once the frame has painted: the slide the
               reader looks at is not held while the rail reads its layout. */}
           <PresentationTextEngineSurfaceContext.Provider value>
-            <PowerPointLineFitAfterPaintContext.Provider value>{miniature}</PowerPointLineFitAfterPaintContext.Provider>
+            <PowerPointLineFitAfterPaintContext.Provider value>
+              {/* Its pictures from their thumbnails (M1-2). */}
+              <SmallPicturesContext.Provider value>{miniature}</SmallPicturesContext.Provider>
+            </PowerPointLineFitAfterPaintContext.Provider>
           </PresentationTextEngineSurfaceContext.Provider>
         </span>
       ) : null}

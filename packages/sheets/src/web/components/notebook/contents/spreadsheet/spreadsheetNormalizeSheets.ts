@@ -871,11 +871,17 @@ export function normalizeSheets(
     };
     const lineStyleOfStored = (style: object) => {
       // The line's default protection rides with its format (B501): an XLSX
-      // column unlocked for a template's input keeps its blank cells writable.
-      const { locked, ...visual } = style as Record<string, unknown>;
+      // column unlocked for a template's input keeps its blank cells writable,
+      // a row hiding formulas hides those typed in it (reading row 1198).
+      const { locked, formulaHidden, ...visual } = style as Record<string, unknown>;
       const normalized =
         (normalizeCell({ value: "", style: visual })?.style as LineStyleMap[string] | undefined) ?? {};
-      return locked === false ? { ...normalized, locked: false } : Object.keys(normalized).length ? normalized : null;
+      if (locked !== false && formulaHidden !== true) return Object.keys(normalized).length ? normalized : null;
+      return {
+        ...normalized,
+        ...(locked === false ? { locked: false } : {}),
+        ...(formulaHidden === true ? { formulaHidden: true } : {}),
+      };
     };
     const rowStyles = normalizeLineStyles(sheet.rowStyles, MAX_SHEET_ROWS, lineStyleOf, true);
     // Column formats stored as runs (`columnStyleRuns`) are held per column.
@@ -892,7 +898,14 @@ export function normalizeSheets(
     const macros = normalizeMacros(sheet.macros);
     // Data validation (Excel parity): normalize/validate the persisted rule
     // list. Dropped when empty so the no-validation path stays byte-identical.
-    const validations = normalizeRules(sheet.validations);
+    // The rules as the file's reading stored them go back as stored while no
+    // command replaced them (lib/spreadsheet/loaded-spelling): tidied, a list's
+    // spaced items (" institutions" of "Governance, institutions, & policy",
+    // Excel's own split of a literal list) lost their spaces with the first
+    // save of any cell of the sheet (corpus R457-X82).
+    const validations = Array.isArray(sheet.validations)
+      ? rememberLoadedSpelling(normalizeRules(sheet.validations), sheet.validations)
+      : normalizeRules(sheet.validations);
     // Sparklines (Excel parity): normalize/validate the persisted per-cell mini
     // charts (drops malformed entries + bad colors). Dropped when empty so the
     // no-sparkline render path stays byte-identical.

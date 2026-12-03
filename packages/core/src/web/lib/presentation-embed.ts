@@ -440,12 +440,12 @@ export function presentationStoredMediaBytes(
   slides: readonly {
     readonly blocks?: readonly unknown[];
     readonly transitionSound?: unknown;
+    readonly animationSequence?: unknown;
   }[],
   options: { readonly audioOnly?: boolean } = {},
 ): number {
   const sizes = new Map<string, number>();
-  for (const slide of slides) {
-    const sound = slide.transitionSound;
+  const countStoredSound = (sound: unknown) => {
     if (sound && typeof sound === "object" && !Array.isArray(sound)) {
       const record = sound as Record<string, unknown>;
       if (
@@ -454,6 +454,16 @@ export function presentationStoredMediaBytes(
         Number.isSafeInteger(record.sizeBytes)
       ) {
         sizes.set(record.assetId, record.sizeBytes as number);
+      }
+    }
+  };
+  for (const slide of slides) {
+    countStoredSound(slide.transitionSound);
+    // An animation's own sound (Effect Options > Sound, GAP 1) stored beside the deck.
+    if (Array.isArray(slide.animationSequence)) {
+      for (const step of slide.animationSequence) {
+        const settings = step && typeof step === "object" ? (step as { effectSettings?: unknown }).effectSettings : null;
+        if (settings && typeof settings === "object") countStoredSound((settings as { sound?: unknown }).sound);
       }
     }
     for (const block of slide.blocks ?? []) {

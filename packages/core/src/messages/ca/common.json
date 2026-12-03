@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Personalitzat",
  "zoom.levels": "Nivells de zoom",
+ "webBuild.staleTitle": "El lloc s'ha actualitzat",
+ "webBuild.reload": "Torna a carregar la pàgina",
  "dialog.close": "Tanca",
  "toast.close": "Tanca la notificació",
  "button.confirm": "D'acord",

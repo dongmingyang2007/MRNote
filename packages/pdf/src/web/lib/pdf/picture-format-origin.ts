@@ -11,9 +11,10 @@
  */
 
 import { PDFDict, PDFDocument, PDFName, PDFObjectCopier, PDFRef, type PDFObject } from "pdf-lib";
+import { loadPdfStructureOnly } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 
 import { loadCompatiblePdfJs, PDF_JS_DOCUMENT_ASSETS } from "@mrnote/core/web/lib/pdf/pdfjs-runtime.ts";
-import { pdfLibObjectsPerTick, pdfLibParseSpeed } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
+import { pdfLibObjectsPerTick } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
 
 type ObjectRef = Readonly<{ objectNumber: number; generation: number }>;
 
@@ -25,7 +26,7 @@ function lookup(document: PDFDocument, value: PDFObject | undefined): PDFObject 
 }
 
 async function load(bytes: Uint8Array): Promise<PDFDocument> {
-  return PDFDocument.load(bytes, { parseSpeed: pdfLibParseSpeed(), ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
+  return loadPdfStructureOnly(bytes, { updateMetadata: false, throwOnInvalidObject: false });
 }
 
 /**

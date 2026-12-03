@@ -9,6 +9,11 @@ import { memo, useMemo, useRef, useSyncExternalStore, type CSSProperties } from 
 
 import { spreadsheetRemotePresenceForSheet } from "@mrnote/core/web/lib/collab/spreadsheet-workbook-collab.ts";
 import { type WorkbookRemotePresence } from "@/lib/collab/workbook-presence";
+import type { Awareness } from "y-protocols/awareness";
+
+import { useCellDrafts } from "@mrnote/core/web/lib/collab/cell-draft-presence.ts";
+
+import styles from "./SpreadsheetRemotePresenceOverlays.module.css";
 import { type SparseAxisSizeResolver } from "@mrnote/core/web/lib/spreadsheet/grid-sizing.ts";
 
 import { SheetRangePaneLayers, sheetBoxPaneParts, sheetFreezeLinesPx, type SheetRangePaneLayerRefs } from "./SheetRangePaneLayers";
@@ -43,6 +48,7 @@ export const SpreadsheetRemotePresenceOverlays = memo(function SpreadsheetRemote
   editingLabel,
   editingTag,
   frozen = null,
+  draftAwareness = null,
 }: {
   /** The list the window last rendered with (the fallback without `read`). */
   remote?: readonly WorkbookRemotePresence[];
@@ -60,7 +66,11 @@ export const SpreadsheetRemotePresenceOverlays = memo(function SpreadsheetRemote
   editingTag: string;
   /** The frozen lines: a box over frozen cells is drawn over that pane. */
   frozen?: SheetFrozenLines | null;
+  /** The room whose members' cell drafts are drawn (lib/collab/cell-draft-presence);
+   * read here, so a peer's keystroke re-renders these boxes alone. */
+  draftAwareness?: Awareness | null;
 }) {
+  const drafts = useCellDrafts(draftAwareness);
   const live = useSyncExternalStore(
     subscribe ?? NO_SUBSCRIPTION,
     read ?? (() => remote ?? NO_REMOTE),
@@ -112,7 +122,44 @@ export const SpreadsheetRemotePresenceOverlays = memo(function SpreadsheetRemote
           boxSizing: "border-box",
           border: `2px solid ${overlay.color}`,
         }}
-      />
+      >
+        {(() => {
+          // What they are typing there, before Enter: faint, over the cell's value.
+          const draft = drafts.get(overlay.presence.clientId);
+          if (
+            !draft ||
+            draft.sheetId !== sheetId ||
+            draft.row !== overlay.presence.active.row ||
+            draft.col !== overlay.presence.active.col
+          ) {
+            return null;
+          }
+          return (
+            <span
+              data-testid="spreadsheet-remote-cell-draft"
+              style={{
+                position: "absolute",
+                insetInlineStart: 0,
+                top: 0,
+                bottom: 0,
+                minWidth: "100%",
+                display: "flex",
+                alignItems: "center",
+                padding: "0 3px",
+                boxSizing: "border-box",
+                background: "rgba(255, 255, 255, 0.94)",
+                color: "rgba(32, 33, 36, 0.62)",
+                fontSize: 13,
+                whiteSpace: "pre",
+                overflow: "visible",
+              }}
+            >
+              {draft.text}
+              <span className={styles.caret} style={{ background: overlay.color }} />
+            </span>
+          );
+        })()}
+      </span>
       <span
         aria-hidden="true"
         style={{

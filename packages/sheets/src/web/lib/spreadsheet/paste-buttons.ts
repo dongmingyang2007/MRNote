@@ -60,7 +60,7 @@ import {
   spansOverlap,
   type MergeSpan,
 } from "@mrnote/core/web/lib/spreadsheet/merge-cells.ts";
-import { tableCellRole, type DataTable } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
+import { tableCellRole, tableWithRowIdsMoved, type DataTable } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
 import {
   laidAreaLinksAround,
   sheetWithLinksFilled,
@@ -1527,6 +1527,14 @@ export function pastedGridSheet<S extends PasteButtonSheet>(
       movedTableIds.has(table.id) ? { ...table, range: rangeOf.get(table.id)! } : table,
     );
   }
+  // Whole rows of a table moved inside it take their identities along, as the
+  // `_mr_id` cells did (CONTRACTS §12.1.2); a table moved whole kept its own.
+  if (sameSheetMove && nextSheet.dataTables?.some((table) => Array.isArray(table.rowIds))) {
+    const move = { from: sameSheetMove.range, rowDelta: sameSheetMove.rowDelta, colDelta: sameSheetMove.colDelta };
+    nextSheet.dataTables = nextSheet.dataTables.map((table) =>
+      movedTableIds.has(table.id) ? table : tableWithRowIdsMoved(table, move),
+    );
+  }
   if (appliesAuthoritativeMerges) {
     nextSheet.cells = cellsAfterMergesRemoved(nextSheet.cells, mergeSpans, nextMerges);
     if (nextMerges.length > 0) nextSheet.merges = [...nextMerges];
@@ -1604,6 +1612,13 @@ export function pastedGridSheet<S extends PasteButtonSheet>(
               else delete cells[key];
             }
             next = { ...candidate, cells };
+            // Whole table rows cut to another sheet leave their table: their
+            // identities go (CONTRACTS §12.1.2), as their `_mr_id` cells went.
+            if (candidate.dataTables?.some((table) => Array.isArray(table.rowIds))) {
+              next.dataTables = candidate.dataTables.map((table) =>
+                tableWithRowIdsMoved(table, { from: moved.range, rowDelta: moved.rowDelta, colDelta: moved.colDelta, landsHere: false }),
+              );
+            }
             for (const field of ["conditionalFormats", "validations"] as const) {
               const rules = crossSheetMove[field];
               if (!rules) continue;

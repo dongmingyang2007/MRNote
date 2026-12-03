@@ -5,14 +5,17 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
+import { presentationFontBoxFace } from "@mrnote/core/web/lib/presentation-run-script-faces.ts";
 import { useSaveSurfaceStallReport } from "@mrnote/core/web/lib/save-stall-report.ts";
 import { onlyofficeInitialZoom, onlyofficeNotesAtOpen, onlyofficeRulerAtOpen } from "@mrnote/core/web/lib/embed/onlyoffice-frame.ts";
 import { ONLYOFFICE_SPELLCHECK_EVENT, onlyofficeSpellcheckAtOpen } from "@mrnote/core/web/lib/embed/onlyoffice-layout.ts";
 import { registerLiveEditor, type LivePresentationEditor } from "@mrnote/core/web/lib/live-editor-registry.ts";
+
+// the first ask, never imported with the window (CONTRACTS 11.2).
+import { type PresentationObjectGraphKit } from "@/lib/presentation-object-graph-loader";
 import { reloadPage } from "@mrnote/core/web/lib/reload-reason.ts";
 import { listLevelGreyedForSmartArtShape } from "../../../lib/presentation-smartart-shape-selection";
-import { createInkPenDynamics, type InkPenDynamics } from "@mrnote/core/web/lib/office-ink-pen-dynamics.ts";
-import { inkPenGestures } from "@mrnote/core/web/lib/office-ink-pen-gestures.ts";
+import { type InkPenDynamics } from "@mrnote/core/web/lib/office-ink-pen-dynamics.ts";
 import {
   presentationSmartArtColorTheme,
   presentationSmartArtMembersHostTheme,
@@ -27,6 +30,8 @@ import { refuseStrayNativeDrag } from "@mrnote/core/web/lib/native-drag-guard.ts
 import { InkPresenceSvgLayer } from "@mrnote/core/web/components/notebook/InkPresenceSvgLayer.tsx";
 import {
   createLiveTransformPublisher,
+  liveTransformHolder,
+  onLiveTransformTaken,
   useLiveTransformTracker,
   type LiveTransformPublisher,
 } from "@mrnote/core/web/lib/collab/live-transform.ts";
@@ -260,8 +265,7 @@ import { useLocale, useTranslations } from "@mrnote/core/host/next-intl.tsx";
 import { SurfaceWords } from "@mrnote/core/web/components/brand/SurfaceWords.tsx";
 import { useMemoizedTranslator } from "@mrnote/core/web/lib/i18n/memoizedTranslator.ts";
 import { layoutCardsOf, requestLayoutCards, withLayoutCards } from "../../../lib/presentation-layout-cards";
-import { useDeskWindowUnloadable } from "@mrnote/core/web/lib/desk-window-unload.ts";
-import { getPageYjsTransportSnapshot } from "@mrnote/core/web/lib/collab/ws-provider.ts";
+import { pageEditorMayUnload, useDeskWindowUnloadable } from "@mrnote/core/web/lib/desk-window-unload.ts";
 import { gapSaveFace, pageGapState, subscribePageGapIncomplete } from "@mrnote/core/web/lib/collab/gap-repair.ts";
 import { attachOfficeFontFamily, retainOfficeFontAssets } from "@mrnote/core/web/components/office-ribbon/officeFontAssets.ts";
 import type { OfficeFontFace } from "@mrnote/core/web/components/office-ribbon/officeFontFace.ts";
@@ -290,6 +294,8 @@ import "../../../lib/presentation/presentation-context-menu.module.css";
 import { PresentationSlideSorter } from "./presentation/PresentationSlideSorter";
 import { PresentationShowAllSlides } from "./presentation/PresentationShowAllSlides";
 import { showSlidePickerKey } from "../../../lib/presentation-show-keys";
+import { whenShowQuiet } from "../../../lib/presentation-show-quiet";
+import { checkDeckModifyPassword, readDeckModifyVerifier, type DeckModifyVerifier } from "../../../lib/presentation/modify-verifier";
 import { PresentationShowGoToDialog } from "./presentation/PresentationShowGoToDialog";
 import {
   clampShowMagnify,
@@ -316,7 +322,6 @@ import {
 } from "../../../lib/presentation/smart-duplicate";
 import { OfficeZoomDialog } from "@mrnote/core/web/components/office-ribbon/OfficeZoomDialog.tsx";
 import { useOfficeInkConversion } from "@mrnote/core/web/components/office-ribbon/useOfficeInkConversion.tsx";
-import { runInkPressSetup } from "@mrnote/core/web/lib/ink-press-deferral.ts";
 import { useInkScribbleGuard } from "@mrnote/core/web/lib/ink-scribble-guard.ts";
 import {
   EQUATION_BOX_FIT_TOLERANCE_EMU,
@@ -325,15 +330,7 @@ import {
   presentationEquationBoxSpan,
 } from "../../../lib/presentation-equation-buttons";
 import { DEFAULT_PRESENTATION_TEXT_INSETS } from "../../../lib/presentation-text-insets";
-import {
-  isOfficeInkTap,
-  officeInkTextBoxSize,
-  officeInkWrittenTextSize,
-  type OfficeInkTextFrame,
-  pressOfficeInkConvert,
-  toggledOfficeInkConversionMode,
-  type OfficeInkConversionMode,
-} from "@mrnote/core/web/lib/office-ink-conversion.ts";
+import { officeInkTextBoxSize, officeInkWrittenTextSize, type OfficeInkTextFrame, pressOfficeInkConvert, toggledOfficeInkConversionMode, type OfficeInkConversionMode } from "@mrnote/core/web/lib/office-ink-conversion.ts";
 // Kept for stylesheet order only (its named imports moved out of this file).
 import "./presentation/PresentationMediaControlBar";
 // Kept for stylesheet order only (its named imports moved out of this file).
@@ -349,12 +346,7 @@ import { designerDiagramWithIcons } from "../../../lib/presentation-designer-gra
 import type { DesignerTransform } from "../../../lib/presentation-designer-engine";
 // Kept for stylesheet order only (its named imports moved out of this file).
 import "./presentation/PresentationSectionRibbonMenu";
-import {
-  presentationContextualRibbonDefaultTab,
-  presentationContextualRibbonTabLabelKey,
-  presentationContextualRibbonTabs,
-  type PresentationContextualRibbonTab,
-} from "../../../lib/presentation/presentation-ribbon-structure";
+import { presentationContextualRibbonTabLabelKey, type PresentationContextualRibbonTab } from "../../../lib/presentation/presentation-ribbon-structure";
 import {
   PointerContextMenu,
   type PointerContextMenuAction,
@@ -692,6 +684,16 @@ import "@mrnote/core/web/components/ui/ContinuousZoomDialPopover.tsx";
 // Kept for stylesheet order only (its named imports moved out of this file).
 import "@mrnote/core/web/components/office-ribbon/OfficeInsertRibbon.tsx";
 import { OfficeSemanticIcon } from "@mrnote/core/web/components/office-ribbon/icons/OfficeSemanticIcon.tsx";
+import { OfficeDocumentPropertiesDialog } from "@mrnote/core/web/components/office-ribbon/OfficeDocumentPropertiesDialog.tsx";
+import type { CustomProperty } from "@mrnote/core/web/lib/office/document-properties.ts";
+import {
+  DECK_PROPERTY_FIELDS,
+  deckCustomPropertyHidden,
+  deckPropertiesAfterOk,
+  deckPropertiesSeed,
+  readDeckDocumentProperties,
+  type DeckDocumentProperties,
+} from "../../../lib/presentation/deck-document-properties";
 import VersionHistoryPanel from "@mrnote/core/web/components/console/editor/VersionHistoryPanel.tsx";
 import {
   OfficeCommandSearch,
@@ -921,7 +923,7 @@ import {
 import { downloadBlobFile, startDownloadWhenAllowed } from "@mrnote/core/web/lib/download-file.ts";
 import { buildPresentationHtmlShow, type HtmlShowSlide } from "../../../lib/presentation/html-show";
 import { printPdfBlob } from "@mrnote/core/web/lib/print-pdf.ts";
-import { createPage, getPage, getPageFontBindings, listPages, type PageItem } from "@mrnote/core/web/lib/notebook-sdk.ts";
+import { createPage, getPage, getPageFontBindings, getPlaceholderPictureLooks, listPages, type PageItem } from "@mrnote/core/web/lib/notebook-sdk.ts";
 import { openNotebookPageWindow } from "@mrnote/core/web/__cut__/m0459ec30b8.ts";
 import { requestChatPrefill } from "@mrnote/core/web/__cut__/m809fa6700a.ts";
 import {
@@ -930,6 +932,10 @@ import {
   type PresentationReuseThemePolicy,
 } from "@mrnote/core/web/lib/presentation-reuse-slides.ts";
 import { isTransitionAdvanceAfterMs, normalizeSlideTransition, slideEntranceTransitionMs, parseTransitionDurationSeconds, transitionAdvanceOnClick, type AuthorableSlideTransition, type PresentationTransitionSound, type SlideTransitionDirection } from "@mrnote/core/web/lib/presentation-transitions.ts";
+import { reducedMotionSlide, usePrefersReducedMotion } from "../../../lib/presentation-reduced-motion";
+import { AI_MOTION_LEVELS, applyAiMotionAnswer, requestAiMotionLevel, type AiMotionLevel } from "@mrnote/core/web/__cut__/m8472914907.ts";
+import { registerRibbonCommand, ribbonKeyOf } from "@mrnote/core/web/lib/office-ribbon-commands.ts";
+import { useWorkspaceMe } from "@mrnote/core/web/lib/use-workspace-me.ts";
 import { appendStrokePoint, defaultWidthForTool, eraseAt, finalizeStroke, inkShapeOpacityForTool, inkOpacityForTool, type AnnotationPoint, type AnnotationTool, type InkStroke, type InkTool, type PersistedInkPath } from "@mrnote/core/web/lib/presentation-annotation.ts";
 import type { PresentationInkTool } from "@/lib/presentation-ink-presets";
 import {
@@ -1023,6 +1029,7 @@ import {
   type Point,
 } from "@mrnote/core/web/lib/presentation-polygon-points.ts";
 import { toast } from "@mrnote/core/web/hooks/use-toast.ts";
+import { refillDeckFromFile, sourceFileFromFile } from "@mrnote/core/web/lib/document-import/sourceUpload.ts";
 import { ToastAction } from "@mrnote/core/web/components/ui/toast.tsx";
 import { reportClientError } from "@mrnote/core/web/lib/errors/report-beacon.ts";
 import { LibreOfficeNeededText, libreOfficeToastAction } from "@mrnote/core/web/components/console/LibreOfficeEnableAction.tsx";
@@ -1200,7 +1207,7 @@ import {
   smartArtOutlineFromTextBlock,
   duplicatePresentationSlideAt,
 } from "@mrnote/core/web/lib/presentation-conveniences.ts";
-import { PresentationImageInsertError, PresentationPictureReplaceError, createDuplicateSlideCommandAdapter, createPresentationSlideVisibilityCommandAdapter, createPresentationSlideTransitionCommandAdapter, createPresentationSlideTransitionApplyAllCommandAdapter, createPresentationSlideTransitionDurationCommandAdapter, createPresentationSlideTransitionSoundCommandAdapter, createPresentationAnimationEffectCommandAdapter, createPresentationAnimationSequenceCommandAdapter, createPresentationAnimationTimingCommandAdapter, createPresentationImageFileCommandAdapter, createPresentationPictureAltTextCommandAdapter, createPresentationPictureArrangeCommandAdapter, applyPresentationNativeObjectOrder, applyPresentationNativeSelectionPaneOrderStep, createPresentationPictureBorderCommandAdapter, createPresentationPictureColorCommandAdapter, createPresentationPictureCorrectionsCommandAdapter, createPresentationPictureSizeCommandAdapter, presentationPictureExtentsForSide, createPresentationPictureTransparencyCommandAdapter, createPresentationPictureCropCommandAdapter, createPresentationPictureReplaceCommandAdapter, type PresentationPictureArrangeCommandPayload, type PresentationPictureBorderCommandPayload, type PresentationSlideTransitionDurationCommandPayload, type PresentationSlideTransitionApplyAllCommandPayload, type PresentationSlideTransitionSoundCommandPayload, type PresentationPictureColorCommandPayload, type PresentationPictureCorrectionsCommandPayload, hasEditablePresentationPictureSize, presentationPictureSizeDisplayCm, presentationPictureSizeEmuFromCmDraft, type PresentationPictureSizeAxis, type PresentationPictureSizeCommandPayload, type PresentationPictureResizeGesture, type PresentationPictureTransparencyCommandPayload, type PresentationSlideTransitionCommandPayload, type PresentationAnimationEffectCommandPayload, type PresentationAnimationSequenceCommandPayload, type PresentationAnimationTimingCommandPayload } from "@mrnote/core/web/lib/presentation-command-adapters.ts";
+import { PresentationImageInsertError, PresentationPictureReplaceError, createDuplicateSlideCommandAdapter, createPresentationSlideVisibilityCommandAdapter, createPresentationSlideTransitionCommandAdapter, createPresentationSlideTransitionApplyAllCommandAdapter, createPresentationSlideTransitionDurationCommandAdapter, createPresentationSlideTransitionSoundCommandAdapter, createPresentationAnimationEffectCommandAdapter, presentationAnimationGroupTarget, createPresentationAnimationSequenceCommandAdapter, createPresentationAnimationTimingCommandAdapter, createPresentationImageFileCommandAdapter, createPresentationPictureAltTextCommandAdapter, createPresentationPictureArrangeCommandAdapter, applyPresentationNativeObjectOrder, applyPresentationNativeSelectionPaneOrderStep, createPresentationPictureBorderCommandAdapter, createPresentationPictureColorCommandAdapter, createPresentationPictureCorrectionsCommandAdapter, createPresentationPictureSizeCommandAdapter, presentationPictureExtentsForSide, createPresentationPictureTransparencyCommandAdapter, createPresentationPictureCropCommandAdapter, createPresentationPictureReplaceCommandAdapter, type PresentationPictureArrangeCommandPayload, type PresentationPictureBorderCommandPayload, type PresentationSlideTransitionDurationCommandPayload, type PresentationSlideTransitionApplyAllCommandPayload, type PresentationSlideTransitionSoundCommandPayload, type PresentationPictureColorCommandPayload, type PresentationPictureCorrectionsCommandPayload, hasEditablePresentationPictureSize, presentationPictureSizeDisplayCm, presentationPictureSizeEmuFromCmDraft, type PresentationPictureSizeAxis, type PresentationPictureSizeCommandPayload, type PresentationPictureResizeGesture, type PresentationPictureTransparencyCommandPayload, type PresentationSlideTransitionCommandPayload, type PresentationAnimationEffectCommandPayload, type PresentationAnimationSequenceCommandPayload, type PresentationAnimationTimingCommandPayload } from "@mrnote/core/web/lib/presentation-command-adapters.ts";
 import { OfficeAltTextPane } from "@mrnote/core/web/components/office-ribbon/OfficeAltTextPane.tsx";
 import {
   OfficeTextSelectionMiniToolbar,
@@ -1263,13 +1270,17 @@ import { apiDelete, apiFetchRaw, apiGet, apiPost, isApiRequestError, type ApiReq
 import { createReplaceFontsPrewarm } from "../../../lib/presentation-replace-font-prewarm";
 import { type OfficeThesaurusEntry } from "@/components/office-ribbon/OfficeThesaurusPane";
 import { canRequestNativeSlideCopy, hasNativePresentationObject, isPresentationNativeCopyStale, isPresentationNativeCopyUnsupported, presentationCopyAuthoredContentMatches, requestPresentationNativeCopy, requestPresentationNativeSlideCopy } from "@mrnote/core/web/lib/presentation-native-object-copy.ts";
+import { pendingPresentationNativeCopies, presentationNativeCopiesMadeOnPage, presentationNativeCopyRefusalStands, withoutPendingPresentationNativeCopies } from "../../../lib/presentation-native-copy-refusal";
+import { slidesWithPlanProvenance } from "../../../lib/presentation-native-copy-provenance";
 import { pageDocumentJsonEquals } from "@mrnote/core/web/lib/page-save-acknowledgement.ts";
+import { presentationDeckContentsEqual } from "@mrnote/core/web/lib/presentation-deck-receipts.ts";
 import { presentationNativeSavedContentMatches } from "@mrnote/core/web/lib/presentation-native-save.ts";
 import { presentationGestureSurvivesRemote } from "../../../lib/presentation-gesture-authority";
 import DocumentIssueNotice, { type DocumentIssue } from "@mrnote/core/web/components/notebook/DocumentIssueNotice.tsx";
 import { deckDegradedObjects, degradedObjectReportLine } from "@mrnote/core/web/lib/presentation-object-degraded.ts";
 import { openReportProblemDraft } from "@mrnote/core/web/lib/report-problem-draft.ts";
 import WindowNotice from "@mrnote/core/web/components/notebook/WindowNotice.tsx";
+import { editingSurfaceLinkAt } from "./presentation/contextLinkAtPoint";
 import RecoveredCopiesNotice from "@mrnote/core/web/components/notebook/RecoveredCopiesNotice.tsx";
 import windowNoticeStyles from "@mrnote/core/web/components/notebook/DocumentIssueNotice.module.css";
 import { OfficePartsOversizedImportNotice } from "@mrnote/core/web/components/notebook/contents/office/OfficePartsOversizedImportNotice.tsx";
@@ -1311,7 +1322,7 @@ import {
   type ImageBorderStyle,
   type NativeImageRecolorMode,
 } from "@mrnote/core/web/lib/presentation-image-effects.ts";
-import { CELL_ALIGNMENTS, DEFAULT_TABLE_CELL_BORDER_COLOR, DEFAULT_TABLE_CELL_BORDER_WIDTH, MAX_TABLE_CELL_MARGIN, TABLE_CELL_FONT_FAMILIES, tableCellTypefaceFromChoice, TABLE_CELL_MARGIN_PRESETS, TABLE_STYLE_PRESETS, normalizeCellStyle, normalizeTableCellFontSize, tableCellFontFamilyCss, tableBorderPatchForSelection, type CellStyleInput, type ResolvedCellStyle, type TableBorderSelectionPosition, type TableBorderTarget, type TableCellBorder, type TableCellBorderStyle, type TableStyleLook } from "@mrnote/core/web/lib/presentation-table-style.ts";
+import { CELL_ALIGNMENTS, DEFAULT_TABLE_CELL_BORDER_COLOR, DEFAULT_TABLE_CELL_BORDER_WIDTH, MAX_TABLE_CELL_MARGIN, TABLE_CELL_FONT_FAMILIES, tableCellTypefaceFromChoice, TABLE_STYLE_PRESETS, normalizeCellStyle, normalizeTableCellFontSize, tableCellFontFamilyCss, tableBorderPatchForSelection, type CellStyleInput, type ResolvedCellStyle, type TableBorderSelectionPosition, type TableBorderTarget, type TableCellBorder, type TableCellBorderStyle, type TableStyleLook } from "@mrnote/core/web/lib/presentation-table-style.ts";
 import { useOfficeDataSettled, useOfficeDataVersion } from "@mrnote/core/web/lib/office-data/use-office-data.ts";
 import { officeData, type OfficeDataWholeName } from "@mrnote/core/web/lib/office-data/store.ts";
 import {
@@ -1477,6 +1488,8 @@ import {
   browserReplacement,
   caretSplice,
   carryKeystrokeToLive,
+  keystrokeBase,
+  ownWordsStillAhead,
   cellKeystrokeEdit,
   deliveredAnchoredCaret,
   deliveredBlockTextDelta,
@@ -1546,7 +1559,7 @@ import {
   reconcileDeletedSlideRunLinks,
   reconcileSlideCommentAuthority,
 } from "@mrnote/core/web/lib/presentation-deck-commit.ts";
-import { copyTimelineStep, timelineTextSequenceOf, type TimelineTextSequence, partitionTimelineSteps, presentationAnimationEffect, presentationMediaCallCommand, resolvePresentationAnimationEffectColor, resolveTimelinePreviewFramesFrom, pruneSequence, computeStepStartOffsets, timelineClickCount, type PresentationAnimationEffectId, type PresentationAnimationEffectOption, type AnimationSequenceEditOperation, type AnimationTimingValue, type TimelineAnimation, type TimelinePreviewFrame, type TimelineStep } from "@mrnote/core/web/lib/presentation-anim-timeline.ts";
+import { copyTimelineStep, TIMELINE_CHART_SEQUENCES, timelineChartBackgroundOf, timelineChartSequenceOf, timelineTextSequenceOf, type TimelineChartSequence, type TimelineTextSequence, partitionTimelineSteps, presentationAnimationEffect, presentationMediaCallCommand, resolvePresentationAnimationEffectColor, pruneSequence, computeStepStartOffsets, timelineClickCount, type PresentationAnimationEffectId, type PresentationAnimationEffectOption, type AnimationSequenceEditOperation, type AnimationTimingValue, type TimelineAnimation, type TimelinePreviewFrame, type TimelineStep } from "@mrnote/core/web/lib/presentation-anim-timeline.ts";
 import {
   applyAnimationSteps,
   copyAnimationSteps,
@@ -1649,10 +1662,18 @@ import {
   materializePlaceholderListRows,
   withInheritedListRows,
   placeholderInheritedParagraphs,
+  withPlaceholderInheritedTitleSpacing,
   placeholderListCommand,
   placeholderListInheritance,
+  withPlaceholderInheritedPicture,
 } from "../../../lib/presentation-office-body-ladder";
-import { isLayoutGraphicOnSlide, layoutBlocksInheritedBySlides, masterBlocksInheritedBySlides, nativeLayoutGraphicsForSlide, slideWithNativeLayoutBackground, slideWithNativeLayoutGraphics, resolveSlideNativeLayout, resolveSlideMaster, mergeMasterTheme, mastersTakingThemePick, presentationSlideChartBodyFont, type SlideMaster, type SlideMasterLayout } from "@mrnote/core/web/lib/presentation-master.ts";
+import {
+  copiedPictureShape,
+  emptyPicturePlaceholderKind,
+  pictureIntoPlaceholder,
+  type PlaceholderPictureKind,
+} from "@mrnote/core/web/lib/presentation-placeholder-picture.ts";
+import { isLayoutGraphicOnSlide, layoutBlocksInheritedBySlides, masterBlocksInheritedBySlides, nativeLayoutGraphicsForSlide, slideWithNativeLayoutBackground, slideWithNativeLayoutGraphics, slidesKeepingDesignGraphics, resolveSlideNativeLayout, resolveSlideMaster, mergeMasterTheme, mastersTakingThemePick, presentationSlideChartBodyFont, type SlideMaster, type SlideMasterLayout } from "@mrnote/core/web/lib/presentation-master.ts";
 import {
   resolveSlideRenderBlocks,
   isInheritedBlock,
@@ -1663,27 +1684,7 @@ import {
   presentationListIndexForPlace,
   presentationSlideReordersNativeObjects,
 } from "@mrnote/core/web/lib/presentation-paint-order.ts";
-import {
-  DEFAULT_PRESENTATION_NOTES_SIZE,
-  formatDeckDate,
-  PRESENTATION_DATE_FIELD_FORMATS,
-  type PresentationDateFieldFormat,
-  headerFooterFromSlideBand,
-  slidesWithOwnBandFooterText,
-  headerFooterWithNotesHandouts,
-  headerFooterWithoutSlideOwnBand,
-  headerFooterWithSlideOverride,
-  headerFootersEqual,
-  normalizeHeaderFooter,
-  resolveHeaderFooterForSlide,
-  sanitizeFooterText,
-  slideHeaderFooterOverride,
-  type DeckHeaderFooter,
-  type NotesHandoutsHeaderFooter,
-  type PresentationDateFieldLocale,
-  type PresentationNotesSize,
-  type SlideHeaderFooterOverride,
-} from "@mrnote/core/web/lib/presentation-header-footer.ts";
+import { DEFAULT_PRESENTATION_NOTES_SIZE, formatDeckDate, PRESENTATION_DATE_FIELD_FORMATS, type PresentationDateFieldFormat, headerFooterFromSlideBand, slidesWithOwnBandFooterText, headerFooterWithNotesHandouts, headerFooterWithoutSlideOwnBand, headerFooterWithSlideOverride, headerFootersEqual, normalizeHeaderFooter, resolveHeaderFooterForSlide, sanitizeFooterText, slideHeaderFooterOverride, type DeckHeaderFooter, type NotesHandoutsHeaderFooter, type PresentationDateFieldLocale, type PresentationNotesSize, type SlideHeaderFooterOverride } from "@mrnote/core/web/lib/presentation-header-footer.ts";
 import {
   MAX_SECTIONS,
   addSection,
@@ -1720,25 +1721,16 @@ import {
 import { DOUBLE_TAP_MS, isDoubleTap } from "@mrnote/core/web/lib/double-tap.ts";
 import { useLiveZoomGesture } from "@mrnote/core/web/lib/live-zoom.ts";
 import { inkAcceptsPointer, installPenInkTouchGuard, useDrawWithTouch } from "@mrnote/core/web/lib/draw-with-touch.ts";
-import {
-  inkPointerArbiter,
-  inkPointerSamples,
-  inkPredictedSamples,
-  inkSamplePressure,
-} from "@mrnote/core/web/lib/ink-pointer-policy.ts";
-import { InkLiveCanvas } from "@mrnote/core/web/lib/office-ink-live.ts";
+import { inkPointerArbiter } from "@mrnote/core/web/lib/ink-pointer-policy.ts";
 import { inkLandsAtLift, WetInkBatcher } from "@mrnote/core/web/lib/office-wet-ink.ts";
 import { useWetInkLayer } from "@mrnote/core/web/lib/office-wet-ink-layer.ts";
-import { inkRulerGuideFor, type InkRulerState } from "@mrnote/core/web/lib/office-ink-ruler.ts";
+import { type InkRulerState } from "@mrnote/core/web/lib/office-ink-ruler.ts";
 import { useInkTouchShield } from "@mrnote/core/web/lib/ink-touch-shield.ts";
 import { useInkPenHover } from "@mrnote/core/web/lib/office-ink-hover.ts";
-import { inkTiltShadeFactor } from "@mrnote/core/web/lib/office-ink-tilt.ts";
-import { inkPathIdsUnderScratchOut, inkScratchOutEnabled, inkScratchOutTakes, inkToolScratchesOut, isInkScratchOut } from "@mrnote/core/web/lib/office-ink-scratch-out.ts";
 import { useInkFingerTaps } from "@mrnote/core/web/lib/ink-finger-taps.ts";
-import { INK_HOLD_SHAPE_MIN_LENGTH_PX, INK_HOLD_SHAPE_STILL_PX, type InkHoldRestWait, waitForInkHoldRest, inkHeldShape, inkHeldShapeFollow, type InkHeldShape, inkHoldShapeFit, inkHoldShapeOutline, inkPathLength } from "@mrnote/core/web/lib/office-ink-hold-shape.ts";
-import { INK_CAPTURE_MAX_POINTS, inkCornerDegreesForTool, inkLandedSampleIndexes, thinInkSamples } from "@mrnote/core/web/lib/office-ink-smooth.ts";
-import { yieldTouchHold } from "@mrnote/core/web/lib/touch-hold.ts";
-import { startInkHoldToErase, usePenFirstDraw } from "@mrnote/core/web/lib/pen-first-draw.ts";
+import { type InkHoldRestWait, type InkHeldShape } from "@mrnote/core/web/lib/office-ink-hold-shape.ts";
+import { inkLandedSampleIndexes } from "@mrnote/core/web/lib/office-ink-smooth.ts";
+import { usePenFirstDraw } from "@mrnote/core/web/lib/pen-first-draw.ts";
 import { OfficePenPalette } from "@mrnote/core/web/components/office-ribbon/OfficePenPalette.tsx";
 import { isCompatMouseFromTouch, isTouchLikePointer } from "@mrnote/core/web/lib/pointer-capability.ts";
 import { OfficeTouchCommandBar } from "@mrnote/core/web/components/office-ribbon/OfficeTouchCommandBar.tsx";
@@ -1912,6 +1904,7 @@ import {
   type PresentationCopilotSlideCopyResult,
   type CopilotPresentationContent,
 } from "@mrnote/core/web/__cut__/m37f0e2edc0.ts";
+import { presentationCommandHasWindowOperation } from "@mrnote/core/web/lib/presentation-button-changes.ts";
 import {
   applyPresentationPageCommandWithResult,
   type PresentationBlock,
@@ -1942,6 +1935,8 @@ import PageSaveConflictBanner from "@mrnote/core/web/components/notebook/PageSav
 // Kept for stylesheet order only (its named imports moved out of this file).
 import "@mrnote/core/web/components/notebook/WindowNotice.tsx";
 import ImportedEditableStatusBar from "@mrnote/core/web/components/notebook/contents/ImportedEditableStatusBar.tsx";
+import ImportRepairDialog from "@mrnote/core/web/components/notebook/contents/ImportRepairDialog.tsx";
+import { followImportRepairs, readImportRepairs, type ImportRepair } from "@mrnote/core/web/lib/import-repairs.ts";
 import { PresentationChartThemeAccentsContext, PresentationChartThemeFontContext } from "./presentation/PresentationChartCanvas";
 import { chartThemeAccents as chartThemeAccentsOf } from "@mrnote/core/web/lib/office-charts/chart-color-palettes.ts";
 import {
@@ -1977,6 +1972,7 @@ import {
   applyBlockHidden,
   isBlockHidden,
   isBlockNotDrawn,
+  presentationRovingBlockId,
   moveSelectionPaneObject,
   paneDisplayName,
   sanitizeBlockName,
@@ -2017,7 +2013,13 @@ import {
   type PresentationSensitivity,
   type SlideModel,
   type DeckSnapshot,
+  deckPageMastersOf,
+  type PresentationPageMasters,
 } from "@mrnote/core/web/lib/presentation/deck-model.ts";
+import { PresenterSlidePictures } from "../../../lib/presentation/presenter-slide-pictures";
+import { pressTargetWithin } from "@mrnote/core/web/lib/window-press-target.ts";
+import { notesLayoutKeptAsItIs, notesPageBoxes, parseSlideNotesLayout, slideWithNotesLayout, type HandoutNotesMaster, type MasterKind } from "@mrnote/core/web/lib/presentation-handout-notes-masters.ts";
+import { PresentationNotesLayoutDialog } from "./presentation/PresentationNotesLayoutDialog";
 import {
   persistPreparedSlideAs,
   preparedAfterCommit,
@@ -2121,17 +2123,7 @@ import {
   inspectorChipStyle,
   type TableContextCommand,
 } from "../../../lib/presentation/window-chrome-styles";
-import {
-  persistedDrawnShapePath,
-  persistedDrawnShapeSignature,
-  persistedInkPaths,
-  persistedInkPathSignature,
-  presentationInkEntrySignature,
-  ANNOTATION_DEFAULT_COLOR,
-  EMPTY_INK_STROKES,
-  ANNOTATION_COLORS,
-  type RecordStudioInkGesture,
-} from "../../../lib/presentation/ink-annotation";
+import { persistedDrawnShapePath, persistedDrawnShapeSignature, persistedInkPaths, persistedInkPathSignature, ANNOTATION_DEFAULT_COLOR, EMPTY_INK_STROKES, ANNOTATION_COLORS, type RecordStudioInkGesture } from "../../../lib/presentation/ink-annotation";
 import { type InkDeleteScope } from "@/lib/presentation/ink-delete";
 import { showHasKeepableInk, slidesWithKeptShowInk } from "../../../lib/presentation/keep-show-ink";
 import {
@@ -2215,6 +2207,7 @@ import {
   DEFAULT_PRESENTATION_PDF_OPTIONS,
   PresentationPdfOptionsDialog,
   presentationPdfExportLayout,
+  presentationPdfExportOptions,
   type PresentationPdfOptions,
 } from "./presentation/PresentationPdfOptionsDialog";
 // Kept for stylesheet order only (its named imports moved out of this file).
@@ -2270,6 +2263,7 @@ import { PresentationBlockInspector } from "./presentation/PresentationBlockInsp
 import { PresentationSmartArtObjectContextMenu } from "./presentation/PresentationSmartArtObjectContextMenu";
 import { PresentationSlideRailMenuContent } from "./presentation/PresentationSlideRailMenuContent";
 import { PresentationThumbnailRail } from "./presentation/PresentationThumbnailRail";
+import { SlideMiniaturesReleasedContext, useWindowRenderSuspended } from "@mrnote/core/web/lib/window-render-suspended.ts";
 import {
   PresentationNormalViewSplitters,
   readPresentationCommentsPaneOpen,
@@ -2277,6 +2271,8 @@ import {
   usePresentationNormalViewPanes,
   writePresentationCommentsPaneOpen,
 } from "./presentation/PresentationNormalViewPanes";
+import { roomTextEditRefusal } from "../../../lib/presentation/room-text-edit-refusal";
+import { announcePresentationEditRefused } from "../../../lib/presentation/edit-refused";
 import {
   DeckCopyQueue,
   isPendingCopy,
@@ -2296,8 +2292,11 @@ import {
   reauthLoginUrl,
   useDeckSaveResilience,
 } from "./presentation/useDeckSaveResilience";
+import { useDeckCannotSaveNote } from "./presentation/useDeckCannotSaveNote";
+import { deckMessageBarNote } from "./presentation/deckMessageBarNote";
 import { registerUnsavedWorkFlush } from "@mrnote/core/web/lib/unsaved-work-hold.ts";
-import { useDeckRoomsUnsaved } from "../../../lib/presentation/useDeckRoomsUnsaved";
+import { usePartRoomsUnsaved } from "@mrnote/core/web/lib/collab/usePartRoomsUnsaved.ts";
+import { firstSlidesChangeSetAside, partRoomIssues } from "@mrnote/core/web/components/notebook/partRoomIssues.ts";
 import { PresentationSmartArtMemberRotateGrip } from "./presentation/PresentationSmartArtMemberRotateGrip";
 import {
   smartArtCommandItemId,
@@ -2334,12 +2333,24 @@ import {
   presentationLiveTransformSurface,
   presentationSettledTransformObjects,
 } from "./presentation/PresentationLiveBlockFrame";
+import { presentationLiveParamObjects, presentationSettledParamObjects } from "./presentation/presentationLiveParams";
+import { presentationPeerOccupancyCss } from "@mrnote/core/web/components/notebook/contents/presentation/presentationPeerOccupancy.ts";
+import type { PeerPlace } from "@/components/notebook/PeerPlaceAvatars";
+import { usePeerPlaces, usePublishPlace } from "@mrnote/core/web/lib/collab/place-presence.ts";
+import { sanitizeCollabUser, type CollabUser } from "@mrnote/core/web/lib/collab/collab-state.ts";
+import type { Awareness } from "y-protocols/awareness";
+
+/** A second press this soon after the first takes over another member's object. */
+const PEER_TAKEOVER_WINDOW_MS = 4_000;
+const PEER_HOLD_HINT_MS = 2_600;
+
+/** A room member by client id (as the live stream names its owner). */
+function peerUserOf(awareness: Awareness | null, owner: string): CollabUser {
+  const state = awareness?.getStates().get(Number(owner)) as { user?: unknown } | undefined;
+  return sanitizeCollabUser((state?.user ?? {}) as { id?: unknown; name?: unknown; color?: unknown });
+}
 import { PresentationGuidesOverlay } from "./presentation/PresentationGuidesOverlay";
 import { PresentationFreeformDrawLayer } from "./presentation/PresentationFreeformDrawLayer";
-import {
-  PresentationMotionPathDrawLayer,
-  PresentationMotionPathLayer,
-} from "./presentation/PresentationMotionPathLayer";
 import { paintPresentationWetStroke, type PresentationWetStroke } from "./presentation/PresentationDrawToolSurface";
 const PresentationReadingViewLayer = lazyNamed(() => import("./presentation/PresentationReadingViewLayer"), "PresentationReadingViewLayer");
 /** The split-out parts, in the order they are loaded while idle: what a
@@ -2490,15 +2501,6 @@ function emptiedList<T>(current: T[]): T[] {
 function emptiedIdSet(current: ReadonlySet<string>): ReadonlySet<string> {
   return current.size === 0 ? current : new Set<string>();
 }
-
-/**
- * The ribbon tab a selection change lands on: a new object opens its
- * canonical contextual tab, the same object keeps a sibling or base tab the
- * user chose, and a contextual tab that nothing selected takes any more gives
- * way to the last base tab. Draw stays while its lasso is the tool in use.
- */
-/** How long after an ink stroke ends its tap's click still belongs to it (WebKit's tap click comes late). */
-const PRESENTATION_INK_RELEASE_CLICK_MS = 700;
 
 function presentationRibbonTabForSelection(
   current: PresentationRibbonTab,
@@ -2700,6 +2702,16 @@ function isPressInside(event: { readonly target: EventTarget | null; readonly cu
 
 const DOUBLE_CLICK_TEXT_BOX_WIDTH_EMU = 184_731;
 const DOUBLE_CLICK_TEXT_BOX_HEIGHT_EMU = 369_332;
+/**
+ * How far apart, on the slide canvas, the two presses of a double click may land and still be one double click on
+ * the empty slide (CSS px). An engineering value, after the double-click rectangle Windows commonly ships with
+ * (4 x 4): Microsoft documents the rectangle (GetSystemMetrics SM_CXDOUBLECLK / SM_CYDOUBLECLK: "the rectangle around
+ * the location of a first click in a double-click sequence") and the time (GetDoubleClickTime), not this number.
+ * The browser has already judged the time and the rectangle on the SCREEN; what it cannot judge is the slide moving
+ * under a pointer that did not -- it still sends dblclick, its second press on whatever is there now. So the slide
+ * judges the rest itself: both presses on the empty slide, and this close on it.
+ */
+const DOUBLE_CLICK_SAME_POINT_PX = 4;
 
 function isCanvasOrFreeformSurface(target: EventTarget | null, canvas: EventTarget): boolean {
   if (target === canvas) return true;
@@ -2847,6 +2859,115 @@ function nativeSmartArtWithWords(
  * The deck as it is saved: a SmartArt prepared for editing and not yet changed is
  * saved as the file holds it (lib/presentation-smartart-prepared).
  */
+/** Where the notes master puts the slide image and the notes on the notes page (fractions of the page, as CSS), or
+ * null when the deck has no notes master holding both. */
+function notesPageLayoutOf(
+  master: HandoutNotesMaster | undefined,
+  size: PresentationNotesSize,
+  /** The page's own layout (Notes Layout, reading row 1320): its own frames, or a placeholder not on the page. */
+  pageLayout?: unknown,
+): { sheet: CSSProperties; slide: CSSProperties | null; body: CSSProperties | null } | null {
+  if (!master || size.widthEmu <= 0 || size.heightEmu <= 0) return null;
+  const { sldImg: image, body } = notesPageBoxes(master, parseSlideNotesLayout(pageLayout));
+  if (!image && !body) return null;
+  const at = (box: readonly [number, number, number, number]): CSSProperties => ({
+    position: "absolute",
+    left: `${(box[0] / size.widthEmu) * 100}%`,
+    top: `${(box[1] / size.heightEmu) * 100}%`,
+    width: `${(box[2] / size.widthEmu) * 100}%`,
+    height: `${(box[3] / size.heightEmu) * 100}%`,
+  });
+  // A point is 12,700 EMU: the text's size as a share of the page's width, the sheet being its own container.
+  const points = (master?.bodyLevels?.[0]?.sizeHundredths ?? 1200) / 100;
+  return {
+    sheet: {
+      aspectRatio: `${size.widthEmu} / ${size.heightEmu}`,
+      containerType: "inline-size",
+      display: "block",
+      padding: 0,
+      position: "relative",
+    },
+    slide: image ? { ...at(image), aspectRatio: "auto" } : null,
+    body: body
+      ? {
+          ...at(body),
+          fontSize: `${((points * 12_700) / size.widthEmu) * 100}cqw`,
+          minHeight: 0,
+          resize: "none",
+        }
+      : null,
+  };
+}
+
+/** File > Info > Protect Presentation's marks (`protectMarks`, reading row 1321): Mark as Final and Always Open
+ * Read-Only, each true or left out. */
+interface DeckProtectMarks {
+  readonly final?: boolean;
+  readonly readOnlyRecommended?: boolean;
+}
+
+function readDeckProtectMarks(value: unknown): DeckProtectMarks {
+  if (!value || typeof value !== "object") return {};
+  const record = value as Record<string, unknown>;
+  return {
+    ...(record.final === true ? { final: true } : {}),
+    ...(record.readOnlyRecommended === true ? { readOnlyRecommended: true } : {}),
+  };
+}
+
+/** `draft` stating the deck's marks as the window holds them; `stated` false (a page read before row 1321 that
+ * nobody has changed the marks of) leaves the draft as it is: such a page says nothing of them. */
+function withDeckProtectMarks(draft: PageDocumentDraft, marks: DeckProtectMarks, stated: boolean): PageDocumentDraft {
+  const content = draft.content_json as Record<string, unknown> | null | undefined;
+  if (!stated || !content || typeof content !== "object") return draft;
+  return { ...draft, content_json: { ...content, protectMarks: { ...marks } } as PageDocumentDraft["content_json"] };
+}
+
+/** `draft` stating the deck's File > Info > Properties as the window holds them, each only where the page states
+ * it: the server writes them into the file where they say otherwise than it. */
+function withDeckDocumentProperties(draft: PageDocumentDraft, deck: DeckDocumentProperties): PageDocumentDraft {
+  const content = draft.content_json as Record<string, unknown> | null | undefined;
+  if ((!deck.statedProperties && !deck.statedCustom) || !content || typeof content !== "object") return draft;
+  return {
+    ...draft,
+    content_json: {
+      ...content,
+      ...(deck.statedProperties ? { documentProperties: { ...deck.properties } } : {}),
+      ...(deck.statedCustom ? { customProperties: [...deck.custom] } : {}),
+    } as PageDocumentDraft["content_json"],
+  };
+}
+
+/** `draft` stating the deck's password to modify verifier (`modifyVerifier`, row 1323) as the window holds it: its
+ * attributes, or null once removed; `stated` false (a page read before the reading, nobody having set or removed a
+ * password) leaves the draft as it is. */
+function withDeckModifyVerifier(
+  draft: PageDocumentDraft,
+  verifier: DeckModifyVerifier | null,
+  stated: boolean,
+): PageDocumentDraft {
+  const content = draft.content_json as Record<string, unknown> | null | undefined;
+  if (!stated || !content || typeof content !== "object") return draft;
+  return {
+    ...draft,
+    content_json: {
+      ...content,
+      modifyVerifier: verifier ? { attributes: verifier.attributes.map(([name, value]) => [name, value]) } : null,
+    } as PageDocumentDraft["content_json"],
+  };
+}
+
+/** `draft` with the page's Encrypt with Password mark stated (`encrypted`) or left out. */
+function withDeckEncryptionMark(draft: PageDocumentDraft, encrypted: boolean): PageDocumentDraft {
+  const content = draft.content_json as Record<string, unknown> | null | undefined;
+  if (!content || typeof content !== "object") return draft;
+  if (encrypted === (content.encryptWithPassword === true)) return draft;
+  const next: Record<string, unknown> = { ...content };
+  if (encrypted) next.encryptWithPassword = true;
+  else delete next.encryptWithPassword;
+  return { ...draft, content_json: next as PageDocumentDraft["content_json"] };
+}
+
 function buildContent(...[slides, ...rest]: Parameters<typeof buildDeckContent>): ReturnType<typeof buildDeckContent> {
   // A copy still being made by the server is the window's stand-in, never saved (lib/deck-pending-copies).
   return buildDeckContent(slidesToPersist(withoutPendingCopies(slides as SlideModel[])) as typeof slides, ...rest);
@@ -2980,23 +3101,24 @@ const NO_PREPARED_ORIGINALS: readonly PresentationBlock[] = [];
 /** No SmartArt hit area (a preview slide, or a drawing tool on the slide). */
 const NO_SMARTART_HIT_AREAS: ReadonlyMap<string, unknown> = new Map();
 
-export default function PresentationWindow({
-  pageId,
-  windowId,
-  guestMode: guestModeProp = false,
-  enableGuestSmartArtOpenConversion = false,
-  guestCommentActor,
-  initialPresentation,
-  embeddedPresentation,
-  surfaceMode = "editor",
-  onSurfaceReadinessChange,
-  chromeReveal = false,
-  onGuestContentChange,
-  onGuestExportRequest,
-  onGuestSaveRequest,
-  onGuestAiRequest,
-  classicPendingEdits,
-}: {
+export default function PresentationWindow({ pageId, windowId, guestMode: guestModeProp = false, enableGuestSmartArtOpenConversion = false, guestCommentActor, initialPresentation, embeddedPresentation, surfaceMode = "editor", onSurfaceReadinessChange, chromeReveal = false, onGuestContentChange, onGuestExportRequest, onGuestSaveRequest, onGuestAiRequest, classicPendingEdits, labSlideAnchor }: {
+  
+
+
+
+
+  labSlideAnchor?: { slide: string; shape?: string };
+  
+
+
+
+
+
+  labPresent?: {
+    onEnd?: () => void;
+    /** The slide (0-based) the show starts at -- a slide embedded in a page plays from itself; else the first. */
+    startSlide?: number;
+  };
   pageId: string;
   windowId?: string;
   /**
@@ -3041,7 +3163,7 @@ export default function PresentationWindow({
    * (`initialPresentation`, or `embeddedPresentation` with a
    * `readOnlyReason`), never from a page: preview implies guest mode.
    */
-  surfaceMode?: "editor" | "preview" | "locked";
+  surfaceMode?: "editor" | "preview" | "locked" | "slide" | "panel";
   /** Browser layout observation only: ready once the current slide has laid
    * out (and, on a page, its first paint released); pageCount is the slide
    * count. Never a save, export or delivery receipt. */
@@ -3081,13 +3203,8 @@ export default function PresentationWindow({
   // the slowest thing in the editor; see lib/react/dev-owner-stacks.ts.
   skipDevOwnerStacksForThisRender();
   const [previewMode] = useState(() => surfaceMode === "preview" || surfaceMode === "locked");
-  
-  // 前的只读预览，单纯就是把顶栏锁了). The deck is the window as it will be —
-  // its ribbon and status bars in their places, laid out as on a page — and
-  // nothing in it edits yet: the ribbon is there but cannot be used, and the
-  // preview's refusals hold every gesture on the slides. "preview" (the
-  // server's picture of a page) still draws the deck alone.
-  const [chromeHidden] = useState(() => surfaceMode === "preview");
+  const [chromeHidden] = useState(() => surfaceMode === "preview" || (false));
+  const statusBarsHidden = chromeHidden || false;
   const chromeLocked = previewMode && !chromeHidden;
   const guestMode =
     guestModeProp || Boolean(embeddedPresentation) || previewMode;
@@ -3216,11 +3333,6 @@ export default function PresentationWindow({
   const rehearsalReturnFocusRef = useRef<HTMLElement | null>(null);
   // File > Export > Create a Video / Create an Animated GIF.
   const [videoExportFormat, setVideoExportFormat] = useState<"mp4" | "gif" | null>(null);
-  // PowerPoint's Animation Pane is independent view state: closed on mount and
-  // toggleable even when the active slide has no object/effect selection.
-  const [animationPaneOpen, setAnimationPaneOpen] = useState(false);
-  const animationPaneToggleRef = useRef<HTMLButtonElement>(null);
-  const animationPaneTabRef = useRef<HTMLButtonElement>(null);
   const [selectedAnimationIndex, setSelectedAnimationIndex] = useChangedState<
     number | null
   >(null);
@@ -3231,9 +3343,6 @@ export default function PresentationWindow({
   }, [selectedAnimationIndex]);
   useEffect(() => {
     return;
-    queueMicrotask(() =>
-      animationPaneTabRef.current?.focus({ preventScroll: true }),
-    );
   }, [false]);
   const imageFileInputRef = useRef<HTMLInputElement | null>(null);
   const imageFileReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -3375,7 +3484,18 @@ export default function PresentationWindow({
   const transitionSoundPreviewRef = useRef<HTMLAudioElement | null>(null);
   const [transitionPreview, setTransitionPreview] =
     useState<EditorTransitionPreviewPlayback | null>(null);
-  const animationPreviewTokenRef = useRef(0);
+  // Reduced motion (the system's setting): the editor's Previews play the slide's reduced-motion projection, as
+  // the slideshow does (lib/presentation-reduced-motion); the saved slide is never changed.
+  const reducedMotion = usePrefersReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+  }, [reducedMotion]);
+  // Animations > AI motion (PLAN-ai-deck-aesthetics-motion M2): shown only with the design pass's switch on.
+  const workspaceMeForAiMotion = useWorkspaceMe();
+  const aiMotionAvailable = workspaceMeForAiMotion.data?.feature_flags?.presentation_ai_design_v2 === true;
+  const [aiMotionBusy, setAiMotionBusy] = useState(false);
+  const aiMotionBusyRef = useRef(false);
   const animationPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -3473,6 +3593,32 @@ export default function PresentationWindow({
   // Review -> Hide Ink is a session view state. It never mutates the deck or
   // its native ink blocks, so toggling it cannot create an Undo/autosave step.
   const [reviewInkHidden, setReviewInkHidden] = useState(false);
+  // File > Info > Protect Presentation > Encrypt with Password (GAP #12): the page's mark (`encryptWithPassword`,
+  // the server's `page_requires_encryption`), as Docs' and Sheets'. Followed from every load, a peer's included.
+  const deckEncryptedRef = useRef(false);
+  const [deckEncrypted, setDeckEncrypted] = useState(false);
+  // File > Info > Protect Presentation's marks (GAP #12, `protectMarks`): followed from every load. A deck marked
+  // final, or recommended read-only and not yet opened for editing with Edit Anyway, opens read-only, as
+  // PowerPoint's does; neither mark is a lock (Microsoft: Final "is not a security feature").
+  const deckProtectMarksRef = useRef<{ marks: DeckProtectMarks; stated: boolean }>({ marks: {}, stated: false });
+  const [deckProtectMarks, setDeckProtectMarks] = useState<DeckProtectMarks>({});
+  const [readOnlyRecommendedDismissed, setReadOnlyRecommendedDismissed] = useState(false);
+  // Password to modify (GAP #12 commit 3, `modifyVerifier`): a deck with one opens read-only until its password is
+  // entered, as PowerPoint's does. Advisory: the page's permissions decide who may save; the server never checks it.
+  const deckModifyRef = useRef<{ verifier: DeckModifyVerifier | null; stated: boolean }>({ verifier: null, stated: false });
+  // File > Info > Properties (GAP #29, `documentProperties` / `customProperties`): followed from every load and
+  // stated on every save, as the marks are.
+  const deckDocumentPropertiesRef = useRef<DeckDocumentProperties>(readDeckDocumentProperties(null));
+  const deckCreatorNameRef = useRef<string | null>(null);
+  // What the import repaired or removed to open a damaged file, and who
+  // imported it: told once, to that person (ImportRepairDialog below).
+  const [deckImportRepairs, setDeckImportRepairs] = useState<{ repairs: ImportRepair[]; importedBy: string | null }>(
+    () => ({ repairs: [], importedBy: null }),
+  );
+  // The Properties dialog's first values while it is open (File > Info > Properties > Advanced Properties).
+  const [deckPropertiesSeedOpen, setDeckPropertiesSeedOpen] = useState<Record<string, string> | null>(null);
+  const [deckModifyVerifier, setDeckModifyVerifier] = useState<DeckModifyVerifier | null>(null);
+  const [deckModifyUnlocked, setDeckModifyUnlocked] = useState(false);
   // Draw ▸ Ink Replay (PPT-A066): the replay's clock while it plays; the
   // slide's ink is taken off the canvas and redrawn over it.
   const [inkReplay, setInkReplay] = useChangedState<PresentationInkReplayState | null>(null);
@@ -3885,6 +4031,9 @@ export default function PresentationWindow({
   // the page are drawn through it (`cardBlocksWithFontReplacements`).
   const [fontReplacements, setFontReplacements] = useState<FontReplacement[] | undefined>(undefined);
   const fontReplacementsRef = useRef<FontReplacement[] | undefined>(undefined);
+  // View > Handout Master / Notes Master (GAP 15): the deck's masters as the page states them.
+  const [pageMasters, setPageMasters] = useState<PresentationPageMasters | undefined>(undefined);
+  const pageMastersRef = useRef<PresentationPageMasters | undefined>(undefined);
   // The replayed original projected ahead of the next save once a Replace
   // Fonts, its Undo or Redo settles (`lib/presentation-replace-font-prewarm`).
   const fontPrewarmRef = useRef<ReturnType<typeof createReplaceFontsPrewarm> | null>(null);
@@ -4162,12 +4311,6 @@ export default function PresentationWindow({
     adjustments: Record<string, number>;
   } | null>(null);
   const [editPointsBlockId, setEditPointsBlockId] = useState<string | null>(null);
-  // Edit Points on the selected effect's motion path (GAP #10): the step's
-  // slide and place in its sequence while editing.
-  const [motionPathEditing, setMotionPathEditing] = useState<{ slideId: string; index: number } | null>(null);
-  // Path Animation > Custom Path (GAP #10): the object a drawing on the slide
-  // becomes a motion path of, while it is drawn.
-  const [motionPathDrawing, setMotionPathDrawing] = useState<{ slideId: string; blockId: string } | null>(null);
   useEffect(() => {
     if (editPointsBlockId && selectedBlockId !== editPointsBlockId) setEditPointsBlockId(null);
   }, [editPointsBlockId, selectedBlockId]);
@@ -4334,6 +4477,11 @@ export default function PresentationWindow({
   // that never mutates slide data. `presentIndex` tracks the currently
   // projected slide independently of the editor's `activeIndex`.
   const [presentMode, setPresentModeState] = useState(false);
+  
+  // selection and scroll, and lets go of what it draws quickly again -- the
+  // rail's miniatures and the canvas's objects and pictures. Not while it has
+  // something of its own going on: an edit not yet saved, a show.
+  const windowRenderSuspended = useWindowRenderSuspended();
   const presentModeRef = useRef(false);
   const setPresentMode = useCallback((next: boolean) => {
     // Present entry/exit is an authority boundary. Update the ref first so a
@@ -4471,8 +4619,6 @@ export default function PresentationWindow({
   const recordStudioTotalElapsedRef = useRef(0);
   const recordStudioTotalRunBaseRef = useRef(0);
   const recordStudioTotalRunStartedAtRef = useRef<number | null>(null);
-  const recordStudioPanelRef = useRef<HTMLElement | null>(null);
-  const recordStudioStageRef = useRef<HTMLDivElement | null>(null);
   const recordStudioTeleprompterScrollRef = useRef<HTMLDivElement | null>(null);
   const [recordStudioTeleprompterRunning, setRecordStudioTeleprompterRunning] =
     useChangedState(false);
@@ -5180,6 +5326,8 @@ export default function PresentationWindow({
       ) => Promise<void>)
     | null
   >(null);
+  /** Duplicate Slide asked again on the deck as it is now (`duplicateNativeSlide`). */
+  const duplicateNativeSlideRef = useRef<((slideId: string, attempt?: number) => Promise<void>) | null>(null);
   const blockClipboardOriginRef = useRef<{
     snapshot: PresentationBlock[];
     pageId: string;
@@ -5469,6 +5617,23 @@ export default function PresentationWindow({
   // can detach window listeners (preventing a state update on an unmounted
   // component). Set by `beginBlockGesture`, cleared when the gesture finishes.
   const gestureCleanupRef = useRef<(() => void) | null>(null);
+  
+  // object another member is moving says so and leaves it to them; a second
+  // press soon after takes it over, and their gesture then gives way.
+  const takeoverArmedRef = useRef<{ blockId: string; at: number } | null>(null);
+  const [peerHoldHint, setPeerHoldHint] = useState<{
+    x: number;
+    y: number;
+    name: string;
+    color: string;
+    taken: boolean;
+    key: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!peerHoldHint) return;
+    const timer = window.setTimeout(() => setPeerHoldHint(null), PEER_HOLD_HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [peerHoldHint]);
   // In-flight rotate-handle gesture (separate from the move/resize gestureRef so
   // the two never alias). `slideId` + `blockId` are verified at commit; `center`
   // is the block-center pixel point that the pointer angle is measured against.
@@ -5528,6 +5693,15 @@ export default function PresentationWindow({
   /** Collaborators' changes of slide objects' words in the live deck since
    * it was last drawn (lib/presentation/collab-caret). */
   const unrenderedTextChangesRef = useRef<UnrenderedTextChanges>(new Map());
+  
+
+
+
+
+
+
+
+  const ownUnrenderedWordsRef = useRef(new Map<string, string>());
   
 
 
@@ -5848,6 +6022,21 @@ export default function PresentationWindow({
     }
     renderedSlidesRef.current = slides;
     unrenderedTextChangesRef.current.clear();
+    // Words this window wrote stay the next key's base only while this render is behind them: once it draws them,
+    // or the live words (a collaborator's delivery merged in, which the field then shows), or the object is gone,
+    // the render's words are the base again (`ownWordsStillAhead`).
+    const wordsOf = (deck: readonly SlideModel[], slideId: string, blockId: string): string | undefined => {
+      const block = deck.find((slide) => slide.id === slideId)?.blocks.find((candidate) => candidate.id === blockId);
+      return block?.type === "text"
+        ? presentationEditableText(block as PresentationTextBlock)
+        : typeof (block as { text?: unknown } | undefined)?.text === "string" ? (block as { text: string }).text : undefined;
+    };
+    for (const [key, words] of ownUnrenderedWordsRef.current) {
+      const [slideId, blockId] = key.split("\u0000");
+      if (!ownWordsStillAhead(words, wordsOf(slides, slideId, blockId), wordsOf(slidesRef.current, slideId, blockId))) {
+        ownUnrenderedWordsRef.current.delete(key);
+      }
+    }
     deckChangedAtRef.current = Date.now();
   }, [slides]);
   useEffect(() => {
@@ -6020,6 +6209,7 @@ export default function PresentationWindow({
   // box without them and the next key reads it so (gate 2: of " Pabcdpppppp" typed
   // beside a collaborator, "ppppp" stayed).
   const flushHeldTyping = useCallback(() => flushTypingRef.current(true), []);
+  const deckSlidesHandedBackRef = useRef<() => void>(() => undefined);
   const handleLoadedPage = useCallback((
     loadedPage: PageItem,
     source?: AutosavedPageLoadSource,
@@ -6027,6 +6217,29 @@ export default function PresentationWindow({
   ) => {
     if (coeditTraceOn()) coeditTraceDoc("load", loadedPage.content_json, { source: source ?? null, carets: detail?.carets?.length ?? 0 });
     flushTypingRef.current(true);
+    {
+      const encrypted = (loadedPage.content_json as { encryptWithPassword?: unknown } | null | undefined)?.encryptWithPassword === true;
+      deckEncryptedRef.current = encrypted;
+      setDeckEncrypted(encrypted);
+      const loadedContent = loadedPage.content_json as { protectMarks?: unknown } | null | undefined;
+      const marks = readDeckProtectMarks(loadedContent?.protectMarks);
+      deckProtectMarksRef.current = { marks, stated: Boolean(loadedContent && "protectMarks" in loadedContent) };
+      setDeckProtectMarks(marks);
+      const verifier = readDeckModifyVerifier((loadedPage.content_json as { modifyVerifier?: unknown } | null | undefined)?.modifyVerifier);
+      deckModifyRef.current = {
+        verifier,
+        stated: Boolean(loadedContent && "modifyVerifier" in (loadedContent as Record<string, unknown>)),
+      };
+      setDeckModifyVerifier(verifier);
+      deckDocumentPropertiesRef.current = readDeckDocumentProperties(loadedContent);
+      deckCreatorNameRef.current = typeof loadedPage.created_by_name === "string" ? loadedPage.created_by_name : null;
+      const loadedRepairs = readImportRepairs((loadedContent as Record<string, unknown> | null | undefined)?.["importRepairs"]);
+      const importedBy = typeof loadedPage.created_by === "string" ? loadedPage.created_by : null;
+      setDeckImportRepairs((current) =>
+        current.importedBy === importedBy && JSON.stringify(current.repairs) === JSON.stringify(loadedRepairs)
+          ? current
+          : { repairs: loadedRepairs, importedBy });
+    }
     // A deck too large to edit here opens as a read-only preview of its
     // leading slides (services/resources/oversized_import). The server already
     // refuses every write; this says why, and offers the untouched original.
@@ -6178,6 +6391,7 @@ export default function PresentationWindow({
           )
         : null;
     slidesRef.current = loadedSlides;
+    deckSlidesHandedBackRef.current();
     followRemoteSlideText(slidesBeforeDelivery, loadedSlides, detail, previousActiveSlideId,
       source === "remote", followedCaret, followedRichCaret);
     setSlides(loadedSlides);
@@ -6244,6 +6458,9 @@ export default function PresentationWindow({
     const loadedFontReplacements = deckFontReplacementsOf(loadedPage.content_json);
     fontReplacementsRef.current = loadedFontReplacements;
     setFontReplacements(loadedFontReplacements);
+    const loadedPageMasters = deckPageMastersOf(loadedPage.content_json);
+    pageMastersRef.current = loadedPageMasters;
+    setPageMasters(loadedPageMasters);
     if (source === "remote" || source === "history") {
       const matchingIndex = previousActiveSlideId
         ? loadedSlides.findIndex((slide) => slide.id === previousActiveSlideId)
@@ -6355,6 +6572,9 @@ export default function PresentationWindow({
       const restoredFontReplacements = deckFontReplacementsOf(content);
       fontReplacementsRef.current = restoredFontReplacements;
       setFontReplacements(restoredFontReplacements);
+      const restoredPageMasters = deckPageMastersOf(content);
+      pageMastersRef.current = restoredPageMasters;
+      setPageMasters(restoredPageMasters);
       const restoredActiveIndex = Math.max(
         0,
         Math.min(activeIndexRef.current, restoredSlides.length - 1),
@@ -6375,7 +6595,21 @@ export default function PresentationWindow({
   // A deck held as parts saves its body (the deck-level fields, the first
   // part's slides and the order) as the page, and each changed later part on
   // its own (useDeckPageParts below). The same draft for an ordinary deck.
-  const prepareDeckPartsDraft = useCallback((draft: PageDocumentDraft): PageDocumentDraft => {
+  const prepareDeckPartsDraft = useCallback((given: PageDocumentDraft): PageDocumentDraft => {
+    // Every save states the deck's Encrypt with Password mark as the window holds it (buildContent builds the slides
+    // and their settings; the mark is the page's).
+    const draft = withDeckDocumentProperties(
+      withDeckModifyVerifier(
+        withDeckProtectMarks(
+          withDeckEncryptionMark(given, deckEncryptedRef.current),
+          deckProtectMarksRef.current.marks,
+          deckProtectMarksRef.current.stated,
+        ),
+        deckModifyRef.current.verifier,
+        deckModifyRef.current.stated,
+      ),
+      deckDocumentPropertiesRef.current,
+    );
     const content = draft.content_json;
     if (!deckParts.active || !content || typeof content !== "object") return draft;
     // The slides as they are saved (a prepared diagram's slide as the file's
@@ -6390,7 +6624,11 @@ export default function PresentationWindow({
   // afresh, split by the order as it is now. Kept, unsaved, meanwhile.
   const deckPartsResaveRef = useRef<() => void>(() => undefined);
   const deckPartsRefreshBodyRef = useRef<() => Promise<void>>(async () => undefined);
+  // A native copy's save the server refused (409 presentation_copy_save_rejected):
+  // taken here, never left to freeze the deck behind it (`takeNativeCopyRefusal`).
+  const takeNativeCopyRefusalRef = useRef<() => boolean>(() => false);
   const takeDeckPartsRefusal = useCallback((error: ApiRequestError): boolean => {
+    if (error.code === "presentation_copy_save_rejected") return takeNativeCopyRefusalRef.current();
     if (!deckParts.active || !error.code || !DECK_BODY_REFUSAL_CODES.includes(error.code)) return false;
     void deckPartsRefreshBodyRef.current().finally(() => deckPartsResaveRef.current());
     return true;
@@ -6399,12 +6637,15 @@ export default function PresentationWindow({
    * (useDeckSaveResilience, further down). */
   const deckEditKeptRef = useRef<() => void>(() => undefined);
   const noteDeckEditKept = useCallback(() => deckEditKeptRef.current(), []);
+  const deckReadOnlyEditKeptRef = useRef<(draft: PageDocumentDraft) => void>(() => undefined);
+  const keepDeckReadOnlyEdit = useCallback((draft: PageDocumentDraft) => deckReadOnlyEditKeptRef.current(draft), []);
   /** The deck's body as the editor holds it now (persistSlides' own build),
    * for a refused body the server kept to be saved again from the page. */
   const deckBodyNowRef = useRef<(() => Record<string, unknown>) | null>(null);
   const pageAutosave = useAutosavedPageDocument({
     prepareDraft: prepareDeckPartsDraft,
     onDraftAccepted: noteDeckEditKept,
+    onReadOnlyEditKept: keepDeckReadOnlyEdit,
     onSaveRefused: takeDeckPartsRefusal,
     pageId,
     // Of the second a save may take (typing to Saved), most was this wait.
@@ -6456,12 +6697,30 @@ export default function PresentationWindow({
       },
     };
   }, [observesGuestContent, pageAutosave]);
-  const autosave = embeddedPresentation
+  const unprotectedAutosave = embeddedPresentation
     ? embeddedPresentationAutosave(
         pageAutosave,
         () => embeddedPresentationRef.current!,
       )
     : guestObservedAutosave;
+  // Marked as Final, or Always Open Read-Only before Edit Anyway: the window reads the deck as read-only (every
+  // command that reads `autosave.readOnly`); the page itself stays writable, so Edit Anyway's own save goes through.
+  const deckModifyLocked = deckModifyVerifier !== null && !deckModifyUnlocked;
+  // The deck's whole read rewrote the first part and this window, with nothing
+  // unsaved, is taking the stored deck: until it has, nothing is typed into the
+  // room on the slides as handed out (a typed letter would carry them back over
+  // the whole read's through the room's fold).
+  const [deckFirstPartFollowing, setDeckFirstPartFollowing] = useState(false);
+  const deckProtectLocked =
+    deckModifyLocked ||
+    deckProtectMarks.final === true ||
+    (deckProtectMarks.readOnlyRecommended === true && !readOnlyRecommendedDismissed);
+  const autosave = useMemo(
+    () => ((deckProtectLocked || deckFirstPartFollowing) && !unprotectedAutosave.readOnly
+      ? { ...unprotectedAutosave, readOnly: true }
+      : unprotectedAutosave),
+    [deckFirstPartFollowing, deckProtectLocked, unprotectedAutosave],
+  );
   // The autosave view as it stands after an await (an export waiting for a
   // reopened deck's own page reads it again then).
   const latestAutosaveRef = useRef(autosave);
@@ -6750,6 +7009,9 @@ export default function PresentationWindow({
     const seededFontReplacements = deckFontReplacementsOf(seedContent);
     fontReplacementsRef.current = seededFontReplacements;
     setFontReplacements(seededFontReplacements);
+    const seededPageMasters = deckPageMastersOf(seedContent);
+    pageMastersRef.current = seededPageMasters;
+    setPageMasters(seededPageMasters);
     setCollapsedSections(new Set());
     activeIndexRef.current = 0;
     setActiveIndex(0);
@@ -6815,6 +7077,10 @@ export default function PresentationWindow({
 
   const activeSlide =
     slides[Math.min(activeIndex, slides.length - 1)] || slides[0];
+  // Another slide shown: no key is typed into the last one's objects.
+  useEffect(() => {
+    ownUnrenderedWordsRef.current.clear();
+  }, [activeSlide.id]);
   // A circled Copilot ask made before this deck was closed: once it is
   // writable again, its slide comes forward and the circle reopens with the
   // waiting result.
@@ -6859,43 +7125,6 @@ export default function PresentationWindow({
       setRecordStudioInkSurfaceRect(null);
       return;
     }
-    const stage = recordStudioStageRef.current;
-    const canvas = slideCanvasRef.current;
-    if (!stage || !canvas) return;
-    const measure = () => {
-      const stageRect = stage.getBoundingClientRect();
-      const canvasRect = canvas.getBoundingClientRect();
-      if (
-        stageRect.width <= 0 ||
-        stageRect.height <= 0 ||
-        canvasRect.width <= 0 ||
-        canvasRect.height <= 0
-      ) {
-        setRecordStudioInkSurfaceRect(null);
-        return;
-      }
-      const next = {
-        left: canvasRect.left - stageRect.left,
-        top: canvasRect.top - stageRect.top,
-        width: canvasRect.width,
-        height: canvasRect.height,
-      };
-      setRecordStudioInkSurfaceRect((current) =>
-        current &&
-        Math.abs(current.left - next.left) < 0.5 &&
-        Math.abs(current.top - next.top) < 0.5 &&
-        Math.abs(current.width - next.width) < 0.5 &&
-        Math.abs(current.height - next.height) < 0.5
-          ? current
-          : next,
-      );
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(stage);
-    observer.observe(canvas);
-    return () => observer.disconnect();
   }, [activeSlide.id, false]);
   const importedDeckHasNativePptxSource = useMemo(
     () => presentationDeckHasNativePptxSource(slides),
@@ -6987,9 +7216,9 @@ export default function PresentationWindow({
   const activeSlideHeaderFooterPlacement = useMemo(
     () =>
       activeSlideHeaderFooter
-        ? presentationHeaderFooterPlacement(activeSlide, masters)
+        ? presentationHeaderFooterPlacement(activeSlide, masters, theme)
         : undefined,
-    [activeSlide, activeSlideHeaderFooter, masters],
+    [activeSlide, activeSlideHeaderFooter, masters, theme],
   );
   const normalizedActiveTransition = normalizeSlideTransition(
     activeSlide.transition,
@@ -7222,6 +7451,15 @@ export default function PresentationWindow({
     selectionAuthority.disposition === "single"
       ? selectionAuthority.selectionType
       : null;
+  // The whole group a gallery effect goes on (GAP F4), by its first member:
+  // the selection lies in one group -- the group, or an object selected in it.
+  const getLiveAnimationGroupTarget = useCallback(() => {
+    const liveSlide = slidesRef.current[activeIndexRef.current];
+    if (!liveSlide) return null;
+    const ids = selectedBlockIdsRef.current;
+    const primary = selectedBlockIdRef.current;
+    return presentationAnimationGroupTarget(liveSlide.blocks, ids.size > 0 ? ids : primary ? [primary] : []);
+  }, []);
   const getSingleLiveSelectedBlock = useCallback(() => {
     const liveSlide = slidesRef.current[activeIndexRef.current];
     if (!liveSlide) return null;
@@ -9350,11 +9588,6 @@ export default function PresentationWindow({
   });
   const formatPresentationEquation = presentationEquations.formatInEditor;
   const equationContextActive = presentationEquations.activeEquation !== null;
-  // The Record tab's mode context (B395): the recording studio is open, or a
-  // narration is being captured (a Cameo's Record Current Slide runs without
-  // the studio, and its Stop must stay on the Ribbon until it ends).
-  const recordContextActive =
-    narrationRecorderStatus !== "idle";
   // Which tabs, in which order, and where a new selection lands: the
   // desktop structure in `presentation-ribbon-structure`.
   const contextualRibbonTabs = useMemo(
@@ -9566,7 +9799,7 @@ export default function PresentationWindow({
       : slidesRef.current,
     themeRef.current, mastersRef.current, sectionsRef.current,
     headerFooterRef.current, printSettingsRef.current, sensitivityRef.current,
-    slideShowSettingsRef.current, customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+    slideShowSettingsRef.current, customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
   ) as CopilotPresentationContent, []);
   const presentationCopilotSourceIdentity = useMemo(() => ({
     slides, activeSlideId: activeSlide.id, theme, masters, sections, headerFooter,
@@ -9600,21 +9833,21 @@ export default function PresentationWindow({
     appliedFontAcknowledgementRef.current = ack;
     const live = buildContent(slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current,
       headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current);
+      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current);
     // This exact transport draft may refresh server-derived native layout, but
     // an older save cannot replace subsequent typing or create a history step.
-    if (!pageDocumentJsonEquals(ack.draft.content_json, live) ||
+    if (!presentationDeckContentsEqual(ack.draft.content_json, live) ||
       (ack.draft.title !== undefined && ack.draft.title !== title)) return;
     const canonical = Array.isArray(live.slides) && live.slides.some(hasPendingNativeSmartArtStructure)
       ? null : readPresentationFontCanonicalSave(live, saved.content_json);
-    if (!canonical || pageDocumentJsonEquals(canonical, live)) return;
+    if (!canonical || presentationDeckContentsEqual(canonical, live)) return;
     const acceptedSlides = readDeckSlides(canonical);
     slidesRef.current = acceptedSlides;
     setSlides(acceptedSlides);
     fontCanonicalSaveRef.current = { generation: deckContentGenerationRef.current, before: live,
       after: buildContent(acceptedSlides, themeRef.current, mastersRef.current, sectionsRef.current,
         headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current), saved: canonical };
+        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current), saved: canonical };
   }, [readDeckSlides, autosave, pageId, title, guestMode, embeddedPresentation, fontDisplay.verifiedVersion, fontAcknowledgementAuth]);
   // The fields the server settled on the page after a save (an Office theme
   // written over the file's master: each listed slide's master graphics and
@@ -9635,10 +9868,10 @@ export default function PresentationWindow({
       typeof saved.content_version !== "number" || deckContentGenerationRef.current !== generation) return false;
     const live = buildContent(slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current,
       headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current);
-    if (!pageDocumentJsonEquals(sent, live)) return false;
+      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current);
+    if (!presentationDeckContentsEqual(sent, live)) return false;
     const settled = readPresentationSettledSave(live, saved.content_json, saved.content_version, native.settled);
-    if (!settled || pageDocumentJsonEquals(settled, live)) return false;
+    if (!settled || presentationDeckContentsEqual(settled, live)) return false;
     const acceptedSlides = readDeckSlides(settled);
     slidesRef.current = acceptedSlides;
     setSlides(acceptedSlides);
@@ -9650,7 +9883,7 @@ export default function PresentationWindow({
     fontCanonicalSaveRef.current = { generation, before: live,
       after: buildContent(acceptedSlides, themeRef.current, mastersRef.current, sectionsRef.current,
         headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current), saved: saved.content_json };
+        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current), saved: saved.content_json };
     return true;
   }, [readDeckSlides]);
   const appliedSettledAcknowledgementRef = useRef<unknown>(null);
@@ -9679,7 +9912,7 @@ export default function PresentationWindow({
         printSettingsRef.current,
         sensitivityRef.current,
         slideShowSettingsRef.current,
-        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
       );
     // The visible page may contain an unsaved collaboration projection paired
     // with an older version. Only the frozen REST acknowledgement is durable.
@@ -9708,7 +9941,7 @@ export default function PresentationWindow({
     // Refresh before native command preflights compare this saved version.
     const live = buildContent(slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current,
       headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current);
+      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current);
     const canonical = Array.isArray(content.slides) && content.slides.some(hasPendingNativeSmartArtStructure)
       ? null : readPresentationFontCanonicalSave(content, savedPage.content_json);
     if (canonical && fontResolutionContextRef.current.active && fontResolutionContextRef.current.pageId === pageId &&
@@ -9717,14 +9950,14 @@ export default function PresentationWindow({
       savedPage.page_type === "presentation" && Number.isSafeInteger(savedPage.content_version) &&
       (savedPage.content_version ?? 0) >= (autosave.page?.content_version ?? 1) &&
       savedPage.editable_page_patchback?.status === "succeeded" && savedPage.editable_page_patchback.adapter === "pptx" &&
-      savedPage.editable_page_patchback.loss_entry_count === 0 && pageDocumentJsonEquals(live, content)) {
+      savedPage.editable_page_patchback.loss_entry_count === 0 && presentationDeckContentsEqual(live, content)) {
       const acceptedSlides = readDeckSlides(canonical);
       slidesRef.current = acceptedSlides;
       setSlides(acceptedSlides);
       fontCanonicalSaveRef.current = { generation, before: content,
         after: buildContent(acceptedSlides, themeRef.current, mastersRef.current, sectionsRef.current,
           headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-          customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current), saved: canonical };
+          customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current), saved: canonical };
     } else if (isSavedPageHotCacheScopeCurrent(auth) && savedPage.id === pageId &&
       savedPage.notebook_id === autosave.page?.notebook_id && savedPage.page_type === "presentation" &&
       Number.isSafeInteger(savedPage.content_version) &&
@@ -9766,7 +9999,7 @@ export default function PresentationWindow({
         if (settled && settled.contentVersion === savedVersion) {
           const live = buildContent(slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current,
             headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-            customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current);
+            customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current);
           if (presentationNativeSavedContentMatches(settled.content ?? page.content_json, live)) return savedVersion;
         }
       }
@@ -9880,7 +10113,12 @@ export default function PresentationWindow({
       format: PageExportFormat,
       layout?: string,
       // A deck PDF's Include hidden slides (PDF Options); absent, left out.
-      exportOptions?: { readonly hiddenSlides?: "include" | "exclude" },
+      exportOptions?: {
+        readonly hiddenSlides?: "include" | "exclude";
+        readonly pdfOptions?: string;
+        // Save as PDF > Options > Encrypt the document with a password: the PDF's password, held only here.
+        readonly openPassword?: string;
+      },
     ) => {
       if (guestNeedsAccount(onGuestExportRequestRef)) return;
       if (serverExportInFlightRef.current) {
@@ -9907,6 +10145,8 @@ export default function PresentationWindow({
           layout,
           expectedContentVersion,
           ...(exportOptions?.hiddenSlides ? { hiddenSlides: exportOptions.hiddenSlides } : {}),
+          ...(exportOptions?.pdfOptions ? { pdfOptions: exportOptions.pdfOptions } : {}),
+          ...(exportOptions?.openPassword ? { openPassword: exportOptions.openPassword } : {}),
         }), { onRetry: (newer) => { savedContentVersion = newer; } });
         setPendingPptxRepair((pending) => pending?.pageId === pageId ? null : pending);
         setServerExportStatus({ phase: "ready", format: exportFormat });
@@ -10311,14 +10551,14 @@ export default function PresentationWindow({
       printSettingsRef.current,
       sensitivityRef.current,
       slideShowSettingsRef.current,
-      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
     );
     // Every edit is already in the shared room as its own step; what Save
     // still differs in is the deck's reading of it (a step of the shared
     // history read back and normalized). That is no edit: written as one it
     
     autosave.applyCollaborationDerived?.(content as PageContentDocument);
-    void autosave.saveNow({ title, content_json: content });
+    return autosave.saveNow({ title, content_json: content });
   }, [autosave, title]);
 
   useEffect(() => {
@@ -10379,12 +10619,70 @@ export default function PresentationWindow({
           printSettingsRef.current,
           sensitivityRef.current,
           slideShowSettingsRef.current,
-          customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+          customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
         ),
       });
     },
     [autosave, title],
   );
+  // File > Info > Protect Presentation's marks, saved with the deck (`protectMarks`): PowerPoint writes them at its
+  // next save of the file (Mark as Final saves at once); here the deck saves continuously, so the mark goes with
+  // this save.
+  const saveDeckProtectMarks = useCallback((marks: DeckProtectMarks) => {
+    deckProtectMarksRef.current = { marks, stated: true };
+    setDeckProtectMarks(marks);
+    const body = deckBodyNowRef.current?.();
+    if (body) autosave.queueSave({ title, content_json: body as PageDocumentDraft["content_json"] });
+  }, [autosave, title]);
+  // File > Info > Properties > Advanced Properties (GAP #29): the Summary and Custom pages, saved with the deck
+  // (`documentProperties` / `customProperties`); the server writes them into the file as PowerPoint writes them.
+  // Not an undo step: PowerPoint's Undo does not take a property change back either.
+  const openDeckProperties = useCallback(() => {
+    setDeckPropertiesSeedOpen(deckPropertiesSeed(deckDocumentPropertiesRef.current, title, deckCreatorNameRef.current));
+  }, [title]);
+  const applyDeckProperties = useCallback(
+    (values: Record<string, string | undefined>, custom?: CustomProperty[]) => {
+      const seed = deckPropertiesSeedOpen ?? {};
+      setDeckPropertiesSeedOpen(null);
+      const deck = deckDocumentPropertiesRef.current;
+      deckDocumentPropertiesRef.current = {
+        ...deck,
+        properties: deckPropertiesAfterOk(deck, seed, values),
+        statedProperties: true,
+        ...(custom ? { custom, statedCustom: true } : {}),
+      };
+      const body = deckBodyNowRef.current?.();
+      if (body) autosave.queueSave({ title, content_json: body as PageDocumentDraft["content_json"] });
+    },
+    [autosave, deckPropertiesSeedOpen, title],
+  );
+  // Edit Anyway on a deck marked final: the mark is taken off (PowerPoint's Final = False removes _MarkAsFinal).
+  const editFinalDeckAnyway = useCallback(() => {
+    const { final: _final, ...rest } = deckProtectMarksRef.current.marks;
+    void _final;
+    setReadOnlyRecommendedDismissed(true);
+    saveDeckProtectMarks(rest);
+  }, [saveDeckProtectMarks]);
+  const enterDeckModifyPassword = useCallback(async () => {
+    const verifier = deckModifyRef.current.verifier;
+    if (!verifier) return;
+    const { askOfficePassword } = await import("@mrnote/core/web/lib/office/office-encryption.ts");
+    let incorrect = false;
+    for (;;) {
+      const password = await askOfficePassword({ mode: "modify", fileName: title || t("presentation.protect.thisPresentation"), incorrect }).catch(() => null);
+      if (!password) return;
+      const checked = await checkDeckModifyPassword(password, verifier);
+      if (checked === "verified") {
+        setDeckModifyUnlocked(true);
+        return;
+      }
+      if (checked === "unsupported-algorithm") {
+        toast({ title: t("presentation.protect.modifyUnsupported") });
+        return;
+      }
+      incorrect = true;
+    }
+  }, [t, title]);
   deckBodyNowRef.current = () => buildContent(
     slidesRef.current,
     themeRef.current,
@@ -10394,7 +10692,7 @@ export default function PresentationWindow({
     printSettingsRef.current,
     sensitivityRef.current,
     slideShowSettingsRef.current,
-    customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+    customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
   ) as Record<string, unknown>;
 
   // Theme controls render before the unified deck commit is declared below.
@@ -10468,7 +10766,7 @@ export default function PresentationWindow({
           normalized,
           sensitivityRef.current,
           slideShowSettingsRef.current,
-          customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+          customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
         ),
       });
     },
@@ -10502,7 +10800,7 @@ export default function PresentationWindow({
           slideShowSettingsRef.current,
           customSlideShowsRef.current,
           fontFacesRef.current,
-          merged, fontReplacementsRef.current,
+          merged, fontReplacementsRef.current, pageMastersRef.current,
         ),
       });
     },
@@ -10565,6 +10863,26 @@ export default function PresentationWindow({
       title: deckPartsLockMessage(t, refusal.reason, Math.max(1, ordinal), "count" in refusal ? refusal.count : 0),
     });
   }, [t]);
+  // A refused edit is said, once in four seconds for the same reason, as the
+  // typing layers drop its letters (`announcePresentationEditRefused`): letters
+  // that left the screen with nothing said read as swallowed.
+  const editRefusalToldRef = useRef<{ reason: string; at: number } | null>(null);
+  const refuseEdit = useCallback((reason: "preview" | "designGraphic" | "commentStructure") => {
+    const told = editRefusalToldRef.current;
+    const now = Date.now();
+    if (!told || told.reason !== reason || now - told.at >= 4_000) {
+      editRefusalToldRef.current = { reason, at: now };
+      toast({
+        title:
+          reason === "preview"
+            ? t("presentation.editRefused.preview")
+            : reason === "designGraphic"
+              ? t("presentation.editRefused.designGraphic")
+              : t("presentation.editRefused.commentStructure"),
+      });
+    }
+    announcePresentationEditRefused(rootRef.current);
+  }, [t]);
   const commitDeck = useCallback(
     (
       nextSlides: SlideModel[],
@@ -10577,15 +10895,59 @@ export default function PresentationWindow({
       nextCustomSlideShows?: PresentationCustomShows,
       nextFontFaces?: readonly OfficeFontFace[],
       nextFontReplacements?: FontReplacement[],
+      nextPageMasters?: PresentationPageMasters,
     ) => {
       // A preview is read: no command that reached this far changes its deck.
-      if (previewMode) return;
+      // (Every refusal below is said to the words being typed, which show the
+      // deck's again: `announcePresentationEditRefused`.)
+      if (previewMode) {
+        refuseEdit("preview");
+        return;
+      }
       // A copy the server is still making stands as it is until it lands: no
       // edit, move, delete or copy of the stand-in (it would be lost then).
       if (!pendingCopyReleaseRef.current) {
         const pendingRefusal = pendingCopyRefusal(slidesRef.current, nextSlides);
         if (pendingRefusal) {
           announceDeckPartsRefusal({ reason: "loading", slideId: pendingRefusal.slideId });
+          announcePresentationEditRefused(rootRef.current);
+          return;
+        }
+      }
+      // A master's or layout's graphic on a slide is changed by no command on
+      // the slide (`slidesKeepingDesignGraphics`); one that brings other
+      // masters, another theme, other fonts or a slide's new layout writes its own.
+      if (
+        nextMasters === mastersRef.current &&
+        nextTheme === undefined &&
+        nextFontFaces === undefined &&
+        nextFontReplacements === undefined &&
+        !coalesceKey?.startsWith(LAYOUT_GRAPHICS_COMMIT) &&
+        coalesceKey !== PAGE_MEDIA_REPAIR_COMMIT &&
+        coalesceKey !== TEXT_LAYER_REPAIR_COMMIT
+      ) {
+        const asked = nextSlides;
+        // Said to the console, codes only: a command whose own change of them
+        // is put back by mistake is found by it.
+        nextSlides = slidesKeepingDesignGraphics(asked, slidesRef.current, (ids) =>
+          console.info("presentation_design_graphics_kept", {
+            command: coalesceKey?.split(":", 1)[0] ?? "command",
+            graphics: ids.slice(0, 8).map((id) => id.slice(0, 12)),
+            count: ids.length,
+          }),
+        );
+        // Nothing else was asked: no step, no save.
+        if (
+          nextSlides !== asked &&
+          nextSections === undefined &&
+          nextHeaderFooter === undefined &&
+          nextSlideShowSettings === undefined &&
+          nextCustomSlideShows === undefined &&
+          nextPageMasters === undefined &&
+          nextSlides.length === slidesRef.current.length &&
+          nextSlides.every((slide, index) => slide === slidesRef.current[index])
+        ) {
+          refuseEdit("designGraphic");
           return;
         }
       }
@@ -10620,6 +10982,7 @@ export default function PresentationWindow({
         nextCustomSlideShows === undefined &&
         nextFontFaces === undefined &&
         nextFontReplacements === undefined &&
+        nextPageMasters === undefined &&
         nextMasters === mastersRef.current &&
         presentationHistoryCoalesceEnabled() &&
         historyCoalesceRef.current?.key === coalesceKey &&
@@ -10670,7 +11033,7 @@ export default function PresentationWindow({
                 slideShowSettingsRef.current,
                 customSlideShowsRef.current,
                 fontFacesRef.current,
-                viewSettingsRef.current, fontReplacementsRef.current,
+                viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
               ),
             });
             if (roomStep) deckRoomHistory.settle(false);
@@ -10701,17 +11064,22 @@ export default function PresentationWindow({
         slideShowSettings: slideShowSettingsRef.current,
         customSlideShows: customSlideShowsRef.current,
         fontReplacements: fontReplacementsRef.current,
+        pageMasters: pageMastersRef.current,
       };
       const linkSafeSlides = reconcileDeletedSlideRunLinks(
         liveSlides,
         nextSlides,
       );
-      if (!preservesOpaqueCommentStructure(liveSlides, linkSafeSlides)) return;
+      if (!preservesOpaqueCommentStructure(liveSlides, linkSafeSlides)) {
+        refuseEdit("commentStructure");
+        return;
+      }
       // A deck held as parts: a slide whose part is not here (or not written
       // yet) only moves, hides or goes, and no part is left empty.
       const deckPartsRefusal = deckParts.checkCommit(liveSlides, linkSafeSlides);
       if (deckPartsRefusal) {
         announceDeckPartsRefusal(deckPartsRefusal);
+        announcePresentationEditRefused(rootRef.current);
         return;
       }
       const authorizedSlides = reconcileSlideCommentAuthority(
@@ -10734,6 +11102,10 @@ export default function PresentationWindow({
         fontReplacementsRef.current = nextFontReplacements;
         setFontReplacements(nextFontReplacements);
         scheduleFontPrewarm(nextFontReplacements);
+      }
+      if (nextPageMasters !== undefined) {
+        pageMastersRef.current = nextPageMasters;
+        setPageMasters(nextPageMasters);
       }
       // Resolve the next sections. When the caller supplies them (a section-only
       // edit), re-normalize against the next slide ids so a now-dangling anchor
@@ -10930,7 +11302,7 @@ export default function PresentationWindow({
         printSettingsRef.current,
         sensitivityRef.current,
         appliedSlideShowSettings,
-        appliedCustomSlideShows, appliedFontFaces, viewSettingsRef.current, fontReplacementsRef.current,
+        appliedCustomSlideShows, appliedFontFaces, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
       );
       // A shared deck's history is the room's: what is worked out from an
       // edit is not a step of its own there, or Undo took back only that, it
@@ -10953,8 +11325,9 @@ export default function PresentationWindow({
       if (roomStep) deckRoomHistory.settle(!coalesce && !fitOnly);
     },
     [announceDeckPartsRefusal, autosave, boundedHistory, deckParts, deckRoomHistory, finishCollaborationGesture,
-      persistPreparedTyping, previewMode, title],
+      persistPreparedTyping, previewMode, refuseEdit, title],
   );
+
 
   // A visitor's homepage edits (classic mode): rebased onto this deck as it
   // loaded and committed as one edit, once it is loaded and writable.
@@ -10997,7 +11370,7 @@ export default function PresentationWindow({
             slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current,
             headerFooterRef.current, printSettingsRef.current, sensitivityRef.current,
             slideShowSettingsRef.current, customSlideShowsRef.current, fontFacesRef.current,
-            viewSettingsRef.current, fontReplacementsRef.current,
+            viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
           ) as Record<string, unknown>;
           const rebased = rebaseClassicEdits({ realBase: current, guestBase: edits.base, guestFinal: edits.final });
           if (!rebased.ok) {
@@ -11105,6 +11478,118 @@ export default function PresentationWindow({
     [commitDeck],
   );
   commitSlidesRef.current = (next) => commitSlides(next);
+  // A native copy the server would not write (Duplicate Slide, a copied object:
+  // 409 presentation_copy_save_rejected) stays in the deck with its receipt, and
+  // every later save carried it and was refused the same way: the deck froze
+  
+  // is taken here: the copy is kept as one made on the page -- Duplicate Slide's
+  // own fallback for a slide the package cannot copy, with every edit made on
+  // it since -- and the deck saves as any edit does. A copy the page cannot
+  // make (a slide with notes, comments or a group) waits for the person: the
+  // save face says why and offers to remove the copy and save the rest. Until
+  // then each edit is kept on this device and tried once.
+  const [nativeCopySaveRefused, setNativeCopySaveRefused] = useState(false);
+  takeNativeCopyRefusalRef.current = () => {
+    const pending = pendingPresentationNativeCopies(slidesRef.current);
+    if (!pending || pending.length === 0) return false;
+    if (!presentationNativeCopiesMadeOnPage(slidesRef.current)) {
+      setNativeCopySaveRefused(true);
+      return true;
+    }
+    // After the save that met the refusal has parked it: this is the new body.
+    window.setTimeout(() => {
+      const next = presentationNativeCopiesMadeOnPage(slidesRef.current);
+      if (!next) {
+        setNativeCopySaveRefused(true);
+        return;
+      }
+      commitSlides(next, undefined, true);
+      toast({ title: t("presentation.slideCopyRebuilt") });
+    }, 0);
+    return true;
+  };
+  const discardRefusedNativeCopies = useCallback(() => {
+    const next = withoutPendingPresentationNativeCopies(slidesRef.current);
+    setNativeCopySaveRefused(false);
+    if (!next || next.length === 0) return;
+    const activeId = slidesRef.current[activeIndexRef.current]?.id;
+    commitSlides(next, undefined, true);
+    // The slide on screen stays on screen; the removed copy's place goes to its neighbour.
+    const stays = next.findIndex((slide) => slide.id === activeId);
+    const index = stays >= 0 ? stays : Math.max(0, Math.min(activeIndexRef.current, next.length - 1));
+    activeIndexRef.current = index;
+    setActiveIndex(index);
+    toast({ title: t("presentation.copySaveRefusedDiscarded") });
+    // The click is the person's Save: after a reload the hook keeps the refusal
+    // parked until one (its refused body is not this session's to compare),
+    // and the deck without the copy is what it sends.
+    window.setTimeout(() => saveNow(), 0);
+  }, [commitSlides, saveNow, t]);
+  /**
+   * Animations > AI motion: the level the person picked, as the server's rule gives it to each slide whose motion
+   * is still the design pass's (lib/presentation-ai-motion). One commit, one step of Undo; none when no slide
+   * changes. The answer lands on the slides as they are when it comes back (by slide id).
+   */
+  const aiMotionReadOnlyRef = useRef(false);
+  aiMotionReadOnlyRef.current = previewMode || guestMode || autosave.readOnly || autosave.loading || presentMode;
+  const applyAiMotionLevel = useCallback(
+    async (level: AiMotionLevel) => {
+      // a read-only or preview deck takes no edit: nothing is asked and nothing is announced
+      if (aiMotionBusyRef.current || aiMotionReadOnlyRef.current) return;
+      aiMotionBusyRef.current = true;
+      setAiMotionBusy(true);
+      try {
+        const answer = await requestAiMotionLevel(slidesRef.current, level);
+        const { slides: next, changed, skipped } = applyAiMotionAnswer(slidesRef.current, answer);
+        if (changed > 0) commitSlides(next, undefined, true);
+        toast({
+          title:
+            changed > 0
+              ? t("presentation.aiMotion.applied", { changed, skipped })
+              : t("presentation.aiMotion.nothingChanged", { skipped }),
+        });
+      } catch {
+        toast({ title: t("presentation.aiMotion.failed"), variant: "destructive" });
+      } finally {
+        aiMotionBusyRef.current = false;
+        setAiMotionBusy(false);
+      }
+    },
+    [commitSlides, t],
+  );
+  // The three levels sit in a menu the ribbon draws only when opened: registered for command search.
+  useEffect(() => {
+    if (!aiMotionAvailable) return undefined;
+    let undo: (() => void)[] = [];
+    let timer = 0;
+    let tries = 0;
+    const register = () => {
+      // the ribbon is named by its tab row, which may be drawn after this window's first screen
+      const key = ribbonKeyOf(rootRef.current);
+      if (!key) {
+        if ((tries += 1) < 60) timer = window.setTimeout(register, 500);
+        return;
+      }
+      const group = t("presentation.aiMotion.group");
+      undo = AI_MOTION_LEVELS.map((level) =>
+        registerRibbonCommand(key, {
+          id: `presentation.aiMotion.${level}`,
+          label: `${group}: ${t(`presentation.aiMotion.${level}`)}`,
+          tab: "animations",
+          tabLabel: t("presentation.animationLabel"),
+          path: [],
+          keywords: ["motion", "animation", "transition", level],
+          unavailable: () => aiMotionBusyRef.current || aiMotionReadOnlyRef.current,
+          run: () => void applyAiMotionLevel(level),
+        }),
+      );
+    };
+    register();
+    return () => {
+      window.clearTimeout(timer);
+      undo.forEach((stop) => stop());
+    };
+  }, [aiMotionAvailable, applyAiMotionLevel, t]);
   // A picture whose stored entry the page had lost came back from the bytes
   // this session knows (lib/presentation-page-media): the page is written
   // again, outside the history, so its media table holds the entry anew. A
@@ -11140,7 +11625,7 @@ export default function PresentationWindow({
     let allowedVersion = context.version;
     const readCurrent = () => buildContent(slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current,
       headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current);
+      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current);
     let snapshot = structuredClone(readCurrent());
     const current = () => {
       const live = fontResolutionContextRef.current;
@@ -11150,7 +11635,7 @@ export default function PresentationWindow({
         JSON.stringify([fontOwnerScope, deckContentGenerationRef.current, activeIndexRef.current,
           selectedBlockIdRef.current, [...selectedBlockIdsRef.current].sort(), textSelectionRef.current
             ? [textSelectionRef.current.blockId, textSelectionRef.current.start, textSelectionRef.current.end] : null]) === input.sourceScope &&
-        pageDocumentJsonEquals(readCurrent(), snapshot);
+        presentationDeckContentsEqual(readCurrent(), snapshot);
     };
     if (!current()) return false;
     const controller = new AbortController();
@@ -11711,7 +12196,7 @@ export default function PresentationWindow({
           snapshot.customSlideShows, snapshot.fontFaces,
           // The log as the restore left it (an Undo of the first entry keeps
           // the list, empty), written through before the save.
-          viewSettingsRef.current, fontReplacementsRef.current,
+          viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
         ),
       });
     },
@@ -12176,6 +12661,7 @@ export default function PresentationWindow({
       slideShowSettings: slideShowSettingsRef.current,
       customSlideShows: customSlideShowsRef.current,
       fontReplacements: fontReplacementsRef.current,
+      pageMasters: pageMastersRef.current,
     };
     const nextUndo = stack.slice(0, -1);
     const nextRedo = boundedHistory([...redoStackRef.current, current]);
@@ -12209,6 +12695,8 @@ export default function PresentationWindow({
     }
     fontReplacementsRef.current = undoneFontReplacements;
     setFontReplacements(undoneFontReplacements);
+    pageMastersRef.current = previous.pageMasters;
+    setPageMasters(previous.pageMasters);
     setUndoStack(nextUndo);
     setRedoStack(nextRedo);
     setSlides(previous.slides);
@@ -12286,6 +12774,7 @@ export default function PresentationWindow({
       slideShowSettings: slideShowSettingsRef.current,
       customSlideShows: customSlideShowsRef.current,
       fontReplacements: fontReplacementsRef.current,
+      pageMasters: pageMastersRef.current,
     };
     const nextRedo = stack.slice(0, -1);
     const nextUndo = boundedHistory([...undoStackRef.current, current]);
@@ -12314,6 +12803,8 @@ export default function PresentationWindow({
     }
     fontReplacementsRef.current = redoneFontReplacements;
     setFontReplacements(redoneFontReplacements);
+    pageMastersRef.current = next.pageMasters;
+    setPageMasters(next.pageMasters);
     setRedoStack(nextRedo);
     setUndoStack(nextUndo);
     setSlides(next.slides);
@@ -12560,6 +13051,14 @@ export default function PresentationWindow({
   const enterPresentMode = useCallback(() => {
     enterPresentModeFromLiveSlide(false);
   }, [enterPresentModeFromLiveSlide]);
+
+  
+  // hears the show end.
+  const labPresentRef = useRef(undefined);
+  labPresentRef.current = undefined;
+  useEffect(() => {
+    return;
+  }, [enterPresentModeFromLiveSlide, false, presentMode, slides.length]);
 
   const exitPresentMode = useCallback(() => {
     setPresentMode(false);
@@ -13950,10 +14449,19 @@ export default function PresentationWindow({
         if (slideTexturesRef.current.has(slide)) continue;
         slideTexturesRef.current.set(slide, "pending");
         const deckIndex = slidesRef.current.findIndex((entry) => entry.id === slide.id);
-        void captureSlidePicture(slide, Math.max(0, deckIndex))
+        // Each step starts only while no 3-D transition plays (`presentation-show-quiet`): under one, a
+        // picture's 60-120 ms tasks held its frames.
+        void whenShowQuiet()
+          .then(() => captureSlidePicture(slide, Math.max(0, deckIndex)))
           // Twice the design size: the show is full screen.
-          .then((picture) => rasterElementPicture(picture, { scale: 2, background: "#ffffff" }))
-          .then((png) => createImageBitmap(png))
+          .then(async (picture) => {
+            await whenShowQuiet();
+            return rasterElementPicture(picture, { scale: 2, background: "#ffffff" });
+          })
+          .then(async (png) => {
+            await whenShowQuiet();
+            return createImageBitmap(png);
+          })
           .then((bitmap) => {
             slideTexturesRef.current.set(slide, bitmap);
           })
@@ -13965,50 +14473,48 @@ export default function PresentationWindow({
     },
     [captureSlidePicture],
   );
-  const presenterPicturesRef = useRef(new Map<SlideModel, string | null>());
-  // Why a slide has no picture yet, for the console's `data-picture-state`
-  // (nothing a presenter reads; a probe of the console does), and when a
-  // failed one may be drawn again.
-  const presenterPictureFailuresRef = useRef(
-    new Map<SlideModel, { readonly code: string; readonly tries: number; readonly retryAt: number }>(),
-  );
+  // One picture per slide id (lib/presentation/presenter-slide-pictures): a
+  // slide edited during the show lets its old version and picture go, and
+  // why a slide has no picture yet is kept beside it for the console's
+  // `data-picture-state` (nothing a presenter reads; a probe of the console
+  // does), with when a failed one may be drawn again.
+  const presenterPicturesRef = useRef(new PresenterSlidePictures<SlideModel>((url) => URL.revokeObjectURL(url)));
   const paintPresenterWindowRef = useRef<() => void>(() => undefined);
   const resetPresenterPictures = useCallback(() => {
-    for (const url of presenterPicturesRef.current.values()) {
-      if (url) URL.revokeObjectURL(url);
-    }
-    presenterPicturesRef.current = new Map();
-    presenterPictureFailuresRef.current = new Map();
+    presenterPicturesRef.current.reset();
+    presenterPicturesRef.current = new PresenterSlidePictures<SlideModel>((url) => URL.revokeObjectURL(url));
   }, []);
   const presenterPictureUrl = useCallback(
     (slide: SlideModel | undefined): string | undefined => {
       if (!slide || typeof URL.createObjectURL !== "function") return undefined;
       const cache = presenterPicturesRef.current;
-      if (cache.has(slide)) return cache.get(slide) ?? undefined;
-      const failed = presenterPictureFailuresRef.current.get(slide);
+      const held = cache.picture(slide);
+      if (held !== undefined) return held ?? undefined;
+      const failed = cache.failure(slide);
       // A picture that failed is drawn again a little later, three times at
       // most: one that timed out under load stayed the slide's words for the
       
       if (failed && (failed.tries >= 3 || Date.now() < failed.retryAt)) return undefined;
-      cache.set(slide, null);
-      const failures = presenterPictureFailuresRef.current;
+      // A newer version of a slide that failed starts its tries afresh.
+      if (!failed) cache.clearFailureOf(slide.id);
+      cache.setPicture(slide, null);
       const deckIndex = slidesRef.current.findIndex((entry) => entry.id === slide.id);
       void captureSlidePicture(slide, Math.max(0, deckIndex))
         .then((picture) =>
           rasterElementPicture(picture, { scale: 1.5, background: "#ffffff" }),
         )
         .then((png) => {
-          if (presenterPicturesRef.current !== cache) return;
-          failures.delete(slide);
-          cache.set(slide, URL.createObjectURL(png));
+          if (presenterPicturesRef.current !== cache || cache.picture(slide) !== null) return;
+          cache.clearFailure(slide);
+          cache.setPicture(slide, URL.createObjectURL(png));
           paintPresenterWindowRef.current();
         })
         .catch((error: unknown) => {
           // The slide's words stay in the console meanwhile.
-          if (presenterPicturesRef.current !== cache) return;
-          cache.delete(slide);
-          const tries = (failures.get(slide)?.tries ?? 0) + 1;
-          failures.set(slide, {
+          if (presenterPicturesRef.current !== cache || cache.picture(slide) !== null) return;
+          cache.deletePicture(slide);
+          const tries = (cache.failure(slide)?.tries ?? 0) + 1;
+          cache.setFailure(slide, {
             code: error instanceof ElementPictureError ? error.code : "failed",
             tries,
             retryAt: Date.now() + 2_000 * tries,
@@ -14020,8 +14526,8 @@ export default function PresentationWindow({
   );
   const presenterPictureState = useCallback((slide: SlideModel | undefined): string => {
     if (!slide) return "none";
-    if (presenterPicturesRef.current.get(slide)) return "ready";
-    const failed = presenterPictureFailuresRef.current.get(slide);
+    if (presenterPicturesRef.current.picture(slide)) return "ready";
+    const failed = presenterPicturesRef.current.failure(slide);
     return failed ? `failed:${failed.code}:${failed.tries}` : "pending";
   }, []);
   // A changed theme, master or footer redraws every slide; the same look
@@ -15109,6 +15615,8 @@ export default function PresentationWindow({
       : viewMode === "sorter" ||
           viewMode === "notes" ||
           viewMode === "reading" ||
+          false ||
+          false ||
           false
         ? viewMode
         : null;
@@ -15159,6 +15667,27 @@ export default function PresentationWindow({
     },
     [],
   );
+  // Notes Page view laid out by the notes master (GAP 15): the slide image and the notes where the master puts them
+  // on the notes page, the notes in its first text level's size; a deck without one keeps the page as it was.
+  const notesPageLayout = useMemo(
+    () =>
+      notesPageLayoutOf(
+        pageMasters?.notesMaster,
+        headerFooter?.notesSize ?? DEFAULT_PRESENTATION_NOTES_SIZE,
+        (activeSlide as { notesLayout?: unknown } | undefined)?.notesLayout,
+      ),
+    [activeSlide, headerFooter?.notesSize, pageMasters?.notesMaster],
+  );
+  // Notes Layout needs the notes master and a notes page the package holds for this slide (its notes receipt), a
+  // page the reading could state, and a writable deck.
+  const notesLayoutAvailable =
+    !autosave.readOnly &&
+    Boolean(pageMasters?.notesMaster) &&
+    Boolean((activeSlide?.source as Record<string, unknown> | undefined)?.speakerNotesReceipt) &&
+    !notesLayoutKeptAsItIs(parseSlideNotesLayout((activeSlide as { notesLayout?: unknown } | undefined)?.notesLayout));
+  // Notes Page view > right-click > Notes Layout (GAP 15 commit 3b).
+  const [notesPageMenu, setNotesPageMenu] = useState<{ x: number; y: number } | null>(null);
+  const [notesLayoutDialogOpen, setNotesLayoutDialogOpen] = useState(false);
   const dispatchPresentationView = useCallback(
     (
       next: PresentationLiveView,
@@ -15543,13 +16072,9 @@ export default function PresentationWindow({
   const notesDraftSlideIdRef = useRef<string | null>(null);
   const [teleprompterRunning, setTeleprompterRunning] = useChangedState(false);
   const [teleprompterSpeed, setTeleprompterSpeed] = useState(2);
-  const teleprompterPanelRef = useRef<HTMLElement | null>(null);
   const teleprompterScrollRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     return;
-    queueMicrotask(() =>
-      teleprompterPanelRef.current?.focus({ preventScroll: true }),
-    );
   }, [false]);
   useEffect(() => {
     setTeleprompterRunning(false);
@@ -15559,20 +16084,6 @@ export default function PresentationWindow({
   }, [activeSlide.id]);
   useEffect(() => {
     return;
-    const timer = window.setInterval(() => {
-      const scroller = teleprompterScrollRef.current;
-      if (!scroller) return;
-      const maximum = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      if (scroller.scrollTop >= maximum) {
-        setTeleprompterRunning(false);
-        return;
-      }
-      scroller.scrollTop = Math.min(
-        maximum,
-        scroller.scrollTop + teleprompterSpeed,
-      );
-    }, 50);
-    return () => window.clearInterval(timer);
   }, [false, teleprompterRunning, teleprompterSpeed]);
   useEffect(() => {
     setRecordStudioTeleprompterRunning(false);
@@ -15586,20 +16097,6 @@ export default function PresentationWindow({
     {
       return;
     }
-    const timer = window.setInterval(() => {
-      const scroller = recordStudioTeleprompterScrollRef.current;
-      if (!scroller) return;
-      const maximum = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      if (scroller.scrollTop >= maximum) {
-        setRecordStudioTeleprompterRunning(false);
-        return;
-      }
-      scroller.scrollTop = Math.min(
-        maximum,
-        scroller.scrollTop + teleprompterSpeed,
-      );
-    }, 50);
-    return () => window.clearInterval(timer);
   }, [
     recordStudioLayout,
     false,
@@ -15808,30 +16305,9 @@ export default function PresentationWindow({
   }, [releaseNarrationRecorderStream, resetRecordStudioSessionElapsed]);
   useEffect(() => {
     return;
-    queueMicrotask(() =>
-      recordStudioPanelRef.current?.focus({ preventScroll: true }),
-    );
   }, [false]);
   useEffect(() => {
     return;
-    if (recordStudioRunStartedAtRef.current === null) {
-      beginRecordStudioElapsedSegment();
-    }
-    const startedAt = recordStudioRunStartedAtRef.current;
-    if (startedAt === null) return;
-    const base = recordStudioRunBaseRef.current;
-    const totalBase = recordStudioTotalRunBaseRef.current;
-    const timer = window.setInterval(() => {
-      if (recordStudioRunStartedAtRef.current !== startedAt) return;
-      const segment = Math.max(0, performance.now() - startedAt);
-      const next = base + segment;
-      const nextTotal = totalBase + segment;
-      recordStudioElapsedRef.current = next;
-      recordStudioTotalElapsedRef.current = nextTotal;
-      setRecordStudioElapsedMs(next);
-      setRecordStudioTotalElapsedMs(nextTotal);
-    }, 250);
-    return () => window.clearInterval(timer);
   }, [
     beginRecordStudioElapsedSegment,
     narrationRecorderStatus,
@@ -16270,6 +16746,7 @@ export default function PresentationWindow({
         owner,
       );
       commentMentions?.notifyPosted({ threadRef: commentId, text: body });
+      const thread = normalizeComments(slides[owner]?.comments).find((entry) => entry.id === commentId);
       clearDraft();
     },
     [
@@ -16279,7 +16756,9 @@ export default function PresentationWindow({
       commentOwnerIndex,
       commentsMediated,
       mutateActiveComments,
+      pageId,
       replyDrafts,
+      slides,
       writeMediatedComment,
     ],
   );
@@ -17747,9 +18226,10 @@ export default function PresentationWindow({
         getSlides: () => slidesRef.current,
         getActiveIndex: () => activeIndexRef.current,
         getSelectedBlockId: () => getSingleLiveSelectedBlock()?.id ?? null,
+        getSelectedGroupTarget: getLiveAnimationGroupTarget,
         commitSlides,
       }),
-    [commitSlides, getSingleLiveSelectedBlock],
+    [commitSlides, getLiveAnimationGroupTarget, getSingleLiveSelectedBlock],
   );
   const [animationEffectCommandLineage] = useState(() =>
     createPresentationAnimationEffectCommandLineage(
@@ -19829,7 +20309,7 @@ export default function PresentationWindow({
       content_json: buildContent(
         slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current,
         headerFooterRef.current, printSettingsRef.current, sensitivityRef.current,
-        slideShowSettingsRef.current, customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+        slideShowSettingsRef.current, customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
       ),
     });
   }, [autosave, deckParts, persistPreparedTyping]);
@@ -19898,7 +20378,20 @@ export default function PresentationWindow({
   /** A keystroke's exact place, for the room that holds its slide: a later
    * part's own room, or the page's. */
   noteSlideTextEditRef.current = (edit) => {
-    const [, slideId] = edit.path;
+    const [, slideId, , blockId] = edit.path;
+    // What the window's own step refuses is not written into the room first
+    
+    const editedSlide = slideId ? slidesRef.current.find((slide) => slide.id === slideId) : undefined;
+    const refusal = roomTextEditRefusal({
+      previewMode,
+      slide: editedSlide,
+      block: blockId ? editedSlide?.blocks.find((block) => block.id === blockId) : undefined,
+      slideLock: slideId ? deckParts.lockOf(slideId) : null,
+    });
+    if (refusal) {
+      console.info("presentation_room_text_edit_refused", { reason: refusal });
+      return;
+    }
     const part = slideId ? deckParts.partOf(slideId) : undefined;
     const room = part !== undefined && part > 0 ? deckPartsView.rooms().get(part) : undefined;
     if (room?.accepting) return room.noteTextEdit(edit);
@@ -19977,7 +20470,30 @@ export default function PresentationWindow({
     return null;
   }, [activeSlide, selectedBlockIds]);
   const picturesNotDrawn = usePicturesNotDrawn(guestMode ? null : pageId, selectedPictureSha);
+  // The deck's whole read rewrote the first part (the body's slides) after
+  // this window opened it from the slides handed out: with nothing unsaved
+  // the window takes the stored deck at once; with an unsaved change it keeps
+  // that change and asks (never one side silently over the other: a window
+  // typing on the old slides wrote them back over the whole read's, e2e4).
+  const [deckFirstPartRewritten, setDeckFirstPartRewritten] = useState(false);
+  const onDeckFirstPartRewritten = useCallback(() => {
+    // The letters liveSlides just handed on reach the save's state first.
+    window.setTimeout(() => {
+      const held = latestAutosaveRef.current;
+      if (!held.isDirty && !held.isSaving && !held.hasConflict) {
+        setDeckFirstPartFollowing(true);
+        void held.reload().catch(() => null).finally(() => setDeckFirstPartFollowing(false));
+        return;
+      }
+      setDeckFirstPartRewritten(true);
+    }, 60);
+  }, []);
+  const showDeckFirstPartRewrite = useCallback(() => {
+    setDeckFirstPartRewritten(false);
+    void latestAutosaveRef.current.discardLocalAndReload().catch(() => null);
+  }, []);
   const deckPartsView = useDeckPageParts<SlideModel>({
+    onFirstPartRewritten: onDeckFirstPartRewritten,
     session: deckParts,
     pageId,
     enabled: !guestMode,
@@ -20092,10 +20608,57 @@ export default function PresentationWindow({
   const savedDeckSlides = (autosave.page?.content_json as { slides?: unknown[] } | null | undefined)?.slides;
   // Only while the save itself has not landed: a deck held as parts keeps a
   // later part's slides out of its page body, and a landed save is the end.
+  // Not while a refusal stands: that save is not on its way, and its reason is
+  
+  // the PowerPoint file... Your slides are kept").
   const packageWritePending = useMemo(
-    () => !guestMode && deckSaveStatus !== "saved" && slidesAwaitingPackageWrite(slides, savedDeckSlides).length > 0,
-    [guestMode, deckSaveStatus, slides, savedDeckSlides],
+    () => !guestMode && deckSaveStatus !== "saved" && !autosave.error &&
+      slidesAwaitingPackageWrite(slides, savedDeckSlides).length > 0,
+    [guestMode, deckSaveStatus, autosave.error, slides, savedDeckSlides],
   );
+  // The refused copy's way out is offered until a save lands or the copy is gone.
+  useEffect(() => {
+    if (nativeCopySaveRefused && (deckSaveStatus === "saved" || !pendingPresentationNativeCopies(slides)?.length))
+      setNativeCopySaveRefused(false);
+  }, [deckSaveStatus, nativeCopySaveRefused, slides]);
+  // And after the page is closed or reloaded: the hook brings the refused draft
+  // back with its reason (the kept recovery copy), and the way out with it.
+  const nativeCopyRefusalStands = useMemo(() => !guestMode && deckSaveStatus !== "saved" &&
+    presentationNativeCopyRefusalStands({ slides, refusedHere: nativeCopySaveRefused, saveError: autosave.error,
+      refusedReason: t("pages.presentationCopySaveRejectedKept") }),
+  [guestMode, deckSaveStatus, slides, nativeCopySaveRefused, autosave.error, t]);
+  // The page refused the deck's room write (a fold of what the room confirmed:
+  // "Saved" was said for it): never left at that, nor at a "Saving…" that never
+  // ends. The deck is saved again by the page's own save, whose answer names
+  // the reason -- a refused native copy then stands with its note and its way
+  // out (takeNativeCopyRefusal), any other refusal with its reason and the
+  
+  // save went through the room). Once for each refusal the server names.
+  const roomFoldRefusalKey = autosave.roomFoldRefusalKey;
+  // Whichever save lands next (this one, or the refused copy's way out) holds
+  // what the room had confirmed by now: the hook is told to count it.
+  const roomFoldBeganKeyRef = useRef<string | null>(null);
+  const roomFoldResavedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!roomFoldRefusalKey) return;
+    if (roomFoldBeganKeyRef.current !== roomFoldRefusalKey) {
+      roomFoldBeganKeyRef.current = roomFoldRefusalKey;
+      autosave.beginRoomFoldResave?.();
+    }
+    if (roomFoldResavedKeyRef.current === roomFoldRefusalKey) return;
+    // A refusal standing already (its note, its way out) is not sent again.
+    if (guestMode || autosave.readOnly || autosave.loading || autosave.error || nativeCopySaveRefused) return;
+    roomFoldResavedKeyRef.current = roomFoldRefusalKey;
+    // Answered with the page (sent and saved, or nothing to send: the page
+    // holds all this window has), the refusal is covered; refused, its reason
+    // stands.
+    void Promise.resolve(saveNow()).then((saved) => { if (saved) autosave.settleRoomFoldResave?.(); }, () => undefined);
+  }, [autosave, guestMode, nativeCopySaveRefused, roomFoldRefusalKey, saveNow]);
+  // A refused room write the page save could not make either, for a reason
+  // other than a native copy's: said as the file not taking the change, the
+  // edits kept here, Save to try again.
+  const roomFoldRefusalStands = !guestMode && Boolean(autosave.roomFoldRefusal) && Boolean(autosave.error) &&
+    !nativeCopyRefusalStands;
   const [packageWriteNotice, setPackageWriteNotice] = useState(false);
   useEffect(() => {
     if (!packageWritePending) {
@@ -20106,6 +20669,13 @@ export default function PresentationWindow({
     return () => window.clearTimeout(timer);
   }, [packageWritePending]);
   const packageWriteStatus = packageWriteNotice ? t("office.packageWrite.slides") : null;
+  // The page is saved, its PowerPoint file is not: the last write failed or
+  // took nothing (ImportedEditableStatusBar). A person's own change left out of
+  
+  
+  
+  const [fileWriteLost, setFileWriteLost] = useState(false);
+  const fileWriteLostStands = !guestMode && fileWriteLost && deckSaveStatus === "saved" && !autosave.error;
   const deckResilience = useDeckSaveResilience<SlideModel>({
     pageId,
     enabled: !guestMode && !embeddedPresentation && Boolean(pageId),
@@ -20123,6 +20693,77 @@ export default function PresentationWindow({
     roomOperations: () => latestAutosaveRef.current.collaborationOperations?.() ?? null,
   });
   deckEditKeptRef.current = deckResilience.noteEdit;
+  const deckCannotSave = useDeckCannotSaveNote({
+    pageId,
+    enabled: !guestMode && !embeddedPresentation && Boolean(pageId),
+    title: title || t("pages.untitled"),
+    autosave,
+    keptWhileReadOnly: deckResilience.keptWhileReadOnly,
+    bodyNow: () => deckBodyNowRef.current?.() ?? null,
+    // A long deck's body holds its first slides; a page made of it alone would be the deck cut short.
+    wholeBody: !deckParts.active,
+    t: t as (key: string) => string,
+    onCopied: (copy) => {
+      if (windowManagerActions && copy.notebook_id) {
+        openNotebookPageWindow(windowManagerActions, {
+          notebookId: copy.notebook_id, pageId: copy.id, title: copy.title || title, pageType: "presentation",
+        });
+      }
+    },
+    onFailed: (why) => toast({
+      title: t(why === "copy" ? "pages.saveCopyFailed" : why === "copy-no-role" ? "pages.cannotSaveCopyNoRole"
+        : "versions.changesToMergeDownloadFailed"), variant: "destructive",
+    }),
+  });
+  // Whether this window could edit the page before now, and whether it then held words not saved: a page opened
+  // read-only, and what others changed meanwhile, are no words of this member's.
+  const deckUneditable = Boolean(pageAutosave.readOnly && pageAutosave.readOnlyReason);
+  const deckEditedHereRef = useRef<{ pageId: string; unsaved: boolean } | null>(null);
+  const keepDeckWords = (draft: PageDocumentDraft | null) => {
+    if (deckEditedHereRef.current?.pageId !== pageId || !deckResilience.keepReadOnlyEdit()) return;
+    const body = draft?.content_json ?? deckBodyNowRef.current?.();
+    if (body) deckCannotSave.keepWords(body as Record<string, unknown>);
+  };
+  // An edit refused because the page is read-only (the letters of a burst reach the autosave only then).
+  deckReadOnlyEditKeptRef.current = keepDeckWords;
+  deckSlidesHandedBackRef.current = deckResilience.slidesHandedBack;
+  const keepDeckWordsRef = useRef(keepDeckWords);
+  keepDeckWordsRef.current = keepDeckWords;
+  const deckHoldsUnsaved = deckResilience.holdsUnsaved();
+  useLayoutEffect(() => {
+    if (guestMode || embeddedPresentation || pageAutosave.loading || !pageAutosave.page) return;
+    if (!deckUneditable) { deckEditedHereRef.current = { pageId, unsaved: deckHoldsUnsaved }; return; }
+    // Kept and said before anything is drawn as read-only and "saved".
+    if (deckEditedHereRef.current?.pageId !== pageId || !deckEditedHereRef.current.unsaved) return;
+    deckEditedHereRef.current = { pageId, unsaved: false };
+    keepDeckWordsRef.current(null);
+  }, [deckHoldsUnsaved, deckUneditable, embeddedPresentation, guestMode, pageAutosave.loading, pageAutosave.page, pageId]);
+  // Words kept on this device that the page does not show are not "Saved", whatever the autosave says of the page.
+  // A restore whose slides clashed with what someone saved meanwhile: the member's are the copies named here.
+  const [restoreClash, setRestoreClash] = useState<{ pageId: string; slideIds: readonly string[] } | null>(null);
+  const restoreClashNumbers = restoreClash?.pageId === pageId
+    ? restoreClash.slideIds.map((id) => slides.findIndex((slide) => slide.id === id) + 1).filter((number) => number > 0)
+    : [];
+  useEffect(() => {
+    // Undone, or the copies deleted: nothing to say.
+    if (restoreClash && (restoreClash.pageId !== pageId || restoreClashNumbers.length === 0)) setRestoreClash(null);
+  }, [pageId, restoreClash, restoreClashNumbers.length]);
+  const restoreClashNote = restoreClashNumbers.length > 0 ? {
+    label: t("pages.recoveredCopy.clashKept", { slides: restoreClashNumbers.join(", ") }),
+    testId: "presentation-restore-clash-note",
+    intent: "warning" as const,
+    action: {
+      label: t("pages.recoveredCopy.clashGoTo", { slide: String(restoreClashNumbers[0]) }),
+      testId: "presentation-restore-clash-go",
+      readOnlyAllowed: true,
+      onClick: () => {
+        const id = restoreClash!.slideIds.find((slideId) => slidesRef.current.some((slide) => slide.id === slideId));
+        if (id) selectSlideForRailCommand(id);
+        setRestoreClash(null);
+      },
+    },
+  } : undefined;
+  const deckWordsAside = Boolean(deckCannotSave.note) || deckResilience.keptUnjudged || deckResilience.offered.length > 0;
   deckPartsRoomsRef.current = deckPartsView.rooms;
   deckStructureSettledRef.current = deckPartsView.whenStructureSettled;
   const duplicateDeckSlides = deckPartsView.duplicateSlides;
@@ -20289,6 +20930,24 @@ export default function PresentationWindow({
   // (nothing is replaced), a part's change the server refused (kept).
   /** The part whose re-import the member is being asked to confirm. */
   const [deckReimportAsk, setDeckReimportAsk] = useState<number | null>(null);
+  // The deck's file chosen again (its upload had stopped: `sourceMissing`).
+  const deckRefillInputRef = useRef<HTMLInputElement | null>(null);
+  const [deckRefilling, setDeckRefilling] = useState(false);
+  const deckRefillJobId = deckPartsSnapshot.sourceMissing?.jobId ?? null;
+  const deckRefillNotebookId = autosave.page?.notebook_id ?? "";
+  const onDeckRefillFile = useCallback((event: ReactChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !deckRefillJobId || !deckRefillNotebookId) return;
+    setDeckRefilling(true);
+    void refillDeckFromFile(deckRefillNotebookId, deckRefillJobId, sourceFileFromFile(file))
+      .then((result) => {
+        if (result === "mismatch") toast({ title: t("presentation.deckParts.sourceMissingMismatch") });
+        else if (result === "declined") toast({ title: t("presentation.deckParts.retryUnavailable") });
+      })
+      .catch(() => toast({ title: t("presentation.deckParts.retryUnavailable") }))
+      .finally(() => setDeckRefilling(false));
+  }, [deckRefillJobId, deckRefillNotebookId, t]);
   const reimportDeckPart = deckPartsView.reimportPart;
   const confirmDeckReimport = useCallback(() => {
     const index = deckReimportAsk;
@@ -20307,25 +20966,66 @@ export default function PresentationWindow({
       });
     });
   }, [deckParts, deckReimportAsk, reimportDeckPart, t]);
-  const deckRoomsUnsaved = useDeckRoomsUnsaved(
-    guestMode || !deckPartsSnapshot.active ? null : pageId,
+  // Every deck: a later part's refused room (a deck held as parts), and the
+  // page's own room's changes set aside when it closed (page_room_fold).
+  const deckRoomsUnsaved = usePartRoomsUnsaved(
+    guestMode ? null : pageId,
     autosave.page?.id === pageId ? autosave.page.deck_part_rooms_unsaved : undefined,
     readDeckPartsPage,
   );
+  // The room's edit made on the first slides as handed out, set aside as a
+  // version once the deck's whole read had rewritten them (page_room_fold,
+  // `deck_first_part_rewritten`): the page does not hold that edit, so the
+  // save face is no plain "Saved" until the author has gone to the version
+  
+  // nothing said). A further edit joining the version says it again.
+  const deckFirstSlidesAside = useMemo(
+    () => (guestMode ? null : firstSlidesChangeSetAside(deckRoomsUnsaved)),
+    [deckRoomsUnsaved, guestMode],
+  );
+  const [deckFirstSlidesAsideSeen, setDeckFirstSlidesAsideSeen] = useState<string | null>(null);
+  const deckFirstSlidesAsideStands = deckFirstSlidesAside !== null && deckFirstSlidesAsideSeen !== deckFirstSlidesAside.key;
+  const viewDeckFirstSlidesAside = useCallback(() => {
+    if (deckFirstSlidesAside) setDeckFirstSlidesAsideSeen(deckFirstSlidesAside.key);
+    setVersionHistoryOpen(true);
+    taskPaneDockRef.current?.bringForward("versionHistory");
+  }, [deckFirstSlidesAside]);
   const deckPartIssues = useMemo((): DocumentIssue[] => {
-    if (guestMode || !deckPartsSnapshot.active) return [];
-    const issues: DocumentIssue[] = [];
-    for (const room of deckRoomsUnsaved) {
-      const listed = new Set(room.slide_ids);
-      const numbers = slides.flatMap((slide, at) => (listed.has(slide.id) ? [at + 1] : []));
+    if (guestMode) return [];
+    // Each with its way out (partRoomIssues): the notice shows only what a
+    // member can act on, so the refused rooms' notices, with none, were never
+    // seen.
+    const issues: DocumentIssue[] = partRoomIssues(deckRoomsUnsaved, {
+      pageId,
+      t: (key, values) => t(key as never, values as never),
+      partLabel: (room) => {
+        const listed = new Set(room.slide_ids);
+        const numbers = slides.flatMap((slide, at) => (listed.has(slide.id) ? [at + 1] : []));
+        return t("presentation.deckParts.refusedNotice", { range: slideNumberRuns(numbers) || deckPartSlideRange(room.part_index) || String(room.part_index) });
+      },
+      tell: (message) => toast({ title: message }),
+      confirm: (message) => typeof window !== "undefined" && window.confirm(message),
+      readOnly: autosave.readOnly,
+      formatTime: (at) => { const when = new Date(at); return Number.isNaN(when.getTime()) ? at : when.toLocaleString(); },
+      openVersions: viewDeckFirstSlidesAside,
+    });
+    if (!deckPartsSnapshot.active) return issues;
+    // The file never finished uploading: its unread slides come from the
+    // same file chosen again, not from a retry (there is no file to read).
+    const sourceMissing = deckPartsSnapshot.sourceMissing;
+    if (sourceMissing && deckPartsSnapshot.failedParts.length > 0) {
       issues.push({
-        key: `deck-part-room-unsaved-${room.part_key}`,
-        tone: "error",
-        label: t("presentation.deckParts.refusedNotice", { range: slideNumberRuns(numbers) || deckPartSlideRange(room.part_index) || String(room.part_index) }),
-        description: room.message ?? undefined,
+        key: `deck-source-missing-${sourceMissing.jobId}`,
+        label: t("presentation.deckParts.sourceMissingNotice"),
+        description: t("presentation.deckParts.sourceMissingNoticeBody"),
+        action: {
+          label: t("presentation.deckParts.sourceMissingAction"),
+          disabled: autosave.readOnly || deckRefilling,
+          onClick: () => deckRefillInputRef.current?.click(),
+        },
       });
     }
-    for (const index of deckPartsSnapshot.failedParts) {
+    for (const index of sourceMissing ? [] : deckPartsSnapshot.failedParts) {
       const range = deckPartSlideRange(index);
       if (!range) continue;
       issues.push({
@@ -20367,7 +21067,7 @@ export default function PresentationWindow({
       });
     }
     return issues;
-  }, [autosave.readOnly, deckPartSlideRange, deckParts, deckPartsSnapshot, deckRoomsUnsaved, guestMode, retryDeckPart, slides, t]);
+  }, [autosave.readOnly, deckPartSlideRange, deckParts, deckPartsSnapshot, deckRefilling, deckRoomsUnsaved, guestMode, pageId, retryDeckPart, slides, t, viewDeckFirstSlidesAside]);
   // Objects the page validator refused, kept read-only where they stand
   // (TRIAGE 152, `source.objectDegraded`): each named by slide, object and
   // reason. A refusal recurs on every read of the file, so the member can
@@ -20433,6 +21133,31 @@ export default function PresentationWindow({
     const timer = window.setTimeout(() => setDeckReadingSlow(true), DECK_READING_SLOW_MS);
     return () => window.clearTimeout(timer);
   }, [deckStillReading]);
+  // A deck read in parts says its Open and Repair report in the window that
+  // imported it as soon as its last slides have come: the whole reading
+  // writes the report into the body in a commit after the last part, which
+  // the page read when the window opened early never had (lib/import-repairs
+  // followImportRepairs). Only the report is taken from these reads.
+  const deckReadingSeenRef = useRef<string | null>(null);
+  const deckRepairsKnownRef = useRef(false);
+  deckRepairsKnownRef.current = deckImportRepairs.repairs.length > 0;
+  useEffect(() => {
+    if (guestMode) return;
+    if (deckStillReading) {
+      deckReadingSeenRef.current = pageId;
+      return;
+    }
+    if (deckReadingSeenRef.current !== pageId || deckRepairsKnownRef.current) return;
+    return followImportRepairs({
+      pageId,
+      read: () => readDeckPartsPage(pageId),
+      savedEvent: PAGE_REMOTE_SAVED_EVENT,
+      onRepairs: (repairs, page) => {
+        const importedBy = typeof page.created_by === "string" ? page.created_by : null;
+        setDeckImportRepairs((current) => (current.repairs.length > 0 ? current : { repairs, importedBy }));
+      },
+    });
+  }, [deckStillReading, guestMode, pageId]);
   const deckIssues = useMemo((): DocumentIssue[] => [
     ...deckPartIssues,
     ...(deckReadingSlow && deckReadingSlides
@@ -20451,12 +21176,16 @@ export default function PresentationWindow({
     if (guestMode || deckPartsSavedBody === undefined || !deckParts.active) return;
     deckParts.adoptBody(pageId, deckPartsSavedBody);
   }, [deckParts, deckPartsSavedBody, guestMode, pageId]);
+  
+  // is a reference to it there (the document asks: link, mirror or co-edit).
+  const dropSlideOutsideRef = useRef<((drop: { ids: readonly string[]; clientX: number; clientY: number }) => void) | null>(null);
   useTouchReorder(slideRailViewport, {
     idAttribute: "data-slide-id",
     itemSelector: '[data-testid="presentation-slide-tab"]',
     orientation: "vertical",
     enabled: !autosave.readOnly,
     mouse: true,
+    ...({}),
     onReorder: ({ ids, targetId, position }) => {
       const order = slidesRef.current.map((slide) => slide.id);
       reorderSlidesByIds(reorderIds(order, ids, targetId, position), ids[0] ?? null, { ids, targetId, position });
@@ -20496,23 +21225,14 @@ export default function PresentationWindow({
   const [reuseSlidesBusy, setReuseSlidesBusy] = useState(false);
   // The desk may let this editor go while nobody sees it and too many are
   // mounted (lib/desk-window-unload), and opens it again from the saved deck
-  // when it is seen. Only while that loses nothing: every edit saved and in
-  // the room, no conflict, no undo or redo history (kept with the editor, not
-  // with the page), no show, no assistant and no insertion or conversion
-  // still working.
+  // when it is seen. Only while that loses nothing: the page's one judgment
+  // (pageEditorMayUnload: every edit saved and in the room, no conflict, last
+  // edited here at least ten minutes ago -- the undo history, kept with the
+  // editor, goes with it), and no show, no assistant and no insertion or
+  // conversion still working.
   useDeskWindowUnloadable(guestMode || embeddedPresentation ? undefined : windowId, () => {
-    const saved = latestAutosaveRef.current;
-    const transport = getPageYjsTransportSnapshot(pageId);
     return (
-      saved.saveStatus === "saved" &&
-      !saved.isDirty &&
-      !saved.isSaving &&
-      !saved.hasConflict &&
-      !saved.isLocalAuthorityPending &&
-      !saved.loading &&
-      !(transport.state === "live" && transport.pendingUpdates === true) &&
-      undoStackRef.current.length === 0 &&
-      redoStackRef.current.length === 0 &&
+      pageEditorMayUnload(pageId, latestAutosaveRef.current) &&
       !presentMode &&
       !aiOpen &&
       !imageInsertBusy &&
@@ -23057,6 +23777,10 @@ export default function PresentationWindow({
 
   const deleteBlock = useCallback(
     (blockId: string) => {
+      // A master's or layout's graphic is no object of the slide (see
+      // `resolveLiveHomeDeleteSelectionState`): a focused one is not deleted
+      // by a key either.
+      if (isLayoutGraphicOnSlide(activeSlide.blocks.find((block) => block.id === blockId))) return;
       const resolvedBlocks = blocksLeftOnSlide(
         activeSlide,
         activeSlide.blocks.filter((block) => block.id !== blockId),
@@ -23109,7 +23833,11 @@ export default function PresentationWindow({
     // place, not its being there). One the import keeps read-only stays and
     // the others selected with it go; only a selection of such objects alone
     
-    const targets = selectedTargets.filter((block) => !isBlockKeptReadOnly(block));
+    // A master's or layout's graphic is no object of the slide: never deleted
+    
+    const targets = selectedTargets.filter(
+      (block) => !isBlockKeptReadOnly(block) && !isLayoutGraphicOnSlide(block),
+    );
     if (targets.length === 0) {
       return { status: "locked" as const };
     }
@@ -23350,9 +24078,18 @@ export default function PresentationWindow({
       // bound is refused whole, with a word, as a shape's label is (PPT-B318:
       // the canvas took 2001 characters, the Text Pane then left the item out
       // and its next edit rebuilt the diagram without it).
-      const liveWhileTyping = typingBurstRef.current
-        ? slidesRef.current.find((slide) => slide.id === activeSlide.id)
-        : undefined;
+      // The words the key was typed into: the ones this window last wrote, when a render has not drawn them yet
+      // (`ownUnrenderedWordsRef`), whether a typing burst holds them or not; else the drawn ones.
+      const ownWords = ownUnrenderedWordsRef.current.get(`${activeSlide.id}\u0000${blockId}`);
+      const liveForBase = slidesRef.current.find((slide) => slide.id === activeSlide.id);
+      const boxWords = (slide: SlideModel | undefined) => {
+        const block = slide?.blocks.find((candidate) => candidate.id === blockId);
+        return block?.type === "text" ? presentationEditableText(block as PresentationTextBlock) : undefined;
+      };
+      const keyBase = keystrokeBase({
+        own: ownWords, burst: Boolean(typingBurstRef.current), drawn: boxWords(activeSlide), live: boxWords(liveForBase),
+      });
+      const liveWhileTyping = keyBase.useLive ? liveForBase : undefined;
       const drawnSlide = liveWhileTyping ?? activeSlide;
       const target = drawnSlide.blocks.find((block) => block.id === blockId);
       if (
@@ -23364,6 +24101,7 @@ export default function PresentationWindow({
           title: t("presentation.smartArtTextTooLong", { limit: MAX_SMARTART_OUTLINE_TEXT_LENGTH }),
           variant: "destructive",
         });
+        announcePresentationEditRefused(rootRef.current);
         return 0;
       }
       // The keystroke is a splice at the caret it was typed at. Typed into
@@ -23377,6 +24115,15 @@ export default function PresentationWindow({
       const liveSlide = slidesRef.current.find((slide) => slide.id === activeSlide.id);
       const liveTarget = liveSlide?.blocks.find((block) => block.id === blockId);
       if (target?.type !== "text") return 0;
+      // A master's or layout's graphic on the slide is typed in by nothing
+      // (`isTextEditLocked`), and is refused here too, before the room is
+      // told of the key: told first, it wrote the key into the shared deck
+      // while the window's own step kept the graphic, and the page lost the
+      
+      if (isLayoutGraphicOnSlide(target)) {
+        refuseEdit("designGraphic");
+        return 0;
+      }
       // A spelling suggestion or an autocorrection replaced a word away from
       // the caret: the words it put in say where (TRIAGE 49).
       if (replacement) {
@@ -23394,7 +24141,7 @@ export default function PresentationWindow({
       if (liveSlide && liveTarget?.type === "text") {
         const keystroke = carryKeystrokeToLive({
           changes: unrenderedTextChangesRef.current, slideId: activeSlide.id, blockId,
-          rendered: presentationEditableText(target as PresentationTextBlock),
+          rendered: keyBase.rendered ?? presentationEditableText(target as PresentationTextBlock),
           live: presentationEditableText(liveTarget as PresentationTextBlock),
           typed: text, selection: editSelection, caretAfter, shown: editSelection?.shown,
           shownRange: editSelection?.shownRange,
@@ -23425,7 +24172,9 @@ export default function PresentationWindow({
       }
       if (coeditTraceOn()) coeditTrace("box-input", { drawn: presentationEditableText(target as PresentationTextBlock).slice(-24),
         live: liveTarget?.type === "text" ? presentationEditableText(liveTarget as PresentationTextBlock).slice(-24) : null,
-        typed: text.slice(-24), burst: liveWhileTyping !== undefined, carried: base.carried, sel: editSelection ?? null });
+        typed: text.slice(-24), burst: liveWhileTyping !== undefined, carried: base.carried, sel: editSelection ?? null,
+        read: keystrokeRead, caretAfter: caretAfter ?? null, rendered: keyBase.rendered === undefined ? null : keyBase.rendered.slice(-160),
+        own: ownWords === undefined ? null : ownWords.slice(-160) });
       const held = caretTypingFormatRef.current?.blockId === blockId ? caretTypingFormatRef.current : null;
       const source0 = base.block;
       let source = source0;
@@ -23525,8 +24274,10 @@ export default function PresentationWindow({
           `text:${blockId}`,
           true,
         );
+        ownUnrenderedWordsRef.current.set(`${activeSlide.id}\u0000${blockId}`, presentationEditableText(updated));
         return shift;
       }
+      ownUnrenderedWordsRef.current.set(`${base.slide.id}\u0000${blockId}`, presentationEditableText(updated));
       const nextBlocks = base.slide.blocks.map((block) => (block.id === blockId ? updated : block));
       if (base.carried) {
         commitSlides(
@@ -23539,7 +24290,7 @@ export default function PresentationWindow({
       }
       return shift;
     },
-    [activeSlide, commitSlides, holdCaretTypingFormat, t, updateActiveSlide],
+    [activeSlide, commitSlides, holdCaretTypingFormat, refuseEdit, t, updateActiveSlide],
   );
 
   /**
@@ -23882,6 +24633,13 @@ export default function PresentationWindow({
         : String(node);
       if (coeditTraceOn()) coeditTrace("focusout", { from: describe(event.target), to: describe(event.relatedTarget) });
       flushTypingRef.current();
+      // The edit of that object ends: the words it wrote are no next key's base (`ownUnrenderedWordsRef`).
+      const leftBlock = event.target instanceof HTMLElement ? event.target.closest("[data-block-id]")?.getAttribute("data-block-id") : null;
+      if (leftBlock) {
+        for (const key of [...ownUnrenderedWordsRef.current.keys()]) {
+          if (key.endsWith(`\u0000${leftBlock}`)) ownUnrenderedWordsRef.current.delete(key);
+        }
+      }
     };
     document.addEventListener("pointerdown", onPointer, true);
     document.addEventListener("keydown", onKey, true);
@@ -26275,6 +27033,21 @@ export default function PresentationWindow({
       // LOCK: a locked block can't be dragged or resized (its handles are also
       // hidden, but this is the authoritative guard for any path here).
       if (!canManipulateBlock(block) || !canChangePresentationChartFrame(block, handle === "move" ? "move" : "resize")) return;
+      // Another member's hand has it: the first press tells whose, the next
+      // one (soon after) takes it over.
+      const holder = previewMode ? null : liveTransformHolder(presentationLiveTransformSurface(pageId, activeSlide.id), blockId);
+      if (holder !== null) {
+        const armed = takeoverArmedRef.current;
+        if (!armed || armed.blockId !== blockId || performance.now() - armed.at > PEER_TAKEOVER_WINDOW_MS) {
+          takeoverArmedRef.current = { blockId, at: performance.now() };
+          const user = peerUserOf(pageAutosave.roomAwareness ?? null, holder);
+          setPeerHoldHint({ x: event.clientX, y: event.clientY, name: user.name, color: user.color, taken: false, key: Date.now() });
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+      }
+      takeoverArmedRef.current = null;
       // SmartArt member gesture (from the member's own body or handles): the
       // pressed ITEM transforms alone (the node with its own label and
       // picture) — no persistent-group siblings, no native-group members, no
@@ -27116,6 +27889,9 @@ export default function PresentationWindow({
       commitGestureGeometry,
       selectedBlockIds,
       shapeFrameAspectLocked,
+      pageId,
+      pageAutosave.roomAwareness,
+      previewMode,
     ],
   );
   // Every object on the slide holds in touch-hold's drag mode (a hold lifts
@@ -27773,7 +28549,6 @@ export default function PresentationWindow({
   const inkSteadyRef = useRef(false);
   /** The picked pen (its feel), and the dynamics shaping the stroke being drawn. */
   const inkPenFeelRef = useRef<DocumentInkPreset | null>(null);
-  const inkDynamicsRef = useRef<InkPenDynamics | null>(null);
   // Until when the click (and its compatibility mouse events) that ends an
   // ink stroke is the stroke's, not a press on what lies under the pen. On
   // an iPad a short stroke -- a dot, a tick of a character -- is a tap, and
@@ -27953,7 +28728,6 @@ export default function PresentationWindow({
     const selected = loaded.pens[0];
     if (selected) selectInkPreset(selected, false);
   }, [selectInkPreset]);
-  const [inkPreview, setInkPreview] = useState<Point[] | null>(null);
   // Draw ▸ Lasso Select's result while it is the selection: the strokes it
   // took wear one frame and the loop stays drawn (OfficeInkLassoSelection).
   // Gone once the selection is anything else, or another tool is picked.
@@ -27983,10 +28757,6 @@ export default function PresentationWindow({
     if (land) inkWetRef.current?.resume();
     return offer;
   }, []);
-  // The running pen or eraser stroke is drawn on the Draw surface's canvas
-  // as the pointer moves (lib/office-ink-live), with no render per sample;
-  // `inkPreview` keeps only the lasso's polygon.
-  const inkLiveRef = useRef<InkLiveCanvas | null>(null);
   // Draw ▸ Ruler: the straightedge over the slide (lib/office-ink-ruler),
   // in the Draw surface's pixels; a stroke starting on its edge runs along it.
   const [inkRuler, setInkRuler] = useState<InkRulerState | null>(null);
@@ -28075,6 +28845,15 @@ export default function PresentationWindow({
     });
   }
   const roomAwareness = pageAutosave.roomAwareness ?? null;
+  // M1 1(b): let the drawing go while the window is out of sight, unless the
+  // deck has something going on -- an edit not yet saved, a show, someone else
+  // in the deck's room (their cursor, their edits as they come).
+  const drawingReleased =
+    windowRenderSuspended &&
+    !autosave.isDirty &&
+    !autosave.isSaving &&
+    !presentMode &&
+    !((roomAwareness?.getStates?.().size ?? 0) > 1);
   // TRIAGE S11g guard: a file's SmartArt's Text Pane (and its prepared
   // conversion's) is read-only while another window is in this page's room:
   // two windows writing one row through the pane lost one window's words. The
@@ -28157,6 +28936,74 @@ export default function PresentationWindow({
     };
   }, [roomAwareness, liveTransformSends]);
   useLiveTransformTracker(roomAwareness);
+  
+  // member's slide and the object in hand go to the room; the others' show as
+  // avatars on the thumbnails (pressing one goes to that slide) and as a
+  // faint outline on an object someone holds on the slide shown here.
+  const placeAwareness = previewMode ? null : roomAwareness;
+  usePublishPlace(placeAwareness, {
+    part: activeSlide.id,
+    object: selectedBlockId,
+    editing: textEditingBlockId !== null && textEditingBlockId === selectedBlockId,
+  });
+  const peerPlaces = usePeerPlaces(placeAwareness);
+  // The rail is drawn again only when who is on which slide changes.
+  const railPeerSignature = peerPlaces
+    .map((peer) => `${peer.clientId}\u0000${peer.user.id ?? ""}\u0000${peer.user.name}\u0000${peer.user.color}\u0000${peer.part}`)
+    .join("\u0001");
+  const peersBySlide = useMemo(() => {
+    const bySlide = new Map<string, PeerPlace[]>();
+    for (const peer of peerPlaces) {
+      const index = slideIndexById.get(peer.part);
+      if (index === undefined) continue;
+      const list = bySlide.get(peer.part) ?? [];
+      list.push({
+        clientId: peer.clientId,
+        userId: peer.user.id,
+        name: peer.user.name,
+        color: peer.user.color,
+        where: t("collab.peerOnSlide", { slide: index + 1 }),
+      });
+      bySlide.set(peer.part, list);
+    }
+    return bySlide;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `railPeerSignature` is what `peerPlaces` says for the rail
+  }, [railPeerSignature, slideIndexById, t]);
+  const jumpToPeerSlide = useCallback(
+    (slideId: string) => {
+      const index = slideIndexById.get(slideId);
+      if (index !== undefined) activateSlideFromRail(index);
+    },
+    [activateSlideFromRail, slideIndexById],
+  );
+  // Someone took over an object this desk's hand holds: this gesture gives
+  // way (no commit), and their stream draws it on from where it was left.
+  useEffect(
+    () =>
+      onLiveTransformTaken((surface, id, owner) => {
+        const gesture = gestureRef.current;
+        if (surface !== liveTransformSurface || !gesture) return;
+        if (gesture.blockId !== id && !gesture.groupMembers.some((member) => member.blockId === id)) return;
+        const box = slideCanvasRef.current
+          ?.querySelector(`[data-block-id="${CSS.escape(id)}"]`)
+          ?.getBoundingClientRect();
+        gestureCleanupRef.current?.();
+        const user = peerUserOf(roomAwareness, owner);
+        setPeerHoldHint({
+          x: box ? box.left + box.width / 2 : 0,
+          y: box ? box.top : 0,
+          name: user.name,
+          color: user.color,
+          taken: true,
+          key: Date.now(),
+        });
+      }),
+    [liveTransformSurface, roomAwareness],
+  );
+  const peerOccupancyCss = useMemo(
+    () => presentationPeerOccupancyCss(pageId, activeSlide.id, peerPlaces),
+    [activeSlide.id, pageId, peerPlaces],
+  );
   // The gesture previews are the frames this desk draws; each one the window
   // renders goes out (the publisher keeps one a display frame, newest wins).
   // When they clear, the deck holds what the gesture left (the commit, or the
@@ -28165,10 +29012,19 @@ export default function PresentationWindow({
     const publisher = liveTransformPublisherRef.current;
     const stream = liveTransformStreamRef.current;
     const objects = publisher
-      ? presentationLiveTransformObjects(activeSlide.blocks, activeSlideBounds, {
-          drag: dragPreview,
-          rotate: rotatePreview,
-        })
+      ? [
+          ...presentationLiveTransformObjects(activeSlide.blocks, activeSlideBounds, {
+            drag: dragPreview,
+            rotate: rotatePreview,
+          }),
+          // A crop, an adjust handle, a table border: the values inside the
+          // object go out beside it (presentationLiveParams).
+          ...presentationLiveParamObjects(activeSlide.blocks, {
+            crop: cropPreview,
+            adjust: shapeAdjustPreview,
+            axis: tableAxisPreview,
+          }),
+        ]
       : [];
     if (publisher && objects.length > 0) {
       if (stream && stream.surface !== liveTransformSurface) {
@@ -28186,9 +29042,14 @@ export default function PresentationWindow({
     const owner = slides.find((slide) => slide.id === stream.slideId);
     publisher?.end(
       stream.surface,
-      owner ? presentationSettledTransformObjects(owner.blocks, slideBounds(owner), [...stream.ids]) : null,
+      owner
+        ? [
+            ...presentationSettledTransformObjects(owner.blocks, slideBounds(owner), [...stream.ids]),
+            ...presentationSettledParamObjects(owner.blocks, [...stream.ids]),
+          ]
+        : null,
     );
-  }, [activeSlide.blocks, activeSlide.id, activeSlideBounds, dragPreview, liveTransformSurface, rotatePreview, slides]);
+  }, [activeSlide.blocks, activeSlide.id, activeSlideBounds, cropPreview, dragPreview, liveTransformSurface, rotatePreview, shapeAdjustPreview, slides, tableAxisPreview]);
   useEffect(() => {
     const batcher = inkWetRef.current;
     return () => batcher?.dispose();
@@ -28272,6 +29133,14 @@ export default function PresentationWindow({
 
 
 
+  // The first press of a double click on the slide: what it landed on, and where on the slide (CSS px from the
+  // canvas's corner) -- a mousedown's detail counts the presses (a pointerdown's is 0 in Chrome).
+  const canvasFirstPressRef = useRef<{ target: EventTarget | null; x: number; y: number } | null>(null);
+  const noteCanvasPress = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.detail !== 1) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    canvasFirstPressRef.current = { target: event.target, x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }, []);
   const handleCanvasDoubleClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
       if (!isCanvasOrFreeformSurface(event.target, event.currentTarget)) return;
@@ -28284,6 +29153,20 @@ export default function PresentationWindow({
       if (autosave.readOnly || isCompatMouseFromTouch(event.nativeEvent)) return;
       const rect = event.currentTarget.getBoundingClientRect();
       if (!(rect.width > 0) || !(rect.height > 0)) return;
+      // One double click only when its first press was on the empty slide too, and at the same place on it: a
+      // first press on a shape (or anywhere the slide has since moved from) and a second on the empty slide are two
+      // clicks, never a new text box -- the slide had moved under the pointer between them, the second press
+      // landed beside the shape being opened, and its keys went into a box no one asked for (c66 local2w).
+      const first = canvasFirstPressRef.current;
+      canvasFirstPressRef.current = null;
+      if (
+        !first ||
+        first.target !== event.currentTarget ||
+        Math.abs(first.x - (event.clientX - rect.left)) > DOUBLE_CLICK_SAME_POINT_PX ||
+        Math.abs(first.y - (event.clientY - rect.top)) > DOUBLE_CLICK_SAME_POINT_PX
+      ) {
+        return;
+      }
       const slideWidth = activeSlideBounds.width;
       const slideHeight = activeSlideBounds.height;
       const width = Math.min(DOUBLE_CLICK_TEXT_BOX_WIDTH_EMU, slideWidth);
@@ -29251,20 +30134,11 @@ export default function PresentationWindow({
     );
   }, [presentMode, announceLive, publishLive]);
 
-  /**
-   * The block that owns the single roving tab stop. Prefer the selected block
-   * (so focus follows selection); otherwise the FIRST block in document order so
-   * the canvas always has exactly one reachable item. `null` when the slide has
-   * no blocks.
-   */
-  const rovingBlockId = useMemo(() => {
-    const blocks = activeSlide.blocks;
-    if (blocks.length === 0) return null;
-    if (selectedBlockId && blocks.some((b) => b.id === selectedBlockId)) {
-      return selectedBlockId;
-    }
-    return blocks[0]?.id ?? null;
-  }, [activeSlide.blocks, selectedBlockId]);
+  /** The block that owns the single roving tab stop (`presentationRovingBlockId`). */
+  const rovingBlockId = useMemo(
+    () => presentationRovingBlockId(activeSlide.blocks, selectedBlockId),
+    [activeSlide.blocks, selectedBlockId],
+  );
 
   /**
    * Nudge a positioned block by an EMU `(dx, dy)`, kept on the pasteboard
@@ -31490,490 +32364,7 @@ export default function PresentationWindow({
       const liveSlides = slidesRef.current;
       const liveIndex = activeIndexRef.current;
       const liveSlide = liveSlides[liveIndex];
-      const rawPointerType = event.pointerType || "mouse";
       return;
-      const pointerType = rawPointerType as "mouse" | "pen" | "touch";
-      const target = event.currentTarget;
-      const down = event.nativeEvent;
-      event.preventDefault();
-      event.stopPropagation();
-      target.setPointerCapture?.(event.pointerId);
-      inkPointerArbiter.begin(down);
-      yieldTouchHold(event.pointerId);
-      // The rest of the setup reads layout and builds the live canvas: on
-      // iPadOS WebKit it waits for the press's own task to answer the touch
-      // (lib/ink-press-deferral); the moves meanwhile are replayed into it.
-      const deferred = runInkPressSetup(event.pointerId, (downAt) => {
-      const rect = canvas.getBoundingClientRect();
-      const bounds = slideBounds(liveSlide);
-      if (
-        rect.width <= 0 ||
-        rect.height <= 0 ||
-        bounds.width <= 0 ||
-        bounds.height <= 0
-      ) {
-        if (target.hasPointerCapture?.(event.pointerId)) target.releasePointerCapture?.(event.pointerId);
-        inkPointerArbiter.end();
-        inkGestureCleanupRef.current = null;
-        return null;
-      }
-      const emuPerPxX = bounds.width / rect.width;
-      const emuPerPxY = bounds.height / rect.height;
-      // Where the pen went down: the press, or the first sample when the
-      // press came too late to say (lib/ink-press-deferral).
-      const start = {
-        x: ((downAt?.clientX ?? event.clientX) - rect.left) * emuPerPxX,
-        y: ((downAt?.clientY ?? event.clientY) - rect.top) * emuPerPxY,
-      };
-      const inkPathAuthorityOf = (
-        slide: SlideModel,
-      ): {
-        entries: Array<{
-          block: PresentationBlock;
-          id: string;
-          index: number;
-          path: PersistedInkPath;
-          pathSignature: string;
-          whole?: boolean;
-        }>;
-      } | null => {
-        const uniqueBlockIds =
-          new Set(slide.blocks.map((block) => block.id)).size ===
-          slide.blocks.length;
-        if (!uniqueBlockIds) return null;
-        const pathById = new Map(
-          persistedInkPaths(slide.blocks).map((path) => [path.id, path]),
-        );
-        return {
-          entries: slide.blocks.flatMap((block, index) => {
-            const path = pathById.get(block.id);
-            const pathSignature = persistedInkPathSignature(block);
-            // The eraser and the lasso reach the strokes that are drawn: one
-            // hidden in the Selection Pane stays in the deck (PPT-B388).
-            if (path && pathSignature && canManipulateBlock(block) && !isBlockNotDrawn(block)) {
-              return [{ block, id: block.id, index, path, pathSignature }];
-            }
-            // A shape Ink to Shape made goes with the ink: the erasers take
-            
-            const drawn = persistedDrawnShapePath(block);
-            const drawnSignature = drawn ? persistedDrawnShapeSignature(block) : null;
-            return drawn && drawnSignature && canManipulateBlock(block) && !isBlockNotDrawn(block)
-              ? [{ block, id: block.id, index, path: drawn, pathSignature: drawnSignature, whole: true }]
-              : [];
-          }),
-        };
-      };
-      const inkPathAuthority =
-        mode === "eraser" || mode === "lasso" ? inkPathAuthorityOf(liveSlide) : null;
-      // A pencil laid on its side shades: the stroke is as wide as its tilt
-      // at touch-down makes it (lib/office-ink-tilt).
-      const strokeWidthPx =
-        mode === "draw" && (inkToolRef.current ?? "pen") === "pencil"
-          ? Math.max(inkStrokePx, Math.min(inkStrokePx * inkTiltShadeFactor(down), MAX_STROKE_WIDTH / 1.4))
-          : inkStrokePx;
-      editInkGestureRef.current = {
-        mode,
-        deckGeneration: deckContentGenerationRef.current,
-        slideIndex: liveIndex,
-        slide: liveSlide,
-        blocks: liveSlide.blocks,
-        slideId: liveSlide.id,
-        pointerId: event.pointerId,
-        pointerType,
-        pointerTarget: target,
-        points: [start],
-        canvasLeft: rect.left,
-        canvasTop: rect.top,
-        emuPerPxX,
-        emuPerPxY,
-        tool: inkToolRef.current ?? "pen",
-        effect: inkToolRef.current === "pen" ? inkEffectRef.current : null,
-        color: inkColor,
-        width: strokeWidthPx,
-        eraser: inkEraserKindRef.current,
-        inkPathAuthority,
-      };
-      // The pen's feel (type, tip, pressure sensitivity, stabilization)
-      // shapes every sample of the stroke; Pressure off draws one width.
-      const dynamics = mode === "draw"
-        ? createInkPenDynamics(
-          inkPenFeelRef.current ?? { tool: inkToolRef.current ?? "pen", ...(inkSteadyRef.current ? { steady: true as const } : {}) },
-          strokeWidthPx * emuPerPxX,
-        )
-        : null;
-      inkDynamicsRef.current = dynamics;
-      dynamics?.pressure(inkSamplePressure(down), start);
-      // The lasso draws its polygon through state; a pen or eraser stroke
-      // goes straight to the live canvas over the slide, in the slide's own
-      // CSS pixels (the surface's box; the zoom is its on-screen scale).
-      // A canvas that cannot draw is not used: the SVG preview takes the stroke.
-      const live = mode === "lasso" || !inkLiveRef.current?.usable ? null : inkLiveRef.current;
-      const liveHost = live?.host ?? live?.element.parentElement ?? null;
-      const liveWidth = liveHost?.offsetWidth || rect.width;
-      const liveHeight = liveHost?.offsetHeight || rect.height;
-      const liveZoom = liveWidth > 0 ? rect.width / liveWidth : 1;
-      // Where the live canvas's pixels are on screen (it floats over the page).
-      const liveRect = liveHost?.getBoundingClientRect() ?? rect;
-      const liveScreen = { left: liveRect.left, top: liveRect.top, scale: liveZoom };
-      const toLive = (point: { x: number; y: number; p?: number }) => ({
-        x: (point.x / bounds.width) * liveWidth,
-        y: (point.y / bounds.height) * liveHeight,
-        ...(point.p !== undefined ? { p: point.p } : {}),
-      });
-      const fromLive = (point: { x: number; y: number }) => ({
-        x: (point.x / liveWidth) * bounds.width,
-        y: (point.y / liveHeight) * bounds.height,
-      });
-      // A stroke starting along the ruler's edge runs along it.
-      const rulerGuide = mode === "draw" ? inkRulerGuideFor(inkRulerRef.current, toLive(start)) : null;
-      if (rulerGuide) Object.assign(start, fromLive(rulerGuide.place(toLive(start))));
-      // A pen's effect is painted while it is written as it will land
-      // (lib/office-ink-effects): its layers and its gradient.
-      const liveEffectPaint =
-        mode === "draw" && inkToolRef.current === "pen" && inkEffectRef.current
-          ? documentInkEffectPaint(inkEffectRef.current)
-          : null;
-      const liveInkEffect = liveEffectPaint ? { gradient: liveEffectPaint.stops, effect: liveEffectPaint } : {};
-      if (live) {
-        const liveStrokePx = strokeWidthPx * (liveWidth / (bounds.width / 9_525));
-        live.begin(
-          { left: 0, top: 0, width: liveWidth, height: liveHeight },
-          mode === "draw"
-            ? {
-                color: inkColor,
-                ...liveInkEffect,
-                widthPx: liveStrokePx,
-                opacity: (inkShapeOpacityForTool(inkToolRef.current ?? "pen") ?? 100) / 100,
-                multiply: inkToolRef.current === "highlighter",
-                pressure: dynamics?.varies ?? false,
-                corner: inkCornerDegreesForTool(inkToolRef.current ?? "pen"),
-                pencil: inkToolRef.current === "pencil",
-              }
-            : {
-                color: "#94a3b8",
-                widthPx: (presentationInkEraserReachPx(inkEraserKindRef.current) * 2) / liveZoom,
-                opacity: 0.35,
-                dash: inkEraserKindRef.current === "stroke" ? [4, 4] : undefined,
-                trace: true,
-              },
-          liveZoom,
-          liveScreen,
-        );
-        live.extend([toLive(start)]);
-      } else {
-        setInkPreview([start]);
-      }
-      // Press and hold the pen (lib/pen-first-draw): a stroke that rested
-      // where it landed becomes the eraser from there, the Eraser's kind as
-      // the tab has it; once the pen lifts it is the pen again.
-      const hold =
-        mode === "draw" && live
-          ? startInkHoldToErase(down, () => {
-              const gesture = editInkGestureRef.current;
-              if (!gesture || gesture.pointerId !== event.pointerId || gesture.mode !== "draw") return;
-              // The eraser measures the deck's strokes: the wet ones land first.
-              inkWetRef.current?.flush();
-              const nowSlide = slidesRef.current[gesture.slideIndex];
-              if (!nowSlide || nowSlide.id !== gesture.slideId || activeIndexRef.current !== gesture.slideIndex) return;
-              const at = gesture.points[gesture.points.length - 1] ?? start;
-              gesture.mode = "eraser";
-              gesture.heldToErase = true;
-              gesture.slide = nowSlide;
-              gesture.blocks = nowSlide.blocks;
-              gesture.deckGeneration = deckContentGenerationRef.current;
-              gesture.eraser = inkEraserKindRef.current;
-              gesture.inkPathAuthority = inkPathAuthorityOf(nowSlide);
-              gesture.points = [{ x: at.x, y: at.y }];
-              live.clear();
-              live.begin(
-                { left: 0, top: 0, width: liveWidth, height: liveHeight },
-                {
-                  color: "#94a3b8",
-                  widthPx: (presentationInkEraserReachPx(gesture.eraser) * 2) / liveZoom,
-                  opacity: 0.35,
-                  dash: gesture.eraser === "stroke" ? [4, 4] : undefined,
-                  trace: true,
-                },
-                liveZoom,
-                liveScreen,
-              );
-              live.extend([toLive(at)]);
-            })
-          : null;
-
-      /** The least distance between two samples; doubles each time the stroke is thinned. */
-      const inkSampleSpacing = { spacing: 1 };
-      // Draw and hold (lib/office-ink-hold-shape): the pen comes to rest at
-      // the stroke's end and the stroke snaps to its clean shape (in the
-      // slide's CSS pixels, as Ink to Shape reads it); held on, the shape
-      // follows the pen.
-      let rest: { at: { x: number; y: number }; timer: InkHoldRestWait } | null = null;
-      let held: InkHeldShape | null = null;
-      const slidePx = (point: { x: number; y: number }) => ({ x: point.x / INK_EMU_PER_CSS_PX, y: point.y / INK_EMU_PER_CSS_PX });
-      const heldOutlineEmu = () =>
-        held ? inkHoldShapeOutline(held.fit).map((point) => ({ x: point.x * INK_EMU_PER_CSS_PX, y: point.y * INK_EMU_PER_CSS_PX })) : [];
-      const drawHeld = () => {
-        if (!held) return;
-        const outline = heldOutlineEmu();
-        if (live) {
-          live.clear();
-          live.begin(
-            { left: 0, top: 0, width: liveWidth, height: liveHeight },
-            {
-              color: inkColor,
-              ...liveInkEffect,
-              widthPx: inkStrokePx * (liveWidth / (bounds.width / 9_525)),
-              opacity: (inkShapeOpacityForTool(inkToolRef.current ?? "pen") ?? 100) / 100,
-              multiply: inkToolRef.current === "highlighter",
-              pressure: false,
-              corner: inkCornerDegreesForTool(inkToolRef.current ?? "pen"),
-              pencil: inkToolRef.current === "pencil",
-            },
-            liveZoom,
-            liveScreen,
-          );
-          live.extend(outline.map(toLive));
-        } else {
-          setInkPreview(outline);
-        }
-      };
-      const snapHeld = () => {
-        rest = null;
-        const gesture = editInkGestureRef.current;
-        if (!gesture || gesture.mode !== "draw" || gesture.heldToErase || held) return;
-        const points = gesture.points.map(slidePx);
-        const screenScale = INK_EMU_PER_CSS_PX / Math.max(1e-6, gesture.emuPerPxX);
-        if (inkPathLength(points) * screenScale < INK_HOLD_SHAPE_MIN_LENGTH_PX) return;
-        const fit = inkHoldShapeFit(points);
-        const anchor = points[points.length - 1];
-        if (!fit || !anchor) return;
-        held = inkHeldShape(fit, anchor);
-        drawHeld();
-      };
-      const watchRest = (at: { x: number; y: number }, emuPerPxX: number) => {
-        if (held) return;
-        const still = (INK_HOLD_SHAPE_STILL_PX * emuPerPxX) / INK_EMU_PER_CSS_PX;
-        const here = slidePx(at);
-        if (rest && Math.hypot(here.x - rest.at.x, here.y - rest.at.y) <= still) return;
-        rest?.timer.cancel();
-        // Draw and hold to snap is a pen gesture the reader can switch off.
-        if (!inkPenGestures().holdShape) return;
-        rest = { at: here, timer: waitForInkHoldRest(snapHeld) };
-      };
-      const handleMove = (moveEvent: PointerEvent) => {
-        inkPointerArbiter.observe(moveEvent);
-        const gesture = editInkGestureRef.current;
-        if (!gesture || moveEvent.pointerId !== gesture.pointerId) return;
-        hold?.move(moveEvent);
-        if (held) {
-          // Snapped: the pen moves the shape, no more ink is drawn.
-          inkHeldShapeFollow(
-            held,
-            slidePx({
-              x: (moveEvent.clientX - gesture.canvasLeft) * gesture.emuPerPxX,
-              y: (moveEvent.clientY - gesture.canvasTop) * gesture.emuPerPxY,
-            }),
-            (INK_HOLD_SHAPE_STILL_PX * gesture.emuPerPxX) / INK_EMU_PER_CSS_PX,
-          );
-          drawHeld();
-          return;
-        }
-        // Every coalesced sample: a fast stroke keeps its curve.
-        const added: { x: number; y: number; p?: number }[] = [];
-        for (const sample of inkPointerSamples(moveEvent)) {
-          const sampled = {
-            x: (sample.clientX - gesture.canvasLeft) * gesture.emuPerPxX,
-            y: (sample.clientY - gesture.canvasTop) * gesture.emuPerPxY,
-          };
-          const dynamics = gesture.mode === "draw" ? inkDynamicsRef.current : null;
-          const point: { x: number; y: number; p?: number } = dynamics ? dynamics.place(sampled) : sampled;
-          if (rulerGuide && !gesture.heldToErase) Object.assign(point, fromLive(rulerGuide.place(toLive(point))));
-          // The pen's feel shapes the pressure; Pressure off draws one width.
-          const pressure = dynamics
-            ? dynamics.pressure(inkSamplePressure(sample), point)
-            : inkSteadyRef.current ? undefined : inkSamplePressure(sample);
-          if (pressure !== undefined) point.p = pressure;
-          const previous = gesture.points[gesture.points.length - 1];
-          if (Math.hypot(point.x - previous.x, point.y - previous.y) < inkSampleSpacing.spacing) continue;
-          // A stroke longer than one ink block holds is thinned and goes on:
-          // it used to stop taking samples while the pen was still down.
-          thinInkSamples(gesture.points, INK_CAPTURE_MAX_POINTS, inkSampleSpacing);
-          gesture.points.push(point);
-          added.push(point);
-        }
-        if (added.length > 0 && gesture.mode === "draw") publishLiveInk();
-        const restAt = gesture.points[gesture.points.length - 1];
-        if (restAt && gesture.mode === "draw" && !gesture.heldToErase && !rulerGuide) watchRest(restAt, gesture.emuPerPxX);
-        if (live) {
-          const predicted = inkPredictedSamples(moveEvent).map((sample) =>
-            toLive({
-              x: (sample.clientX - gesture.canvasLeft) * gesture.emuPerPxX,
-              y: (sample.clientY - gesture.canvasTop) * gesture.emuPerPxY,
-            }),
-          );
-          if (added.length > 0 || predicted.length > 0) live.extend(added.map(toLive), predicted);
-          return;
-        }
-        if (added.length > 0) setInkPreview([...gesture.points]);
-      };
-      const detach = () => {
-        hold?.cancel();
-        rest?.timer.cancel();
-        rest = null;
-        const gesture = editInkGestureRef.current;
-        if (
-          gesture?.pointerTarget.hasPointerCapture?.(gesture.pointerId)
-        ) {
-          gesture.pointerTarget.releasePointerCapture?.(gesture.pointerId);
-        }
-        window.removeEventListener("pointermove", handleMove);
-        window.removeEventListener("pointerup", handleUp);
-        window.removeEventListener("pointercancel", handleCancel);
-        editInkGestureRef.current = null;
-        publishLiveInk();
-        inkPointerArbiter.end();
-        inkGestureCleanupRef.current = null;
-        inkReleaseClickUntilRef.current = performance.now() + PRESENTATION_INK_RELEASE_CLICK_MS;
-        // The block that took the stroke renders in the same task (React
-        // flushes before the next paint), so no frame shows neither.
-        live?.clear();
-        setInkPreview(null);
-      };
-      // The strokes `hitIds` of the slide `slideId` go, as one save and one
-      // Undo step: the stroke eraser's lift and a scribble that scratched
-      // them out. A stroke changed since the authority was read fails it
-      // closed. True when they went.
-      const eraseInkStrokes = (
-        authority: NonNullable<ReturnType<typeof inkPathAuthorityOf>>,
-        hitIds: ReadonlySet<string>,
-        slideId: string,
-      ): boolean => {
-        const committed = commitLiveActiveBlocks((blocks, slide) => {
-          if (
-            slide.id !== slideId ||
-            new Set(blocks.map((block) => block.id)).size !==
-              blocks.length
-          ) return null;
-          const hitIndexes = new Set<number>();
-          for (const id of hitIds) {
-            const entry = authority.entries.find(
-              (candidate) => candidate.id === id,
-            );
-            const block = entry ? blocks[entry.index] : undefined;
-            const value = block as unknown as
-              | Record<string, unknown>
-              | undefined;
-            if (
-              !entry ||
-              block !== entry.block ||
-              block.id !== entry.id ||
-              (entry.whole ? !value?.shape : value?.shape !== "ink") ||
-              !canEditBlockContent(block) ||
-              presentationInkEntrySignature(block, entry) !== entry.pathSignature
-            ) return null;
-            hitIndexes.add(entry.index);
-          }
-          return blocks.filter((_, index) => !hitIndexes.has(index));
-        });
-        if (!committed) return false;
-        const nextSelection = new Set(
-          [...selectedBlockIdsRef.current].filter(
-            (id) => !hitIds.has(id),
-          ),
-        );
-        const nextPrimary = nextSelection.values().next().value ?? null;
-        selectedBlockIdsRef.current = nextSelection;
-        selectedBlockIdRef.current = nextPrimary;
-        setSelectedBlockIds(nextSelection);
-        setSelectedBlockId(nextPrimary);
-        return true;
-      };
-      const handleUp = (upEvent: PointerEvent) => {
-        const gesture = editInkGestureRef.current;
-        if (gesture && upEvent.pointerId !== gesture.pointerId) return;
-        if (gesture && gesture.mode === "draw") {
-          // A tap on text Ink to Text made opens its corrections instead of
-          // leaving a dot (a dot written anywhere else stays a dot).
-          const client = gesture.points.map((point) => ({
-            x: gesture.canvasLeft + point.x / gesture.emuPerPxX,
-            y: gesture.canvasTop + point.y / gesture.emuPerPxY,
-          }));
-          if (
-            client.length > 0 &&
-            isOfficeInkTap(client) &&
-            presentationInkConversion.correctionTap(client[0]!.x, client[0]!.y)
-          ) {
-            detach();
-            return;
-          }
-          // Scribbled to and fro over ink: the ink under it is erased, wet
-          // or landed, and the scribble is not kept (lib/office-ink-scratch-out).
-          if (
-            !held &&
-            inkToolScratchesOut(gesture.tool) &&
-            inkInteractionModeRef.current === "draw" &&
-            false &&
-            deckContentGenerationRef.current === gesture.deckGeneration &&
-            inkScratchOutEnabled() &&
-            isInkScratchOut(client)
-          ) {
-            const emuPerPx = Math.max(gesture.emuPerPxX, gesture.emuPerPxY);
-            const reach = (gesture.width * 9_525) / 2 + 3 * emuPerPx;
-            const nowSlide = slidesRef.current[activeIndexRef.current];
-            const authority = nowSlide && nowSlide.id === gesture.slideId ? inkPathAuthorityOf(nowSlide) : null;
-            const covered = authority
-              ? inkPathIdsUnderScratchOut(
-                authority.entries
-                  .filter((entry) => inkScratchOutTakes({
-                    tool: (entry.block as { inkTool?: string }).inkTool,
-                    shape: entry.whole === true,
-                  }))
-                  .map((entry) => entry.path),
-                gesture.points,
-                reach,
-              )
-              : new Set<string>();
-            const wetGone =
-              inkWetRef.current?.remove(
-                (stroke) =>
-                  stroke.slideId === gesture.slideId &&
-                  inkScratchOutTakes({ tool: stroke.tool, shape: stroke.held === true }) &&
-                  inkPathIdsUnderScratchOut([{ id: "wet", points: stroke.points }], gesture.points, reach).size > 0,
-              ) ?? 0;
-            const erased = authority && covered.size > 0 ? eraseInkStrokes(authority, covered, gesture.slideId) : false;
-            if (erased || wetGone > 0) {
-              detach();
-              return;
-            }
-          }
-        } else         {}
-        detach();
-      };
-      const handleCancel = (cancelEvent: PointerEvent) => {
-        if (
-          editInkGestureRef.current &&
-          cancelEvent.pointerId !== editInkGestureRef.current.pointerId
-        ) return;
-        // The browser taking the pointer ends the stroke as a lift would:
-        // what was drawn stays (lib/ink-pointer-policy).
-        handleUp(cancelEvent);
-      };
-      inkGestureCleanupRef.current = detach;
-      window.addEventListener("pointermove", handleMove);
-      window.addEventListener("pointerup", handleUp);
-      window.addEventListener("pointercancel", handleCancel);
-      return { move: handleMove, up: handleUp, cancel: handleCancel };
-      }, undefined, { clientX: event.clientX, clientY: event.clientY });
-      if (deferred) {
-        // Until the setup runs, a palm or a pinch that replaces the press
-        // cancels it instead of a stroke.
-        inkGestureCleanupRef.current = () => {
-          deferred.cancel();
-          if (target.hasPointerCapture?.(event.pointerId)) target.releasePointerCapture?.(event.pointerId);
-          inkPointerArbiter.end();
-          inkGestureCleanupRef.current = null;
-        };
-      }
     },
     [clearDeletedInkSelection, commitLiveActiveBlocks, endInkCircleOffer, inkColor, inkStrokePx, presentationInkConversion.correctionTap],
   );
@@ -33249,6 +33640,67 @@ export default function PresentationWindow({
   // `source` blocks are NOT mutated — a fresh deep (JSON) clone is taken first,
   // so re-pasting the same clipboard (or duplicating the same live selection)
   // never aliases prior clones or the source.
+  // Paste into a selected empty picture or content placeholder fills it, as
+  // PowerPoint's does (GAP K9q; truth k9q-insert slides 7-12). The file path
+  // (`fillPlaceholderWithFile`) is defined with the picture commands below.
+  const fillPlaceholderWithFileRef = useRef<((placeholderId: string, file: File) => void) | null>(null);
+  // A deck imported before its placeholders' looks were noted (GAP K9s-b): the
+  // look of the placeholder a picture goes into is asked of the saved package,
+  // and goes on the picture with the picture's own step (`commitKey`) -- or,
+  // when it comes later, as that step's continuation (PLACEHOLDER_PICTURE_COMMIT
+  // folds it in, so one Undo takes both).
+  const placeholderLookFor = useCallback(
+    (holder: Record<string, unknown>): Promise<Record<string, unknown> | null> | null => {
+      const source = holder.source as Record<string, unknown> | undefined;
+      if (!source || typeof source !== "object" || !source.slideId || !source.shapeId) return null;
+      if (source.placeholderPictureLook !== undefined || !pageId) return null;
+      return getPlaceholderPictureLooks(pageId).then(
+        (looks) => looks[String(source.slideId)]?.[String(source.shapeId)] ?? null,
+        () => null,
+      );
+    },
+    [pageId],
+  );
+  const withPlaceholderLook = (block: PresentationBlock, look: Record<string, unknown>): PresentationBlock => {
+    const source = (block as unknown as Record<string, unknown>).source as Record<string, unknown> | undefined;
+    return source && typeof source === "object" && source.placeholderPictureLook === undefined
+      ? ({ ...block, source: { ...source, placeholderPictureLook: look } } as unknown as PresentationBlock)
+      : block;
+  };
+  const addPlaceholderLookLater = useCallback(
+    (placedId: string, lookRequest: Promise<Record<string, unknown> | null>, commitKey: string) => {
+      void lookRequest.then((look) => {
+        if (!look) return;
+        const live = slidesRef.current;
+        const slideIndex = live.findIndex((slide) => slide.blocks.some((block) => block.id === placedId));
+        if (slideIndex < 0) return;
+        const block = live[slideIndex].blocks.find((candidate) => candidate.id === placedId)!;
+        if (block.type !== "image") return;
+        const next = withPlaceholderLook(block, look);
+        if (next === block) return;
+        commitSlides(
+          live.map((slide, index) =>
+            index === slideIndex
+              ? { ...slide, blocks: slide.blocks.map((candidate) => (candidate.id === placedId ? next : candidate)) }
+              : slide,
+          ),
+          commitKey,
+        );
+      });
+    },
+    [commitSlides],
+  );
+  const selectedEmptyPicturePlaceholder = useCallback((): {
+    block: PresentationBlock;
+    kind: PlaceholderPictureKind;
+  } | null => {
+    const ids = selectedBlockIdsRef.current;
+    const one = ids.size === 1 ? [...ids][0] : ids.size === 0 ? selectedBlockIdRef.current : null;
+    if (!one) return null;
+    const block = slidesRef.current[activeIndexRef.current]?.blocks.find((candidate) => candidate.id === one);
+    const kind = block ? emptyPicturePlaceholderKind(block as unknown as Record<string, unknown>) : null;
+    return block && kind ? { block, kind } : null;
+  }, []);
   const appendBlockClonesAndSelect = useCallback(
     (
       source: ReadonlyArray<PresentationBlock>,
@@ -33378,6 +33830,46 @@ export default function PresentationWindow({
           } as unknown as PresentationBlock;
         },
       );
+      // One picture copied in the deck, pasted while an empty picture or
+      // content placeholder is selected, fills it: placed as an inserted
+      // picture is, and keeping the geometry it was drawn in -- its own, the
+      // layout's of a placeholder it sat in, else a rect -- as PowerPoint's
+      
+      const intoPlaceholder = selectedEmptyPicturePlaceholder();
+      if (intoPlaceholder && prepared && prepared.length === 1 && prepared[0].type === "image") {
+        const origin = blockClipboardOriginRef.current;
+        const fromSlide = origin ? slidesRef.current.find((slide) => slide.id === origin.slideId) : undefined;
+        const copied = origin && origin.blocks.length === 1 && origin.blocks[0].type === "image" ? origin.blocks[0] : prepared[0];
+        const shown = withPlaceholderInheritedPicture(copied, fromSlide ?? null, themeRef.current ?? null);
+        const placed = pictureIntoPlaceholder(
+          { ...(prepared[0] as unknown as Record<string, unknown>), id: crypto.randomUUID() },
+          intoPlaceholder.block as unknown as Record<string, unknown>,
+          intoPlaceholder.kind,
+          copiedPictureShape(shown as unknown as Record<string, unknown>),
+        ) as unknown as PresentationBlock | null;
+        const liveSlides = slidesRef.current;
+        const slideIndex = activeIndexRef.current;
+        const liveSlide = liveSlides[slideIndex];
+        if (placed && liveSlide) {
+          const commitKey = `${PLACEHOLDER_PICTURE_COMMIT}${placed.id}`;
+          commitSlides(
+            liveSlides.map((slide, index) =>
+              index === slideIndex
+                ? {
+                    ...slide,
+                    blocks: slide.blocks.map((block) => (block.id === intoPlaceholder.block.id ? placed : block)),
+                  }
+                : slide,
+            ),
+            commitKey,
+          );
+          const lookRequest = placeholderLookFor(intoPlaceholder.block as unknown as Record<string, unknown>);
+          if (lookRequest) addPlaceholderLookLater(placed.id, lookRequest, commitKey);
+          setSelectedBlockIds(new Set([placed.id]));
+          setSelectedBlockId(placed.id);
+          return true;
+        }
+      }
       if (nativePaste) {
         const { targets, fromSlideId, dx } = nativePaste;
         const duplicate = duplicateNativeBlocksRef.current;
@@ -33395,11 +33887,26 @@ export default function PresentationWindow({
       if (!prepared) return false;
       return appendBlockClonesAndSelect(prepared);
     },
-    [appendBlockClonesAndSelect, pageId],
+    [addPlaceholderLookLater, appendBlockClonesAndSelect, commitSlides, pageId, placeholderLookFor, selectedEmptyPicturePlaceholder],
   );
   const pasteBlocks = useCallback(
     () => pasteBlocksWithMode("keep-source"),
     [pasteBlocksWithMode],
+  );
+  /**
+   * Paste with the caret in an empty picture or content placeholder (its text
+   * host has the keyboard, so no block paste runs): a picture copied in the
+   * deck fills the placeholder, as PowerPoint pastes into an active one (GAP
+   * K9q/K9r). False -- the host's own paste goes on -- for anything else.
+   */
+  const pasteCopiedPictureIntoPlaceholder = useCallback(
+    (placeholderId: string): boolean => {
+      const copied = blockClipboardRef.current;
+      if (!copied || copied.length !== 1 || copied[0].type !== "image") return false;
+      if (selectedEmptyPicturePlaceholder()?.block.id !== placeholderId) return false;
+      return pasteBlocksWithMode("keep-source");
+    },
+    [pasteBlocksWithMode, selectedEmptyPicturePlaceholder],
   );
   /**
    * Paste using the DESTINATION theme (PPT 粘贴▾ 的默认项): structure, sizes
@@ -33655,6 +34162,16 @@ export default function PresentationWindow({
         try {
           const blob = await item.getType(type);
           if (!resolveSystemClipboardPasteAuthority(authority)) return "stale";
+          // A picture pasted while an empty picture or content placeholder is
+          // selected fills it, placed as an inserted picture (GAP K9q).
+          const intoPlaceholder = selectedEmptyPicturePlaceholder();
+          const fill = fillPlaceholderWithFileRef.current;
+          if (intoPlaceholder && fill && blob.size > 0) {
+            const mime = blob.type || type;
+            const extension = mime.split("/")[1]?.split("+")[0] || "png";
+            fill(intoPlaceholder.block.id, new File([blob], `pasted.${extension}`, { type: mime }));
+            return "pasted";
+          }
           dataUrl = await new Promise<string | null>((resolve) => {
             const reader = new FileReader();
             reader.onload = () =>
@@ -33702,7 +34219,7 @@ export default function PresentationWindow({
       }
       return "empty";
     },
-    [commitSystemClipboardBlock, resolveSystemClipboardPasteAuthority],
+    [commitSystemClipboardBlock, resolveSystemClipboardPasteAuthority, selectedEmptyPicturePlaceholder],
   );
   const commitSystemClipboardText = useCallback(
     (authority: SystemClipboardPasteAuthority, text: string): boolean =>
@@ -34091,7 +34608,12 @@ export default function PresentationWindow({
       );
       if (
         targets.length !== requestedIds.size ||
-        targets.some((block) => !hasLayoutGeometry(block))
+        targets.some(
+          (block) =>
+            !hasLayoutGeometry(block) ||
+            // A master's or layout's graphic is not the slide's to cut.
+            isLayoutGraphicOnSlide(block),
+        )
       ) {
         return;
       }
@@ -34163,7 +34685,7 @@ export default function PresentationWindow({
     const readCurrent = () => buildContent(slidesRef.current, themeRef.current,
       mastersRef.current, sectionsRef.current, headerFooterRef.current,
       printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current);
+      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current);
     let requestedSnapshot: Record<string, unknown> | null = null;
     const valid = () => {
       const latestContext = nativeCopyContextRef.current;
@@ -34172,16 +34694,39 @@ export default function PresentationWindow({
       return latestContext.active && latestContext.pageId === context.pageId && !latestContext.readOnly
         && !latestContext.guestMode && deckContentGenerationRef.current === generation
         && latestSlide?.id === slide.id
-        && (requestedSnapshot === null || pageDocumentJsonEquals(requestedSnapshot, readCurrent()))
+        && (requestedSnapshot === null || presentationDeckContentsEqual(requestedSnapshot, readCurrent()))
         && blockIds.every((id) => latestFrom?.blocks.some((block) => block.id === id) === true);
     };
     nativeCopyBusyRef.current = true;
+    // A copy that cannot go ahead on the deck it read is never dropped without
+    // a word: it is asked again on the deck as it is now (twice at most), then
+    // made as Paste's redrawn copy where there is one, else said. Returned
+    
+    const askAgain = async () => {
+      if (!nativeCopyContextRef.current.active || nativeCopyContextRef.current.pageId !== context.pageId) return;
+      nativeCopyBusyRef.current = false;
+      if ((options.staleRetries ?? 0) < 2) {
+        await duplicateNativeBlocksRef.current?.(targets, offset, { ...options, staleRetries: (options.staleRetries ?? 0) + 1 });
+        return;
+      }
+      if (options.onUnsupported) {
+        options.onUnsupported();
+        return;
+      }
+      toast({ title: t("presentation.editSaveFailed"), variant: "destructive" });
+    };
     try {
       const saved = await saveCurrentDraftForServerExport();
       if (!valid() || saved.id !== context.pageId || typeof saved.content_version !== "number"
-        || !Number.isSafeInteger(saved.content_version) || saved.content_version < 1) return;
+        || !Number.isSafeInteger(saved.content_version) || saved.content_version < 1) {
+        await askAgain();
+        return;
+      }
       if (!pageDocumentJsonEquals(readDeckSlides(saved.content_json), slidesRef.current) &&
-        !presentationNativeSavedContentMatches(saved.content_json, readCurrent())) return;
+        !presentationNativeSavedContentMatches(saved.content_json, readCurrent())) {
+        await askAgain();
+        return;
+      }
       requestedSnapshot = JSON.parse(JSON.stringify(readCurrent())) as Record<string, unknown>;
       const plan = await requestPresentationNativeCopy({
         pageId: saved.id,
@@ -34192,8 +34737,14 @@ export default function PresentationWindow({
         offsetYEmu: offset.dy,
         ...(fromSlide.id !== slide.id ? { targetSlideId: slide.id } : {}),
       });
-      if (!valid()) return;
-      const nextSlides = normalizeSlides(plan.content);
+      if (!valid()) {
+        await askAgain();
+        return;
+      }
+      // The page's slides and objects as the editor holds them, with the plan's
+      // provenance: the plan's own spelling of them dropped untouched boxes'
+      // autofit receipts and the copy's save was refused (slidesWithPlanProvenance).
+      const nextSlides = slidesWithPlanProvenance(normalizeSlides(plan.content), slidesRef.current);
       commitDeck(nextSlides, parseDeckMasters(plan.content));
       const duplicatedSlide = nextSlides.find((item) => item.id === slide.id);
       duplicateMemoryRef.current = duplicatedSlide && !options.asPaste
@@ -34278,7 +34829,7 @@ export default function PresentationWindow({
     if (duplicateSlideInDeck(slideId)) return;
     toast({ title: t("presentation.slideCopyUnavailable"), variant: "destructive" });
   }, [duplicateSlideInDeck, t, toast]);
-  const duplicateNativeSlide = useCallback(async (slideId: string): Promise<void> => {
+  const duplicateNativeSlide = useCallback(async (slideId: string, attempt = 0): Promise<void> => {
     const context = nativeCopyContextRef.current;
     if (nativeCopyBusyRef.current || context.readOnly || context.guestMode || slidesRef.current.length >= MAX_PRESENTATION_SLIDES) return;
     const slide = slidesRef.current.find(item => item.id === slideId);
@@ -34287,20 +34838,23 @@ export default function PresentationWindow({
     const generation = deckContentGenerationRef.current;
     const readCurrent = () => buildContent(slidesRef.current, themeRef.current,
       mastersRef.current, sectionsRef.current, headerFooterRef.current, printSettingsRef.current,
-      sensitivityRef.current, slideShowSettingsRef.current, customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current);
+      sensitivityRef.current, slideShowSettingsRef.current, customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current);
     let snapshot = JSON.parse(JSON.stringify(readCurrent())) as Record<string, unknown>;
     const valid = () => nativeCopyContextRef.current.active &&
       nativeCopyContextRef.current.pageId === context.pageId && !nativeCopyContextRef.current.readOnly &&
       !nativeCopyContextRef.current.guestMode && deckContentGenerationRef.current === generation &&
       slidesRef.current[activeIndexRef.current]?.id === activeSlideId &&
       slidesRef.current.some(item => item.id === slideId) &&
-      pageDocumentJsonEquals(snapshot, readCurrent());
+      // The same deck, however its receipts are serialized: its own save's
+      // answer teaches the serializer the receipts' keys, and the deck read
+      // before the save then reads named after it.
+      presentationDeckContentsEqual(snapshot, readCurrent());
     nativeCopyBusyRef.current = true;
     try {
       const saved = structuredClone(await saveCurrentDraftForServerExport());
       const refresh = fontCanonicalSaveRef.current;
-      if (refresh?.generation === generation && pageDocumentJsonEquals(refresh.before, snapshot) &&
-        pageDocumentJsonEquals(refresh.after, readCurrent()) && pageDocumentJsonEquals(refresh.saved, saved.content_json))
+      if (refresh?.generation === generation && presentationDeckContentsEqual(refresh.before, snapshot) &&
+        presentationDeckContentsEqual(refresh.after, readCurrent()) && pageDocumentJsonEquals(refresh.saved, saved.content_json))
         snapshot = structuredClone(refresh.after);
       if (!valid() || saved.id !== context.pageId || !Number.isSafeInteger(saved.content_version) ||
         !saved.content_version || saved.content_version < 1) {
@@ -34335,8 +34889,25 @@ export default function PresentationWindow({
       }
       const plan = await requestPresentationNativeSlideCopy({ pageId: saved.id,
         contentVersion: saved.content_version, slideId, sourceContent: saved.content_json as Record<string, unknown> });
-      if (!valid()) return;
-      const next = normalizeSlides(plan.content);
+      if (!valid()) {
+        // The deck moved on while the copy was planned: asked again on the
+        // deck as it is now, once, then copied in the deck as any copy the
+        // package cannot take (`refuseNativeSlideCopyFor`). Never dropped
+        
+        const live = nativeCopyContextRef.current;
+        if (!live.active || live.pageId !== context.pageId || live.readOnly || live.guestMode) return;
+        if (attempt < 1 && slidesRef.current.some(item => item.id === slideId)) {
+          nativeCopyBusyRef.current = false;
+          await duplicateNativeSlideRef.current?.(slideId, attempt + 1);
+          return;
+        }
+        refuseNativeSlideCopyFor(slideId);
+        return;
+      }
+      // The page's slides and objects as the editor holds them, with the plan's
+      // provenance: the plan's own spelling of them dropped untouched boxes'
+      // autofit receipts and the copy's save was refused (slidesWithPlanProvenance).
+      const next = slidesWithPlanProvenance(normalizeSlides(plan.content), slidesRef.current);
       const index = next.findIndex(item => item.id === plan.insertedSlideId);
       if (index < 0) {
         refuseNativeSlideCopyFor(slideId);
@@ -34362,6 +34933,7 @@ export default function PresentationWindow({
       nativeCopyBusyRef.current = false;
     }
   }, [readDeckSlides, commitDeck, duplicateSlideInDeck, refuseNativeSlideCopyFor, retireBlockSelection, saveCurrentDraftForServerExport, t, toast]);
+  duplicateNativeSlideRef.current = duplicateNativeSlide;
   useEffect(() => {
     nativeSlideCopyCommandRef.current = (slideId) => { void duplicateNativeSlide(slideId); };
     deckSlideCopyCommandRef.current = duplicateSlideInDeck;
@@ -34388,7 +34960,8 @@ export default function PresentationWindow({
           buildStructure: buildPresentationCopilotStructure });
         if (!valid()) return { ok: false, reason: "stale" };
         if (!plan) return { ok: false, reason: "rejected" };
-        const next = normalizeSlides(plan.content);
+        // As Duplicate Slide's: the page's slides, the plan's provenance.
+        const next = slidesWithPlanProvenance(normalizeSlides(plan.content), slidesRef.current);
         const index = next.findIndex(slide => slide.id === plan.insertedSlideId);
         if (index < 0) return { ok: false, reason: "rejected" };
         // Share the native Duplicate command's complete-deck authority/history.
@@ -34701,16 +35274,10 @@ export default function PresentationWindow({
         (block) => block.id === blockId,
       ) as Record<string, unknown> | undefined;
       let linkHref = linkElement?.dataset.runHref;
-      if (!linkHref && editing && surface instanceof HTMLTextAreaElement && Array.isArray(pressedBlock?.runs)) {
-        let offset = 0;
-        for (const run of pressedBlock.runs as TextRun[]) {
-          const end = offset + String(run.text ?? "").length;
-          if (surface.selectionStart >= offset && surface.selectionStart < end && run.style?.href) {
-            linkHref = run.style.href;
-            break;
-          }
-          offset = end;
-        }
+      if (!linkHref && editing && surface instanceof HTMLElement && Array.isArray(pressedBlock?.runs)) {
+        // A box being typed in: a textarea's caret, or the word under the
+        // pointer in a rich editing surface (which draws no `data-run-href`).
+        linkHref = editingSurfaceLinkAt(surface, pressedBlock.runs as TextRun[], event.clientX, event.clientY);
       }
       if (!linkHref && typeof pressedBlock?.href === "string") linkHref = pressedBlock.href;
       // On a chart: the legend or title the press landed on, else the series
@@ -34765,6 +35332,9 @@ export default function PresentationWindow({
       const slideId = parseSlideLinkTarget(href, new Set(live.map((slide) => slide.id)));
       index = slideId ? live.findIndex((slide) => slide.id === slideId) : -1;
     }
+    // A slide the import has not read yet (a deck opened from its first
+    // slides): it is shown as its stand-in, and said so.
+    if (index >= 0 && live[index]?.importPending) toast({ title: t("presentation.deckParts.notReadYet") });
     if (index >= 0 && index !== current) {
       activeIndexRef.current = index;
       setActiveIndex(index);
@@ -35792,6 +36362,8 @@ export default function PresentationWindow({
       caretAfter?: number,
       /** The words a browser's replacement put in (`browserReplacement`). */
       replacement?: string | null,
+      /** The field's words and selection right before the key (`carryKeystrokeToLive`). */
+      fieldBefore?: { text: string; start: number; end: number },
     ): number => {
       // A label past a shape's bound is refused whole, with a word, not cut
       // to the bound without one (PPT-B268 lost a text box's tail at the
@@ -35807,7 +36379,17 @@ export default function PresentationWindow({
       // was drawn is carried to where its caret now is in the live label,
       // as a text box's is (updateTextBlock, lib/presentation/collab-caret).
       const liveSlide = slidesRef.current.find((slide) => slide.id === activeSlide.id);
-      const drawnSlide = typingBurstRef.current && liveSlide ? liveSlide : activeSlide;
+      // The words the key was typed into: the ones this window last wrote, when a render has not drawn them yet
+      // (`ownUnrenderedWordsRef`), whether a typing burst holds them or not; else the drawn ones.
+      const ownWords = ownUnrenderedWordsRef.current.get(`${activeSlide.id}\u0000${blockId}`);
+      const shapeWords = (slide: SlideModel | undefined) => {
+        const block = slide?.blocks.find((candidate) => candidate.id === blockId);
+        return typeof (block as { text?: unknown } | undefined)?.text === "string" ? (block as { text: string }).text : undefined;
+      };
+      const keyBase = keystrokeBase({
+        own: ownWords, burst: Boolean(typingBurstRef.current), drawn: shapeWords(activeSlide), live: liveSlide ? shapeWords(liveSlide) : undefined,
+      });
+      const drawnSlide = keyBase.useLive && liveSlide ? liveSlide : activeSlide;
       const target = drawnSlide.blocks.find((block) => block.id === blockId);
       const liveTarget = liveSlide?.blocks.find((block) => block.id === blockId);
       let baseSlide: SlideModel = drawnSlide;
@@ -35818,7 +36400,7 @@ export default function PresentationWindow({
       let selection: TextEditSelection | undefined = edit?.selection;
       let keystrokeRead: KeystrokeRead | null = null;
       if (target?.type === "shape" && typeof (target as { text?: unknown }).text === "string") {
-        before = (target as { text: string }).text;
+        before = keyBase.rendered ?? (target as { text: string }).text;
         // A spelling suggestion or an autocorrection: the words it put in say
         // where it replaced (TRIAGE 49), the caret does not.
         const replaced = replacement ? replacementRange(before, raw, replacement) : null;
@@ -35833,6 +36415,7 @@ export default function PresentationWindow({
             rendered: before, live: (liveTarget as { text: string }).text,
             typed: raw, selection: edit?.selection, caretAfter,
             shown: edit?.selection?.shown, shownRange: edit?.selection?.shownRange,
+            ...(fieldBefore ? { fieldBefore } : {}),
           });
           keystrokeRead = keystroke.read;
           noteTextEditOutcome(`shape-read-${keystroke.read}`);
@@ -35880,7 +36463,13 @@ export default function PresentationWindow({
         : null;
       if (!typed) noteTextEditOutcome(before === null ? "shape-no-words" : "shape-not-noted");
       if (coeditTraceOn()) coeditTrace("shape-input", { raw: raw.length, before: before?.length ?? null, written: written === null ? null : (written as string).length,
-        caretAfter: caretAfter ?? null, shift, noted: Boolean(typed), burst: Boolean(typingBurstRef.current), onLive: baseSlide !== drawnSlide });
+        caretAfter: caretAfter ?? null, shift, noted: Boolean(typed), burst: Boolean(typingBurstRef.current), onLive: baseSlide !== drawnSlide,
+        // The words the key was read in and how (`carryKeystrokeToLive`): a key read by comparing them is the one
+        
+        read: keystrokeRead, typed: raw.slice(-160), rendered: keyBase.rendered === undefined ? null : keyBase.rendered.slice(-160),
+        own: ownWords === undefined ? null : ownWords.slice(-160), drawn: shapeWords(activeSlide)?.slice(-160) ?? null,
+        live: shapeWords(liveSlide)?.slice(-160) ?? null, sel: edit?.selection ?? null,
+        splice: typed ? [typed.start, typed.end, typed.insert] : null });
       let outcome: PageTextEditOutcome | void = undefined;
       if (typed && before !== null) {
         outcome = noteSlideTextEditRef.current({
@@ -35894,6 +36483,9 @@ export default function PresentationWindow({
         // its words; until then the label holds the words as typed, over the
         // live slide (as a text box's, updateTextBlock).
         const label: PresentationBlock = shapeAfter;
+        if (typeof (label as { text?: unknown }).text === "string") {
+          ownUnrenderedWordsRef.current.set(`${activeSlide.id}\u0000${blockId}`, (label as { text: string }).text);
+        }
         commitSlides(
           slidesRef.current.map((slide) => (slide.id === liveSlide.id
             ? { ...liveSlide, blocks: liveSlide.blocks.map((block) => (block.id === blockId ? label : block)) }
@@ -35903,6 +36495,7 @@ export default function PresentationWindow({
         );
         return shift;
       }
+      if (written !== null) ownUnrenderedWordsRef.current.set(`${baseSlide.id}\u0000${blockId}`, written);
       // One typing burst is one undo step, as in a text box.
       if (baseSlide !== activeSlide) {
         commitSlides(
@@ -35925,11 +36518,14 @@ export default function PresentationWindow({
       blockId: string,
       event: { readonly currentTarget: HTMLTextAreaElement; readonly nativeEvent?: Event },
       composing = false,
+      /** The field's words and selection at this key's `beforeinput`. */
+      fieldBefore?: { text: string; start: number; end: number },
     ) => {
       const textarea = event.currentTarget;
       const nextText = textarea.value;
-      const start = textarea.selectionStart ?? nextText.length;
-      const end = textarea.selectionEnd ?? start;
+      let start = textarea.selectionStart ?? nextText.length;
+      let end = textarea.selectionEnd ?? start;
+      let shifted = false;
       setShapeTextBlankDraft(
         nextText !== "" && normalizeShapeText(nextText) === undefined
           ? { blockId, text: nextText }
@@ -35939,7 +36535,13 @@ export default function PresentationWindow({
       try {
         // The caret the key left, so the key is read where it was typed
         // (carryKeystrokeToLive), not by comparing words.
-        updateShapeText(blockId, nextText, undefined, start === end ? start : undefined, browserReplacement(event.nativeEvent));
+        const shift = updateShapeText(blockId, nextText, undefined, start === end ? start : undefined, browserReplacement(event.nativeEvent),
+          composing ? undefined : fieldBefore);
+        // A key carried into words the field had not been given yet stands
+        // that much further on in them: so does the caret it left.
+        start += shift;
+        end += shift;
+        shifted = shift !== 0;
       } finally {
         typingLetterRef.current = false;
       }
@@ -35950,7 +36552,8 @@ export default function PresentationWindow({
         textSelectionRef.current = { blockId, start, end };
         burst.fieldCaret = { blockId, start, end };
         const height = textarea.scrollHeight;
-        if (burst.height !== null && burst.height !== height) flushTypingRef.current();
+        // (A key the label took elsewhere than the field shows it: drawn now.)
+        if (shifted || (burst.height !== null && burst.height !== height)) flushTypingRef.current();
         else burst.height = height;
         return;
       }
@@ -38272,7 +38875,7 @@ export default function PresentationWindow({
     const groupId = contextualNativeSmartArt.groupId;
     const readCurrent = () => buildContent(slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current,
       headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current);
+      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current);
     let snapshot: Record<string, unknown> | null = null;
     const valid = () => {
       const live = nativeCopyContextRef.current, currentSlide = slidesRef.current[activeIndexRef.current];
@@ -38282,9 +38885,16 @@ export default function PresentationWindow({
       // silently abandoned the request after a real PATCH.
       return live.active && live.pageId === context.pageId && !live.readOnly && !live.guestMode &&
         !nativeSmartArtDispatchRef.current.readOnly && currentSlide?.id === slide.id && selected?.groupId === groupId &&
-        (snapshot === null || pageDocumentJsonEquals(snapshot, readCurrent()));
+        (snapshot === null || presentationDeckContentsEqual(snapshot, readCurrent()));
     };
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 60_000);
+    // A command that cannot go ahead on the deck it read says so; returned
+    // silently, Add Shape / Delete in the diagram did nothing at all.
+    const sayDeckChanged = () => {
+      if (!controller.signal.aborted && nativeCopyContextRef.current.active && nativeCopyContextRef.current.pageId === context.pageId &&
+        !nativeCopyContextRef.current.readOnly)
+        toast({ title: t("presentation.smartartContext.structureDeckChanged"), variant: "destructive" });
+    };
     nativeSmartArtOperationRef.current = controller;
     nativeCopyBusyRef.current = true;
     setNativeSmartArtStructureBusy(true);
@@ -38292,7 +38902,10 @@ export default function PresentationWindow({
       const sent = readCurrent();
       const saved = await saveCurrentDraftForServerExport();
       if (!valid() || controller.signal.aborted || saved.id !== context.pageId || !Number.isSafeInteger(saved.content_version) ||
-        (saved.content_version ?? 0) < 1) return;
+        (saved.content_version ?? 0) < 1) {
+        sayDeckChanged();
+        return;
+      }
       // A real flush save is acknowledged with the server's re-projected deck
       // (fresh native receipts and fingerprints). That deck normally reaches
       // the editor through the collaboration room a moment later; wait for it,
@@ -38305,13 +38918,22 @@ export default function PresentationWindow({
         if (controller.signal.aborted) return;
       }
       if (!pageDocumentJsonEquals(savedSlides, slidesRef.current)) {
-        if (!pageDocumentJsonEquals(sent, readCurrent())) return;
+        if (!presentationDeckContentsEqual(sent, readCurrent())) {
+          sayDeckChanged();
+          return;
+        }
         slidesRef.current = savedSlides; setSlides(savedSlides);
       }
-      if (!valid() || controller.signal.aborted) return;
+      if (!valid() || controller.signal.aborted) {
+        sayDeckChanged();
+        return;
+      }
       snapshot = structuredClone(readCurrent());
       const profile = await requestNativeSmartArtProfile({ pageId: saved.id, contentVersion: saved.content_version!, slideId: slide.id, frameShapeId: frameId }, controller.signal);
-      if (!valid() || controller.signal.aborted) return;
+      if (!valid() || controller.signal.aborted) {
+        sayDeckChanged();
+        return;
+      }
       if (!profile.supported) {
         const scope = nativeSmartArtProfileScopeRef.current;
         if (scope) setNativeSmartArtProfile({ scope, result: { supported: false } });
@@ -38364,7 +38986,10 @@ export default function PresentationWindow({
         return;
       }
       const plan = await requestNativeSmartArtPlan({ pageId: saved.id, contentVersion: saved.content_version!, slideId: slide.id, request }, controller.signal);
-      if (!valid() || controller.signal.aborted) return;
+      if (!valid() || controller.signal.aborted) {
+        sayDeckChanged();
+        return;
+      }
       const nextSlides = normalizeSlides(plan.content);
       commitDeck(nextSlides, parseDeckMasters(plan.content));
       const applied = slidesRef.current.find(s => s.id === slide.id), primary = applied?.blocks.find(b => b.id === plan.selectedBlockId);
@@ -38400,8 +39025,8 @@ export default function PresentationWindow({
       ack.page.notebook_id !== autosave.page?.notebook_id) return;
     const live = buildContent(slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current,
       headerFooterRef.current, printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current,
-      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current);
-    if (!pageDocumentJsonEquals(ack.draft.content_json, live) || (ack.draft.title !== undefined && ack.draft.title !== title)) return;
+      customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current);
+    if (!presentationDeckContentsEqual(ack.draft.content_json, live) || (ack.draft.title !== undefined && ack.draft.title !== title)) return;
     const receipts = slidesRef.current.flatMap(s => {
       const value = asRecord(s.source)?.nativeSmartArtStructures;
       return Array.isArray(value) ? value : [];
@@ -38690,6 +39315,131 @@ export default function PresentationWindow({
   );
 
   /**
+   * A picture FILE put into an empty picture or content placeholder -- dropped
+   * on it, or pasted while it is selected -- fills it as the icon's picker does
+   * (GAP K9q; truth k9q-insert: PowerPoint's paste into a selected empty
+   * placeholder fills it too): the placeholder becomes its picture in one step,
+   * placed by `presentation-placeholder-picture` (Fill crop in a picture
+   * placeholder, the whole picture fitted in a content one), and a file that
+   * cannot be used puts the placeholder back.
+   */
+  const fillPlaceholderWithFile = useCallback(
+    (placeholderId: string, file: File) => {
+      const notebookId = autosave.page?.notebook_id;
+      const slideId = activeSlide.id;
+      const first = activeSlide.blocks.find((block) => block.id === placeholderId);
+      const kind = first ? emptyPicturePlaceholderKind(first as unknown as Record<string, unknown>) : null;
+      if (!first || !kind || !notebookId || autosave.readOnly || pictureReplaceBusyRef.current) return;
+      pictureReplaceBusyRef.current = true;
+      setPictureReplaceBusy(true);
+      // An older imported deck's placeholder look, asked beside the upload (K9s-b).
+      const startedAt = Date.now();
+      const lookRequest = placeholderLookFor(first as unknown as Record<string, unknown>);
+      void (async () => {
+        let assetId: string | null = null;
+        try {
+          const prepared = await preparePresentationImageFile(file);
+          assetId = await uploadNotebookFile(notebookId, prepared.uploadFile ?? file);
+          // The placeholder as it stands once the file is up (the author may
+          // have typed in it, or a peer removed it, meanwhile): only an empty
+          // placeholder of the same kind is filled.
+          const live = slidesRef.current;
+          const slideIndex = live.findIndex((slide) => slide.id === slideId);
+          const holder = slideIndex >= 0 ? live[slideIndex].blocks.find((block) => block.id === placeholderId) : undefined;
+          if (!holder || emptyPicturePlaceholderKind(holder as unknown as Record<string, unknown>) !== kind) {
+            throw new PresentationPictureReplaceError("stale-target");
+          }
+          const picture = {
+            id: crypto.randomUUID(),
+            type: "image",
+            sourceKind: "asset",
+            assetId,
+            src: prepared.src,
+            mimeType: prepared.mimeType,
+            pixelWidth: prepared.pixelWidth,
+            pixelHeight: prepared.pixelHeight,
+            sizeBytes: prepared.sizeBytes,
+            hasAlpha: prepared.hasAlpha,
+            exifOrientation: prepared.exifOrientation,
+            alt: "",
+            caption: "",
+            ...(prepared.officeGraphicKind ? { officeGraphicKind: prepared.officeGraphicKind } : {}),
+            ...(prepared.graphicFallbackSrc ? { graphicFallbackSrc: prepared.graphicFallbackSrc } : {}),
+          };
+          let placed = pictureIntoPlaceholder(
+            picture,
+            holder as unknown as Record<string, unknown>,
+            kind,
+          ) as unknown as PresentationBlock | null;
+          if (!placed) throw new PresentationPictureReplaceError("stale-target");
+          // The look waits at most 1.5 s of the user's action; later, it
+          // joins the picture's step when it comes.
+          const commitKey = `${PLACEHOLDER_PICTURE_COMMIT}${placed.id}`;
+          const look = lookRequest
+            ? await Promise.race([
+                lookRequest,
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.max(0, 1500 - (Date.now() - startedAt)))),
+              ])
+            : null;
+          if (look) placed = withPlaceholderLook(placed, look);
+          const liveNow = slidesRef.current;
+          const indexNow = liveNow.findIndex((slide) => slide.id === slideId);
+          if (indexNow < 0 || !liveNow[indexNow].blocks.some((block) => block.id === placeholderId)) {
+            throw new PresentationPictureReplaceError("stale-target");
+          }
+          commitSlides(
+            liveNow.map((slide, index) =>
+              index === indexNow
+                ? { ...slide, blocks: slide.blocks.map((block) => (block.id === placeholderId ? placed! : block)) }
+                : slide,
+            ),
+            commitKey,
+          );
+          if (lookRequest && !look) addPlaceholderLookLater(placed.id, lookRequest, commitKey);
+          assetId = null;
+          if (activeIndexRef.current === indexNow) {
+            setSelectedBlockIds(new Set([placed.id]));
+            setSelectedBlockId(placed.id);
+          }
+        } catch (error) {
+          if (assetId) {
+            void apiDelete(`/api/v1/data-items/${encodeURIComponent(assetId)}`).catch(() => undefined);
+          }
+          const detail =
+            error instanceof PresentationPictureReplaceError
+              ? error.code
+              : error instanceof Error
+                ? error.message
+                : "unknown";
+          toast({
+            title: t("presentation.image.changeFailed"),
+            description: t("presentation.image.changeFailedDetail", { detail }),
+            variant: "destructive",
+          });
+        } finally {
+          pictureReplaceBusyRef.current = false;
+          setPictureReplaceBusy(false);
+        }
+      })();
+    },
+    [activeSlide.blocks, activeSlide.id, addPlaceholderLookLater, autosave.page?.notebook_id, autosave.readOnly, commitSlides, placeholderLookFor, t],
+  );
+  // The placeholder picture icon's picker: opened in the click itself (the
+  // browser lets only a user's gesture open it) and its file placed by
+  // `fillPlaceholderWithFile`; a cancelled picker changes nothing.
+  const placeholderPictureInputRef = useRef<HTMLInputElement | null>(null);
+  const placeholderPictureTargetRef = useRef<string | null>(null);
+  const pickPlaceholderPicture = useCallback((placeholderId: string): boolean => {
+    const input = placeholderPictureInputRef.current;
+    if (!input || autosave.readOnly || pictureReplaceBusyRef.current) return false;
+    placeholderPictureTargetRef.current = placeholderId;
+    input.value = "";
+    input.click();
+    return true;
+  }, [autosave.readOnly]);
+  fillPlaceholderWithFileRef.current = fillPlaceholderWithFile;
+
+  /**
    * Replace one empty native content placeholder with an editable native object
    * while preserving the placeholder's layout geometry. This one command backs
    * the four familiar image/chart/table/media icons in a Title + Content slide.
@@ -38698,9 +39448,18 @@ export default function PresentationWindow({
     (placeholderId: string, kind: "image" | "chart" | "table" | "media") => {
       const placeholder = activeSlide.blocks.find(
         (block) =>
-          block.id === placeholderId && isEmptyContentPlaceholder(block),
+          block.id === placeholderId &&
+          (isEmptyContentPlaceholder(block) ||
+            // An empty picture placeholder takes a picture only (its one icon).
+            (kind === "image" && emptyPicturePlaceholderKind(block) === "picture")),
       );
       if (!placeholder) return;
+      if (kind === "image") {
+        // The picture's file is chosen first; the placeholder becomes the
+        // picture in one step once it is up (GAP K9q/K9r).
+        pickPlaceholderPicture(placeholderId);
+        return;
+      }
       if (kind === "media") {
         // PowerPoint's Insert Video icon opens the video picker; the chosen
         // file takes the placeholder's place and a cancelled picker changes
@@ -38723,16 +39482,7 @@ export default function PresentationWindow({
       };
       const id = crypto.randomUUID();
       const replacement: PresentationBlock =
-        kind === "image"
-          ? ({
-              id,
-              type: "image",
-              src: SMARTART_PICTURE_PLACEHOLDER_SRC,
-              alt: "",
-              caption: "",
-              ...geometry,
-            } satisfies PresentationImageBlock)
-          : kind === "chart"
+        kind === "chart"
             ? // The placeholder's chart is the chart Insert > Chart makes --
               // sample data, its workbook, on the one chart model -- in the
               // placeholder's place. A bare legacy block with one empty row
@@ -38766,7 +39516,6 @@ export default function PresentationWindow({
                   url: "",
                   ...geometry,
                 } satisfies PresentationEmbedBlock);
-      const placeholderKey = kind === "image" ? `${PLACEHOLDER_PICTURE_COMMIT}${id}` : undefined;
       // The object stays its placeholder's content (PowerPoint writes it on
       // the placeholder): re-applying or resetting the layout moves it to the
       
@@ -38780,15 +39529,10 @@ export default function PresentationWindow({
         blocks: activeSlide.blocks.map((block) =>
           block.id === placeholderId ? filled : block,
         ),
-      }, placeholderKey);
-      setSelectedBlockIds(new Set([id]));
-      setSelectedBlockId(id);
-      if (kind === "image") {
-        // The chosen file's commit joins this one; a cancelled picker puts
-        // the placeholder back in the same step (PPT-B375).
-        placeholderPictureRef.current = { key: placeholderKey!, blocks: activeSlide.blocks };
-        requestAnimationFrame(() => beginReplaceImage(id));
-      } else if (kind === "chart") {
+      });
+      setSelectedBlockIds(new Set([filled.id]));
+      setSelectedBlockId(filled.id);
+      if (kind === "chart") {
         setFormatPaneOpen(false);
       } else if (kind === "table") {
         setTableCellFocus({ blockId: id, row: 0, col: 0 });
@@ -38803,6 +39547,7 @@ export default function PresentationWindow({
       activeSlideBounds.width,
       beginReplaceImage,
       cancelVideoFilePicker,
+      pickPlaceholderPicture,
       locale,
       updateActiveSlide,
       videoFileCommand,
@@ -40490,11 +41235,35 @@ export default function PresentationWindow({
           sequence,
         })),
   );
+  // Effect Options > Sequence on a chart (As One Object / By Series / By Category / By Element in Series / By
+  // Element in Category; GAP F9), and the Chart Animation tab's "Start animation by drawing the chart background".
+  const selectedAnimationChartSequence =
+    selectedAnimationIndex !== null && selectedAnimationTimingStep !== null
+      ? timelineChartSequenceOf(timelineSequence, selectedAnimationIndex)
+      : null;
+  const selectedAnimationChartBackground =
+    selectedAnimationIndex !== null ? timelineChartBackgroundOf(timelineSequence, selectedAnimationIndex) : true;
+  const animationChartSequenceOptions = TIMELINE_CHART_SEQUENCES.filter(
+    (sequence) =>
+      sequence === selectedAnimationChartSequence ||
+      (selectedAnimationIndex !== null &&
+        selectedAnimationTimingStep !== null &&
+        animationEffectCommand.canExecute({
+          operation: "set-chart-sequence",
+          slideModelId: activeSlide.id,
+          index: selectedAnimationIndex,
+          expectedStep: copyTimelineStep(selectedAnimationTimingStep),
+          sequence,
+          background: selectedAnimationChartBackground,
+        })),
+  );
+  const animationChartSequenceEditable = animationChartSequenceOptions.length > 1;
   const animationTextSequenceEditable = animationTextSequenceOptions.length > 1;
   const animationEffectOptionsEditable =
     animationDirectionalEffectOptionsEditable ||
     animationColorEffectOptionsEditable ||
-    animationTextSequenceEditable;
+    animationTextSequenceEditable ||
+    animationChartSequenceEditable;
   // The Effect Options dialog opens on the selected effect when its options
   // can change at all (one that is not, toggled, would be refused).
   const animationEffectOptionsDialogAvailable =
@@ -40558,68 +41327,12 @@ export default function PresentationWindow({
     {
       return null;
     }
-    const block = activeSlide.blocks.find((candidate) => candidate.id === null.blockId);
-    const left = block ? geometryNumber(block, "left") : null;
-    const top = block ? geometryNumber(block, "top") : null;
-    if (!block || left === null || top === null) return null;
-    const { width, height } = slideBounds(activeSlide as unknown as Record<string, unknown>);
-    return (
-      <PresentationMotionPathDrawLayer
-        slideWidthEmu={width}
-        slideHeightEmu={height}
-        centreXEmu={left + (geometryNumber(block, "width") ?? 0) / 2}
-        centreYEmu={top + (geometryNumber(block, "height") ?? 0) / 2}
-        onComplete={(drawn) => {
-          setMotionPathDrawing(null);
-          const liveSlide = slidesRef.current[activeIndexRef.current];
-          if (!liveSlide || liveSlide.id !== null.slideId) return;
-          const before = liveSlide.animationSequence?.length ?? 0;
-          const applied = animationEffectCommand.execute({
-            operation: "append-drawn-motion-path",
-            slideModelId: liveSlide.id,
-            blockModelId: null.blockId,
-            drawn,
-            slideWidthEmu: width,
-            slideHeightEmu: height,
-          });
-          if (!applied) return;
-          // The new effect is the selected one, as PowerPoint selects it.
-          selectedAnimationSlideIdRef.current = liveSlide.id;
-          selectedAnimationIndexRef.current = before;
-          setSelectedAnimationIndex(before);
-        }}
-        onCancel={() => setMotionPathDrawing(null)}
-      />
-    );
   };
   // The selected effect's path drawn on the slide while the Animations tab is
   // up, as PowerPoint shows it; Edit Points on it (GAP #10).
   // (A function: it reads the path commands declared further down.)
   const renderSelectedAnimationMotionPathLayer = (): ReactNode => {
     return null;
-    const native = motionPathNativeOfStep(selectedAnimationTimingStep);
-    const block = activeSlide.blocks.find((candidate) => candidate.id === selectedAnimationTimingStep.blockId);
-    const left = block ? geometryNumber(block, "left") : null;
-    const top = block ? geometryNumber(block, "top") : null;
-    if (!native || !block || left === null || top === null) return null;
-    const { width, height } = slideBounds(activeSlide as unknown as Record<string, unknown>);
-    const editing =
-      false;
-    return (
-      <PresentationMotionPathLayer
-        slideWidthEmu={width}
-        slideHeightEmu={height}
-        centreXEmu={left + (geometryNumber(block, "width") ?? 0) / 2}
-        centreYEmu={top + (geometryNumber(block, "height") ?? 0) / 2}
-        path={native.path}
-        ptsTypes={native.ptsTypes}
-        reversed={native.reversed === true}
-        editing={editing}
-        labels={officeEditPointsLabels(t)}
-        onCommit={commitAnimationMotionPathEdit}
-        onExit={() => setMotionPathEditing(null)}
-      />
-    );
   };
   const animationGrowEditable = selectedAnimationGrow !== null;
   const animationMotionPathEditable = selectedAnimationMotionPath !== null;
@@ -40628,6 +41341,12 @@ export default function PresentationWindow({
       setAnimationEffectOptionsMenuOpen(false);
     }
   }, [animationEffectOptionsEditable, animationGrowEditable, animationMotionPathEditable]);
+  // A gallery effect goes on the whole group when the selection lies in one
+  // (GAP F4), named by its first member; else on the one selected object.
+  const animationGroupTargetId = presentationAnimationGroupTarget(
+    activeSlide.blocks,
+    selectedBlockIds.size > 0 ? selectedBlockIds : selectedBlockId ? [selectedBlockId] : [],
+  );
   useEffect(() => {
     selectedAnimationIndexRef.current = null;
     selectedAnimationSlideIdRef.current = null;
@@ -40638,19 +41357,27 @@ export default function PresentationWindow({
   // Only a CHANGE of the selected object moves it: a step picked in the
   // Animation Pane stays picked while its sequence is edited.
   const animationSelectionBlockRef = useRef<string | null>(null);
+  // The object (or, GAP F4, the whole group: its first member) whose first
+  // effect a selection makes the current one.
+  const animationSelectionKey =
+    animationGroupTargetId !== null ? `group:${animationGroupTargetId}` : exclusivelySelectedBlockId;
   useEffect(() => {
-    if (animationSelectionBlockRef.current === exclusivelySelectedBlockId) return;
-    animationSelectionBlockRef.current = exclusivelySelectedBlockId;
-    if (!exclusivelySelectedBlockId) return;
+    if (animationSelectionBlockRef.current === animationSelectionKey) return;
+    animationSelectionBlockRef.current = animationSelectionKey;
+    if (!animationSelectionKey) return;
+    const onGroup = animationGroupTargetId !== null;
+    const target = onGroup ? animationGroupTargetId : exclusivelySelectedBlockId;
+    const matches = (step: TimelineStep | undefined) =>
+      step !== undefined && step.blockId === target && (step.targetGroup === true) === onGroup;
     const slide = slidesRef.current[activeIndexRef.current];
     const sequence = slide?.animationSequence ?? [];
     const current = selectedAnimationIndexRef.current;
-    if (current !== null && sequence[current]?.blockId === exclusivelySelectedBlockId) return;
-    const index = sequence.findIndex((step) => step.blockId === exclusivelySelectedBlockId);
+    if (current !== null && matches(sequence[current])) return;
+    const index = sequence.findIndex((step) => matches(step));
     selectedAnimationIndexRef.current = index >= 0 ? index : null;
     selectedAnimationSlideIdRef.current = index >= 0 && slide ? slide.id : null;
     setSelectedAnimationIndex(index >= 0 ? index : null);
-  }, [exclusivelySelectedBlockId]);
+  }, [animationGroupTargetId, animationSelectionKey, exclusivelySelectedBlockId]);
   useEffect(() => {
     if (
       selectedAnimationIndex !== null &&
@@ -44073,7 +44800,7 @@ export default function PresentationWindow({
             printSettingsRef.current,
             sensitivityRef.current,
             slideShowSettingsRef.current,
-            customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+            customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
           );
           try {
             const fetchedSource = await getPage(operation.source_page_id);
@@ -44114,7 +44841,7 @@ export default function PresentationWindow({
               printSettingsRef.current,
               sensitivityRef.current,
               slideShowSettingsRef.current,
-              customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+              customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
             );
             restorePresentationContent(nextContent);
             activeIndexRef.current = result.insertedIndex;
@@ -44159,19 +44886,7 @@ export default function PresentationWindow({
         })();
         return;
       }
-      const hasPresentationOperation = detail.command.operations.some(
-        (operation) =>
-          operation.op === "append_slide_block" ||
-          operation.op === "update_slide_block" ||
-          operation.op === "update_slide_table_cells" ||
-          operation.op === "update_slide_smartart_text" ||
-          operation.op === "delete_slide_block" ||
-          operation.op === "delete_slide" ||
-          operation.op === "apply_slide_effect" ||
-          operation.op === "replace_current_slide" ||
-          operation.op === "duplicate_slide",
-      );
-      if (!hasPresentationOperation) {
+      if (!presentationCommandHasWindowOperation(detail.command)) {
         notifyDocumentEditApplied({
           proposalId: detail.proposalId,
           targetPageId: detail.targetPageId,
@@ -44193,7 +44908,7 @@ export default function PresentationWindow({
         printSettingsRef.current,
         sensitivityRef.current,
         slideShowSettingsRef.current,
-        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
       );
       const result = applyPresentationPageCommandWithResult(
         previousContent as never,
@@ -44355,12 +45070,56 @@ export default function PresentationWindow({
       buildContent(
         slidesRef.current, themeRef.current, mastersRef.current, sectionsRef.current, headerFooterRef.current,
         printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current, customSlideShowsRef.current,
-        fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+        fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
       ) as Record<string, unknown>,
     writable: () => !previewMode && !autosave.readOnly && !autosave.loading,
     activeSlideIndex: () => activeIndexRef.current,
     selectedShapeIds: () => [...selectedBlockIdsRef.current],
     generation: () => deckContentGenerationRef.current,
+    
+    // registered below only with the switch on.
+    selectShapes: (shapeIds) => {
+      const slide = slidesRef.current[activeIndexRef.current];
+      const onSlide = shapeIds.filter((id) => slide?.blocks.some((block) => block.id === id));
+      if (onSlide.length === 0) return false;
+      setSelectedBlockIds(new Set(onSlide));
+      return true;
+    },
+    renameSectionAt: (startSlideId, name) => {
+      if (previewMode || autosave.readOnly || autosave.loading) return false;
+      const section = sectionsRef.current.find((candidate) => candidate.startSlideId === startSlideId);
+      if (!section || section.name === name) return false;
+      // the rail's own Rename Section path (history, room, save)
+      applyDeckSections(renameSection(sectionsRef.current, section.id, name));
+      return true;
+    },
+    setInkTool: (tool) => {
+      if (previewMode || autosave.readOnly) return;
+      if (tool === "off") {
+        setInkInteractionMode(null);
+        return;
+      }
+      // the Draw tab's own tools: a pen is the nib in Draw mode, the eraser a mode of its own
+      void 0;
+      if (tool === "eraser") {
+        setInkInteractionMode("eraser");
+        return;
+      }
+      writeInkTool(tool);
+      setInkInteractionMode("draw");
+    },
+    inkTool: () => {
+      const mode = inkInteractionModeRef.current;
+      if (mode === "eraser") return "eraser";
+      return mode === "draw" ? (inkToolRef.current ?? "pen") : "off";
+    },
+    presentFrom: (index) => {
+      if (previewMode || !Number.isInteger(index) || index < 0 || index >= slidesRef.current.length) return false;
+      activeIndexRef.current = index;
+      setActiveIndex(index);
+      enterPresentModeFromLiveSlide(false);
+      return true;
+    },
     withNewSlide: (layout, afterIndex) => {
       const inserted = slidesWithNewSlideFromLayout(
         slidesRef.current,
@@ -44376,7 +45135,7 @@ export default function PresentationWindow({
         content: buildContent(
           inserted.slides, themeRef.current, mastersRef.current, sectionsRef.current, headerFooterRef.current,
           printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current, customSlideShowsRef.current,
-          fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+          fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
         ) as Record<string, unknown>,
       };
     },
@@ -44401,6 +45160,21 @@ export default function PresentationWindow({
   // Registered once the deck's slides are in (the window's load identity):
   // a caller reads the deck, never the empty slide shown while it opens.
   const liveDeckIn = autosave.page?.id === pageId && hydratedPresentationPageId === pageId;
+  
+  const labSlideAnchorRef = useRef(labSlideAnchor);
+  // It stays on it: the deck's later loads (the room's, a remote save's) put a window on its first slide or kept
+  
+  const labSlideNow = slides[activeIndex]?.id ?? null;
+  useEffect(() => {
+    const anchor = labSlideAnchorRef.current;
+    return undefined;
+  }, [false, liveDeckIn, labSlideNow, setSelectedBlockIds]);
+  useEffect(() => {
+    return;
+  }, [false, pageId, t]);
+  useEffect(() => {
+    return undefined;
+  }, [guestMode, liveDeckIn]);
   useEffect(() => {
     if (!pageId || guestMode || !liveDeckIn) return undefined;
     return registerLiveEditor(pageId, {
@@ -44413,6 +45187,7 @@ export default function PresentationWindow({
       commit: (next, changedSlideIds) => liveAutomationRef.current.commit(next, changedSlideIds),
       selectedShapeIds: () => liveAutomationRef.current.selectedShapeIds?.() ?? [],
       generation: () => liveAutomationRef.current.generation?.() ?? 0,
+      ...({}),
     });
   }, [guestMode, liveDeckIn, pageId]);
 
@@ -44449,7 +45224,7 @@ export default function PresentationWindow({
         printSettingsRef.current,
         sensitivityRef.current,
         slideShowSettingsRef.current,
-        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+        customSlideShowsRef.current, fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
       );
       // A rewrite of plain words is undone by its words (TRIAGE 49): each
       // text back from the rewrite's words to the ones before it, carried
@@ -44540,7 +45315,7 @@ export default function PresentationWindow({
       reads.set(deckTextRead, deckTextIndex(buildContent(
         liveSlides, themeRef.current, mastersRef.current, sectionsRef.current, headerFooterRef.current,
         printSettingsRef.current, sensitivityRef.current, slideShowSettingsRef.current, customSlideShowsRef.current,
-        fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current,
+        fontFacesRef.current, viewSettingsRef.current, fontReplacementsRef.current, pageMastersRef.current,
       )));
       while (reads.size > 8) reads.delete(reads.keys().next().value as string);
       detail.respond?.({
@@ -45570,30 +46345,31 @@ export default function PresentationWindow({
       />
     </div>
   );
-  const closeAnimationPane = useCallback(() => {
-    setAnimationPaneOpen(false);
-    selectedAnimationIndexRef.current = null;
-    selectedAnimationSlideIdRef.current = null;
-    setSelectedAnimationIndex(null);
-    queueMicrotask(() =>
-      animationPaneToggleRef.current?.focus({ preventScroll: true }),
-    );
-  }, []);
-  const toggleAnimationPane = useCallback(() => {
-    setAnimationPaneOpen(true);
-  }, [false, closeAnimationPane]);
   const restoreTransitionSoundFocus = useCallback(() => {
     const target = transitionSoundReturnFocusRef.current;
     transitionSoundReturnFocusRef.current = null;
     queueMicrotask(() => target?.focus({ preventScroll: true }));
+  }, []);
+  // The same Other Sound... picker serves an animation's Effect Options >
+  // Sound (GAP 1): while it is open for one, its answer goes back to the
+  // dialog instead of onto the slide's transition.
+  const effectSoundPickRef = useRef<((sound: PresentationTransitionSound | null) => void) | null>(null);
+  const settleEffectSoundPick = useCallback((sound: PresentationTransitionSound | null) => {
+    const resolve = effectSoundPickRef.current;
+    effectSoundPickRef.current = null;
+    resolve?.(sound);
   }, []);
   const cancelTransitionSoundPicker = useCallback(() => {
     transitionSoundPickerOpenRef.current = false;
     if (transitionSoundInputRef.current) {
       transitionSoundInputRef.current.value = "";
     }
+    if (effectSoundPickRef.current) {
+      settleEffectSoundPick(null);
+      return;
+    }
     restoreTransitionSoundFocus();
-  }, [restoreTransitionSoundFocus]);
+  }, [restoreTransitionSoundFocus, settleEffectSoundPick]);
   const bindTransitionSoundInput = useFilePickerCancel(transitionSoundInputRef, cancelTransitionSoundPicker);
   useFilePickerFocusFallback(transitionSoundInputRef, transitionSoundPickerOpenRef, cancelTransitionSoundPicker);
   const onTransitionSoundFile = useCallback(
@@ -45609,6 +46385,7 @@ export default function PresentationWindow({
       if (transitionSoundBusyRef.current) return;
       transitionSoundBusyRef.current = true;
       setTransitionSoundBusy(true);
+      const forEffect = effectSoundPickRef.current !== null;
       try {
         const prepared = await preparePresentationTransitionSoundFile(file);
         const active = slidesRef.current[activeIndexRef.current];
@@ -45629,6 +46406,11 @@ export default function PresentationWindow({
           name: prepared.title,
           sizeBytes: prepared.sizeBytes,
         };
+        if (forEffect) {
+          // An animation's sound: the dialog takes it (its OK writes it).
+          settleEffectSoundPick(sound);
+          return;
+        }
         const payload: PresentationSlideTransitionSoundCommandPayload = {
           slideModelId: active?.id ?? "",
           sound,
@@ -45654,7 +46436,8 @@ export default function PresentationWindow({
               : t("presentation.transition.soundUnchanged"),
           variant: "destructive",
         });
-        restoreTransitionSoundFocus();
+        if (forEffect) settleEffectSoundPick(null);
+        else restoreTransitionSoundFocus();
       } finally {
         slideTransitionSoundPendingRef.current = null;
         transitionSoundBusyRef.current = false;
@@ -45665,6 +46448,7 @@ export default function PresentationWindow({
       autosave.page?.notebook_id,
       cancelTransitionSoundPicker,
       restoreTransitionSoundFocus,
+      settleEffectSoundPick,
       slideTransitionSoundCommand,
       t,
       toast,
@@ -45710,14 +46494,6 @@ export default function PresentationWindow({
   }, [activeSlide.id, finishTransitionPreview]);
   useEffect(() => {
     return;
-    const cancelOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      finishTransitionPreview(null.token);
-    };
-    window.addEventListener("keydown", cancelOnEscape, true);
-    return () => window.removeEventListener("keydown", cancelOnEscape, true);
   }, [finishTransitionPreview, null]);
   useEffect(
     () => () => {
@@ -45748,99 +46524,6 @@ export default function PresentationWindow({
     },
     [clearAnimationPreviewTimer],
   );
-  const previewAnimationSequenceFrom = useCallback((startIndex: number) => {
-    const liveSlides = slidesRef.current;
-    const liveIndex = Math.min(activeIndexRef.current, liveSlides.length - 1);
-    const liveSlide = liveSlides[liveIndex];
-    if (!liveSlide) return;
-    const frames = resolveTimelinePreviewFramesFrom(
-      liveSlide.animationSequence ?? [],
-      startIndex,
-    );
-    if (frames.length === 0) return;
-
-    clearAnimationPreviewTimer();
-    const firstFrame = {
-      slideModelId: liveSlide.id,
-      token: animationPreviewTokenRef.current + 1,
-      frames,
-      frameIndex: 0,
-    };
-    animationPreviewTokenRef.current = firstFrame.token;
-    animationPreviewRef.current = firstFrame;
-    setAnimationPreview(firstFrame);
-
-    const reducedMotion =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    function scheduleFrame(): void {
-      const current = animationPreviewRef.current;
-      if (!current || current.token !== firstFrame.token) return;
-      const frame = current.frames[current.frameIndex];
-      animationPreviewTimerRef.current = setTimeout(
-        advanceFrame,
-        reducedMotion ? 0 : frame.durationMs + 80,
-      );
-    }
-    function advanceFrame(): void {
-      const current = animationPreviewRef.current;
-      if (!current || current.token !== firstFrame.token) return;
-      if (current.frameIndex >= current.frames.length - 1) {
-        finishAnimationPreview(current.token);
-        return;
-      }
-      const nextFrame = {
-        ...current,
-        frameIndex: current.frameIndex + 1,
-      };
-      animationPreviewRef.current = nextFrame;
-      setAnimationPreview(nextFrame);
-      scheduleFrame();
-    }
-    scheduleFrame();
-  }, [clearAnimationPreviewTimer, finishAnimationPreview]);
-  const previewAnimations = useCallback(
-    () => previewAnimationSequenceFrom(0),
-    [previewAnimationSequenceFrom],
-  );
-  // Effect Options > Reverse Path Direction / Path: Locked or Unlocked.
-  const editAnimationMotionPath = useCallback(
-    (
-      operation: "reverse-motion-path" | "set-motion-path-lock" | "edit-motion-path",
-      locked?: boolean,
-      edited?: { path: string; ptsTypes: string },
-    ) => {
-      const liveSlide = slidesRef.current[activeIndexRef.current];
-      const index = selectedAnimationIndexRef.current;
-      const expectedStep =
-        liveSlide && index !== null ? liveSlide.animationSequence?.[index] : undefined;
-      if (
-        !liveSlide ||
-        index === null ||
-        !expectedStep ||
-        selectedAnimationSlideIdRef.current !== liveSlide.id
-      ) {
-        return;
-      }
-      const { width, height } = slideBounds(liveSlide as unknown as Record<string, unknown>);
-      const applied = animationEffectCommand.execute({
-        operation,
-        slideModelId: liveSlide.id,
-        index,
-        expectedStep: copyTimelineStep(expectedStep),
-        ...(operation === "set-motion-path-lock" ? { locked } : {}),
-        ...(operation === "edit-motion-path" ? { edited } : {}),
-        slideWidthEmu: width,
-        slideHeightEmu: height,
-      });
-      if (applied && operation === "reverse-motion-path") queueMicrotask(previewAnimations);
-    },
-    [animationEffectCommand, previewAnimations],
-  );
-  const commitAnimationMotionPathEdit = useCallback(
-    (edited: { path: string; ptsTypes: string }) => editAnimationMotionPath("edit-motion-path", undefined, edited),
-    [editAnimationMotionPath],
-  );
   useEffect(() => {
     const current = animationPreviewRef.current;
     if (current && current.slideModelId !== activeSlide.id) {
@@ -45848,16 +46531,8 @@ export default function PresentationWindow({
     }
   }, [activeSlide.id, finishAnimationPreview]);
   useEffect(() => {
-    if (!animationPreview) return;
-    const cancelOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      finishAnimationPreview(animationPreview.token);
-    };
-    window.addEventListener("keydown", cancelOnEscape, true);
-    return () => window.removeEventListener("keydown", cancelOnEscape, true);
-  }, [animationPreview, finishAnimationPreview]);
+    return;
+  }, [null, finishAnimationPreview]);
   useEffect(
     () => () => {
       clearAnimationPreviewTimer();
@@ -46618,7 +47293,21 @@ export default function PresentationWindow({
           return [key, state?.mixed ? undefined : (state?.value ?? undefined)];
         }),
       ) as Partial<RunStyle>)
-    : ribbonTextRunStyle;
+    : ((ribbonTextRunStyle ?? undefined) as unknown as RunStyle | undefined)?.scriptFaces && ribbonTextBlock
+      ? {
+          // The font box shows the face the selected words draw in (a run
+          // stating script faces, reading row 1053), as before the row.
+          ...ribbonTextRunStyle,
+          fontFamily: presentationFontBoxFace(
+            (ribbonTextRunStyle ?? undefined) as unknown as RunStyle | undefined,
+            (() => {
+              const words = presentationEditableText(ribbonTextBlock as PresentationTextBlock);
+              const range = textSelectionSnapshot && textSelectionSnapshot.blockId === ribbonTextBlock.id ? textSelectionSnapshot : null;
+              return range && range.end > range.start ? words.slice(range.start, range.end) : range ? "" : words;
+            })(),
+          ),
+        }
+      : ribbonTextRunStyle;
   const ribbonCharacterActive = (
     key: ToggleableRunStyleKey,
   ): boolean | "mixed" => {
@@ -46676,8 +47365,10 @@ export default function PresentationWindow({
   // the shape's text), so a button over part of them would lie.
   const miniToolbarPressTargetRef = useRef<EventTarget | null>(null);
   useEffect(() => {
+    // Only a press in this deck's own canvas is the drag's box (lib/window-press-target):
+    // another window's target kept here kept that window's DOM after it closed.
     const remember = (event: Event) => {
-      miniToolbarPressTargetRef.current = event.target;
+      miniToolbarPressTargetRef.current = pressTargetWithin(slideCanvasRef.current, event.target);
     };
     document.addEventListener("pointerdown", remember, true);
     document.addEventListener("mousedown", remember, true);
@@ -46821,6 +47512,10 @@ export default function PresentationWindow({
       ? placeholderListInheritance(ribbonTextBlock, activeSlide, theme)
       : undefined;
   const ribbonParagraphDisplayBlock = (() => {
+    // A title placeholder reports the line spacing its layout gives it (K9), as PowerPoint's dialog does.
+    if (ribbonTextBlock && ribbonTextBlock.type === "text" && !ribbonPlaceholderInheritance) {
+      return withPlaceholderInheritedTitleSpacing(ribbonTextBlock as PresentationTextBlock, activeSlide, theme);
+    }
     if (!ribbonTextBlock || !ribbonPlaceholderInheritance) return ribbonTextBlock;
     const block = ribbonTextBlock as PresentationTextBlock;
     const rows = placeholderInheritedParagraphs(
@@ -46830,6 +47525,8 @@ export default function PresentationWindow({
       activeSlide,
       theme,
       presentationFontSizeUnit(block),
+      // The first row's Space Before is named, though not drawn (K8).
+      "report",
     );
     return rows ? ({ ...block, paragraphs: rows } as PresentationTextBlock) : ribbonTextBlock;
   })();
@@ -47153,9 +47850,12 @@ export default function PresentationWindow({
   };
   // The spacing of the characters Home acts on (the selected ones while the
   // words are typed in); undefined when they differ.
+  // Read on what the box draws (`ribbonParagraphDisplayBlock`): an Office theme placeholder's characters carry the
+  // spacing their layout gives them (K9g: Parcel's titles 2 pt), which Home > Character Spacing and the Font dialog
+  // report as PowerPoint's do, not 0.
   const ribbonLetterSpacing = ribbonTextBlock
     ? presentationLetterSpacingAt(
-        ribbonTextBlock,
+        ribbonParagraphDisplayBlock ?? ribbonTextBlock,
         textSelectionSnapshot?.blockId === ribbonTextBlock.id ? textSelectionSnapshot : null,
       )
     : undefined;
@@ -48160,6 +48860,15 @@ export default function PresentationWindow({
       paintedPresentationLoadIdentity !== presentationLoadIdentity ||
       !presentationOfficeDataSettled);
 
+  
+  // first screen is not in -- nothing waiting for "after the first screen"
+  
+  
+  useEffect(
+    () => (undefined),
+    [guestMode, presentationFirstPaintPending],
+  );
+
   // Surface readiness (NoteEditor's contract): the deck is in, and the slide
   // on the stage has a measured box. A page waits for its first paint to be
   // released; a guest / preview surface for its seed. Reported on change only.
@@ -48186,10 +48895,26 @@ export default function PresentationWindow({
   // Home); once the deck has painted they load one by one while the browser
   // is idle, the ones a selection opens first, so the first time one is
   // opened it is already here. A pointer on a tab loads its tab at once.
+  
+  
+  // before this deck's own first slide is drawn -- its paint released, the fonts its words asked for in, a frame
+  // after (lib/presentation/first-slide-painted): a deck opened by its link released the workspace's first screen
+  // while its slide still waited for its fonts, and the idle preload fetched the Animations, Review and Slide Show
+  
+  // waits for its deck to settle as before.
+  const [firstSlideDrawnFor, setFirstSlideDrawnFor] = useState<string | null>(null);
+  const preloadAfterSlide = guestMode || surfaceMode !== "editor" ? surfaceDeckSettled : firstSlideDrawnFor === pageId;
   useEffect(() => {
-    if (!surfaceDeckSettled) return;
-    return preloadWhenIdle(PRESENTATION_DEFERRED_PARTS);
-  }, [surfaceDeckSettled]);
+    if (!preloadAfterSlide) return;
+    let stopPreload = () => {};
+    stopPreload = preloadWhenIdle(PRESENTATION_DEFERRED_PARTS);
+    return () => {
+      stopPreload();
+    };
+  }, [preloadAfterSlide]);
+  useEffect(() => {
+    return undefined;
+  }, [false]);
   const surfaceSlideCount = slides.length;
   const surfaceReadinessObserved = Boolean(onSurfaceReadinessChange);
   useEffect(() => {
@@ -48246,6 +48971,7 @@ export default function PresentationWindow({
     if (firstSlidePaintedForRef.current === pageId) return;
     return announceFirstSlidePainted({ pageId, slideIndex: activeIndex }, () => {
       firstSlidePaintedForRef.current = pageId;
+      setFirstSlideDrawnFor(pageId);
     });
   }, [activeIndex, guestMode, pageId, surfaceDeckSettled, surfaceMode]);
   // A preview is read, not edited: of the keyboard only moving through the
@@ -48309,11 +49035,17 @@ export default function PresentationWindow({
     const activeThumbnailButton = activeThumbnail?.closest<HTMLElement>(
       '[data-testid="presentation-slide-tab"]',
     );
+    
+    // thumbnail rail -- its first paint is the slide on the stage alone. With
+    // the rail's thumbnail awaited it never came, and the mount stayed under
+    
+    const stageAlone = false;
     if (
       !root ||
       !canvas ||
-      !activeThumbnail ||
-      activeThumbnailButton?.dataset.slideId !== activeSlide.id
+      (!stageAlone &&
+        (!activeThumbnail ||
+          activeThumbnailButton?.dataset.slideId !== activeSlide.id))
     ) {
       return;
     }
@@ -48326,11 +49058,15 @@ export default function PresentationWindow({
         rootRef.current !== root ||
         slideCanvasRef.current !== canvas ||
         !root.isConnected ||
-        !canvas.isConnected ||
-        !activeThumbnail.isConnected
+        !canvas.isConnected
       ) {
         return false;
       }
+      if (stageAlone) {
+        const stageRect = canvas.getBoundingClientRect();
+        return stageRect.width > 0 && stageRect.height > 0;
+      }
+      if (!activeThumbnail || !activeThumbnail.isConnected) return false;
       const currentThumbnail = root.querySelector<HTMLElement>(
         '[data-testid="presentation-slide-tab"][aria-current="true"] .presentation-window__thumb-mini',
       );
@@ -48368,7 +49104,7 @@ export default function PresentationWindow({
         ? null
         : new ResizeObserver(scheduleRelease);
     observer?.observe(canvas);
-    observer?.observe(activeThumbnail);
+    if (activeThumbnail && !stageAlone) observer?.observe(activeThumbnail);
     scheduleRelease();
     return () => {
       cancelled = true;
@@ -48379,6 +49115,7 @@ export default function PresentationWindow({
     activeSlide.id,
     autosave.loading,
     guestMode,
+    false,
     paintedPresentationLoadIdentity,
     presentationLoadIdentity,
   ]);
@@ -48454,6 +49191,8 @@ export default function PresentationWindow({
     deleteBlock,
     editSmartArtShapeText,
     fillContentPlaceholder,
+    fillPlaceholderWithFile,
+    pasteCopiedPictureIntoPlaceholder,
     followImportedRichTextSelection,
     handleBlockKeyDown,
     handleFindRevealedKey,
@@ -49486,6 +50225,8 @@ export default function PresentationWindow({
         include_hidden: printSettingsRef.current?.printHiddenSlides !== false,
         embedded_fonts: embeddedFonts,
         now_ms: Date.now(),
+        // The reader's language: an automatic date stating none prints in it (as PowerPoint's, the machine's).
+        viewer_locale: locale,
       });
       if (printed === "dialog") return;
       // A reader prints the saved deck; a writer's unsaved edits save first
@@ -49937,12 +50678,6 @@ export default function PresentationWindow({
       setCommentComposerOpen(true);
     },
   });
-  // Add Animation: the Animations tab's effect strip, with the Animation pane
-  // in front, is where the deck adds one (PowerPoint's gallery flyout).
-  const openAddAnimationFromContextMenu = () => {
-    void 0;
-    toggleAnimationPane();
-  };
   // Cut / Copy on the words being edited: the text block's own clipboard
   // command where the deck tracks the words (a text box), else the browser's
   // on the surface the press landed on (a shape's editor, a table cell), the
@@ -50178,10 +50913,20 @@ export default function PresentationWindow({
       },
     ],
   });
-  /** The empty slide (PPT-C001 C002): Cut · Copy · Paste | New Slide ·
-   *  Duplicate Slide · Delete Slide | Hide Slide | Layout ▸ | Ruler · Grid and
-   *  Guides ▸ · Zoom… | Format Background… | Slide Show | New Comment. */
-  const canvasContextMenuEntries = (): PointerContextMenuEntry[] =>
+  
+  // window: its address (minted as one commit, as "Copy link" does) is handed
+  // to that document as a dropped object, and the document asks how to place it.
+  dropSlideOutsideRef.current = ({ ids, clientX, clientY }) => {
+    return;
+  };
+  const objectGraphContextMenuEntries = (blockId?: string): PointerContextMenuEntry[] => {
+    return [];
+  };
+  const canvasContextMenuEntries = (): PointerContextMenuEntry[] => [
+    ...baseCanvasContextMenuEntries(),
+    ...objectGraphContextMenuEntries(),
+  ];
+  const baseCanvasContextMenuEntries = (): PointerContextMenuEntry[] =>
     buildCanvasContextMenuEntries({
       t,
       openBackgroundPane,
@@ -50383,6 +51128,8 @@ export default function PresentationWindow({
         testId: "presentation-context-proofing-language",
         onSelect: () => openProofingLanguageDialog(proofingLanguageReturnFocusRef.current),
       },
+      
+      ...objectGraphContextMenuEntries([...selectedBlockIdsRef.current][0] ?? undefined),
     ];
   };
   /** A table cell (PPT-C009): Cut · Copy · Paste | Bullets ▸ · Numbering ▸ |
@@ -50694,7 +51441,11 @@ export default function PresentationWindow({
     }
     return commands;
   };
-  const objectContextMenuEntries = (blockId: string): PointerContextMenuEntry[] =>
+  const objectContextMenuEntries = (blockId: string): PointerContextMenuEntry[] => [
+    ...baseObjectContextMenuEntries(blockId),
+    ...objectGraphContextMenuEntries(blockId),
+  ];
+  const baseObjectContextMenuEntries = (blockId: string): PointerContextMenuEntry[] =>
     buildObjectContextMenuEntries({
       t,
       pictureReplaceBusy,
@@ -50810,6 +51561,130 @@ export default function PresentationWindow({
       {oversizedImport ? (
         <OfficePartsOversizedImportNotice pageId={pageId} preview={oversizedImport} />
       ) : null}
+      {deckFirstPartFollowing ? (
+        <WindowNotice
+          title={t("presentation.deckParts.firstPartRewrittenTitle")}
+          label={t("presentation.deckParts.firstPartRewrittenTitle")}
+          description={t("presentation.deckParts.firstPartFollowing")}
+          scopeKey={`${pageId}:deck-first-part-following`}
+          autoOpen
+          passive
+          testId="presentation-first-part-following"
+        >
+          <div role="status" aria-live="polite">{t("presentation.deckParts.firstPartFollowing")}</div>
+        </WindowNotice>
+      ) : null}
+      {deckFirstPartRewritten ? (
+        <WindowNotice
+          title={t("presentation.deckParts.firstPartRewrittenTitle")}
+          label={t("presentation.deckParts.firstPartRewrittenTitle")}
+          description={t("presentation.deckParts.firstPartRewrittenBody")}
+          scopeKey={`${pageId}:deck-first-part-rewritten`}
+          autoOpen
+          passive
+          testId="presentation-first-part-rewritten-notice"
+        >
+          <div role="status">
+            <button type="button" className={windowNoticeStyles.action} onClick={showDeckFirstPartRewrite}
+              data-testid="presentation-first-part-rewritten-show">
+              {t("presentation.deckParts.firstPartRewrittenShow")}
+            </button>
+            <button type="button" className={windowNoticeStyles.action} onClick={() => setDeckFirstPartRewritten(false)}
+              data-testid="presentation-first-part-rewritten-keep">
+              {t("presentation.deckParts.firstPartRewrittenKeep")}
+            </button>
+          </div>
+        </WindowNotice>
+      ) : null}
+      {deckModifyLocked ? (
+        <WindowNotice
+          title={t("presentation.protect.modifyTitle")}
+          label={t("presentation.protect.modifyTitle")}
+          description={t("presentation.protect.modifyBody")}
+          scopeKey={`${pageId}:password-to-modify`}
+          autoOpen
+          // A message bar, as PowerPoint's: in the window's corner, holding neither the window nor the keyboard --
+          // the password dialog Enter Password opens stays reachable (as a centred report it covered its buttons).
+          passive
+          testId="presentation-modify-password-notice"
+        >
+          <div role="status">
+            <button type="button" className={windowNoticeStyles.action} onClick={() => void enterDeckModifyPassword()}
+              data-testid="presentation-modify-password-enter">
+              {t("presentation.protect.modifyEnter")}
+            </button>
+          </div>
+        </WindowNotice>
+      ) : null}
+      {deckProtectMarks.final === true ? (
+        <WindowNotice
+          title={t("presentation.protect.finalTitle")}
+          label={t("presentation.protect.finalTitle")}
+          description={t("presentation.protect.finalBody")}
+          scopeKey={`${pageId}:marked-final`}
+          autoOpen
+          // A message bar, as PowerPoint's: in the window's corner, holding neither the window nor the keyboard --
+          // the password dialog Enter Password opens stays reachable (as a centred report it covered its buttons).
+          passive
+          testId="presentation-marked-final-notice"
+        >
+          <div role="status">
+            <button type="button" className={windowNoticeStyles.action} onClick={editFinalDeckAnyway}
+              data-testid="presentation-marked-final-edit-anyway">
+              {t("presentation.protect.editAnyway")}
+            </button>
+          </div>
+        </WindowNotice>
+      ) : deckProtectMarks.readOnlyRecommended === true && !readOnlyRecommendedDismissed ? (
+        <WindowNotice
+          title={t("presentation.protect.readOnlyTitle")}
+          label={t("presentation.protect.readOnlyTitle")}
+          description={t("presentation.protect.readOnlyBody")}
+          scopeKey={`${pageId}:read-only-recommended`}
+          autoOpen
+          // A message bar, as PowerPoint's: in the window's corner, holding neither the window nor the keyboard --
+          // the password dialog Enter Password opens stays reachable (as a centred report it covered its buttons).
+          passive
+          testId="presentation-read-only-recommended-notice"
+        >
+          <div role="status">
+            <button type="button" className={windowNoticeStyles.action} onClick={() => setReadOnlyRecommendedDismissed(true)}
+              data-testid="presentation-read-only-edit-anyway">
+              {t("presentation.protect.editAnyway")}
+            </button>
+          </div>
+        </WindowNotice>
+      ) : null}
+      {deckPropertiesSeedOpen ? (
+        <OfficeDocumentPropertiesDialog
+          open
+          documentName={title || t("pages.presentation")}
+          fields={DECK_PROPERTY_FIELDS}
+          initial={deckPropertiesSeedOpen}
+          initialCustomProperties={deckDocumentPropertiesRef.current.custom as readonly CustomProperty[]}
+          isHiddenCustomProperty={deckCustomPropertyHidden}
+          descriptionKey="presentation.documentPropertiesDescription"
+          canEdit={!autosave.readOnly && !previewMode}
+          onApply={applyDeckProperties}
+          onCancel={() => setDeckPropertiesSeedOpen(null)}
+        />
+      ) : null}
+      {/* A damaged file the import repaired to open: PowerPoint tells the
+          person who opens it; here the one who imported it is told, once
+          (the workbook's dialog, with the deck's words). A reader is not. */}
+      {deckImportRepairs.repairs.length > 0 && !previewMode && deckImportRepairs.importedBy !== null &&
+      currentCommentActor?.id === deckImportRepairs.importedBy ? (
+        <ImportRepairDialog
+          pageId={pageId}
+          repairs={deckImportRepairs.repairs}
+          title={t("presentation.importRepair.title", { name: title || t("pages.defaultPresentationTitle") })}
+          body={t("presentation.importRepair.body")}
+          closeLabel={t("presentation.importRepair.close")}
+          actionLabel={(action) => t(`importStatus.repairAction.${action}`)}
+          controlId="presentation-import-repairs"
+        />
+      ) : null}
+      {null}
       <ConfirmDialog
         open={deckReimportAsk !== null}
         title={t("presentation.deckParts.reimportConfirmTitle", {
@@ -50822,6 +51697,56 @@ export default function PresentationWindow({
         onConfirm={confirmDeckReimport}
         onCancel={() => setDeckReimportAsk(null)}
       />
+      {deckRefillJobId && (deckPartsSnapshot.failedParts.length > 0 || deckPartsSnapshot.pendingSlides > 0) ? (
+        // The file never finished uploading: a message bar on the window, on
+        // whichever slide is shown -- not only at the failed part's stubs or
+        
+        <WindowNotice
+          title={t("presentation.deckParts.sourceMissingNotice")}
+          label={t("presentation.deckParts.sourceMissingNotice")}
+          description={t("presentation.deckParts.sourceMissingNoticeBody")}
+          scopeKey={`${pageId}:deck-source-missing:${deckRefillJobId}`}
+          autoOpen
+          passive
+          testId="presentation-deck-source-missing-notice"
+        >
+          <div role="status">
+            <button type="button" className={windowNoticeStyles.action}
+              disabled={autosave.readOnly || deckRefilling}
+              onClick={() => deckRefillInputRef.current?.click()}
+              data-testid="presentation-deck-source-missing-choose">
+              {t("presentation.deckParts.sourceMissingAction")}
+            </button>
+          </div>
+        </WindowNotice>
+      ) : null}
+      {autosave.readOnlyReason === "missing" && deckPartsSnapshot.active && deckPartsSnapshot.pendingSlides > 0 ? (
+        // The page went while its slides were still being read: the import
+        // was given back (the file's upload failed before anyone edited it)
+        // and the server removed the page. Said as that, not as a bare
+        
+        <WindowNotice
+          title={t("presentation.deckParts.importCancelledTitle")}
+          label={t("presentation.deckParts.importCancelledTitle")}
+          description={t("presentation.deckParts.importCancelledBody")}
+          scopeKey={`${pageId}:deck-import-cancelled`}
+          autoOpen
+          passive
+          testId="presentation-deck-import-cancelled-notice"
+        >
+          {null}
+        </WindowNotice>
+      ) : null}
+      {deckRefillJobId ? (
+        <input
+          ref={deckRefillInputRef}
+          type="file"
+          accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          hidden
+          data-testid="presentation-deck-refill-input"
+          onChange={onDeckRefillFile}
+        />
+      ) : null}
       {deckResilience.sessionHeld || deckResilience.accountChanged ? (
         <WindowNotice
           title={t("pages.signedOut.title")}
@@ -50867,7 +51792,8 @@ export default function PresentationWindow({
             toast({ title: t("pages.recoveredCopy.restoreFailed"), variant: "destructive" });
             return;
           }
-          const restored = deckWithRecoveredSlides(live, entries, () => crypto.randomUUID());
+          const copiedIds: string[] = [];
+          const restored = deckWithRecoveredSlides(live, entries, () => crypto.randomUUID(), (id) => copiedIds.push(id));
           if (!restored) {
             toast({ title: t("pages.recoveredCopy.restoreFailed"), variant: "destructive" });
             return;
@@ -50886,6 +51812,8 @@ export default function PresentationWindow({
           // Theme, masters and the like cannot be kept twice: what someone
           // changed since stays, and the member is told.
           if (fields.changedSince.length > 0) toast({ title: t("pages.recoveredCopy.deckChangedSince") });
+          // Kept as a copy beside what was saved meanwhile: said where it is, until it is visited or taken away.
+          setRestoreClash(copiedIds.length > 0 ? { pageId, slideIds: copiedIds } : null);
           deckResilience.copyRestored(copy);
           } },
           { id: "delete", label: t("pages.recoveredCopy.delete"), run: (copy) => deckResilience.forgetCopy(copy) },
@@ -51014,7 +51942,7 @@ export default function PresentationWindow({
         onOverwrite={() => void autosave.overwriteRemote()}
         onSaveCopy={() => void autosave.saveConflictAsCopy()}
       />
-      {chromeHidden ? null : (
+      {statusBarsHidden ? null : (
         <PresentationDeckStatusBar
           deck={{
             slides,
@@ -51031,6 +51959,7 @@ export default function PresentationWindow({
           pageId={pageId}
           notebookId={autosave.page?.notebook_id}
           pageType="presentation"
+          onFileWriteLost={setFileWriteLost}
           // "Go to" on a declined change: the slide, and the block on it the
           // change names (as the compatibility checker's Find).
           onLocate={(target) => {
@@ -51209,7 +52138,17 @@ export default function PresentationWindow({
             tabs={visibleRibbonTabs}
             trailing={
                 <OfficeEditorActionRail
-                  leading={<>{ribbonPrintButton}{ribbonPrintSettingsButton}{ribbonExportMenu}{versionHistoryAvailable ? (
+                  leading={<>{ribbonPrintButton}{ribbonPrintSettingsButton}{ribbonExportMenu}{guestMode ? null : (
+                    // File > Info > Properties: the file's commands are this row (Docs' rail button, Word for
+                    // Mac's File > Properties); PowerPoint opens the dialog from File > Info > Properties.
+                    <OfficeRailButton
+                      label={t("toolbar.documentPropertiesLabel")}
+                      icon={<OfficeSemanticIcon semanticId="status.info" size={18} />}
+                      pressed={deckPropertiesSeedOpen !== null}
+                      onClick={openDeckProperties}
+                      testId="presentation-ribbon-document-properties"
+                    />
+                  )}{versionHistoryAvailable ? (
                     <OfficeRailButton
                       label={t("toolbar.versionHistory")}
                       icon={<OfficeSemanticIcon semanticId="file.versionHistory" size={18} />}
@@ -51245,18 +52184,36 @@ export default function PresentationWindow({
                     // A save the hook has been sending again for minutes
                     // (saveGuarantee "held"): the edits are kept here while it
                     // reconnects -- said gently, never as a failure.
-                    status: guestMode ? "unsaved" : deckShowsSynced ? "synced"
+                    // The room's edit on the first slides the import rewrote
+                    // is kept as a version, not in the page: said, never "Saved".
+                    status: guestMode ? "unsaved" : (deckWordsAside || deckFirstSlidesAsideStands) && deckSaveStatus === "saved" ? "unsaved" : deckShowsSynced ? "synced"
                       : autosave.notConnected || autosave.guaranteedRetrying === "held" ? "offline"
-                      : autosave.error && autosave.saveStatus === "unsaved" ? "error" : deckSaveStatus,
-                    statusLabel: guestMode ? t("pages.unsaved") : deckShowsSynced ? t("pages.synced")
+                      : (autosave.error && autosave.saveStatus === "unsaved") || fileWriteLostStands ? "error" : deckSaveStatus,
+                    statusLabel: guestMode ? t("pages.unsaved")
+                      : deckWordsAside && deckSaveStatus === "saved" ? t("pages.unsavedChangesAside")
+                      : deckFirstSlidesAsideStands && deckSaveStatus === "saved" ? t("pages.changesKeptAsVersion") : deckShowsSynced ? t("pages.synced")
                       : autosave.notConnected ? t("pages.notConnectedKeptOnDevice")
                       // The server keeps a copy too (SAVE-GUARANTEE S2): said.
                       : autosave.guaranteedRetrying === "held"
                         ? t(autosave.serverBackupHoldId ? "pages.heldRecoverableCopy" : "pages.savedOnDeviceReconnecting")
+                      : fileWriteLostStands ? t("toolbar.exportDeclinedTitle")
                       : t(`pages.${deckSaveStatus}` as "pages.saving"),
                     // The server's recoverable copy, and the way to it: the
                     // version history lists it, to open or download.
-                    note: !guestMode && autosave.guaranteedRetrying === "held" && autosave.serverBackupHoldId ? {
+                    // The three that can hold at once, in their order (deckMessageBarNote); then the rest.
+                    note: deckMessageBarNote({
+                      cannotSave: deckCannotSave.note,
+                      firstSlidesAside: deckFirstSlidesAsideStands && {
+                        label: t("importStatus.firstSlidesChangeSetAside"),
+                        testId: "presentation-first-slides-change-aside-note",
+                        action: {
+                          label: t("pages.heldRecoverableCopyView"),
+                          testId: "presentation-first-slides-change-aside-view",
+                          onClick: viewDeckFirstSlidesAside,
+                        },
+                      },
+                      restoreClash: restoreClashNote,
+                    }, !guestMode && autosave.guaranteedRetrying === "held" && autosave.serverBackupHoldId ? {
                       label: t("pages.heldRecoverableCopyNote"),
                       testId: "presentation-held-copy-note",
                       action: {
@@ -51267,7 +52224,37 @@ export default function PresentationWindow({
                           taskPaneDock.bringForward("versionHistory");
                         },
                       },
-                    } : undefined,
+                    // A copy the server would not write and the page cannot
+                    // make: why, and the way out -- remove the copy, save the
+                    // rest (takeNativeCopyRefusal).
+                    } : nativeCopyRefusalStands ? {
+                      label: t("pages.presentationCopySaveRejectedKept"),
+                      testId: "presentation-copy-refused-note",
+                      intent: "error",
+                      action: {
+                        label: t("presentation.copySaveRefusedDiscard"),
+                        testId: "presentation-copy-refused-discard",
+                        onClick: discardRefusedNativeCopies,
+                      },
+                    } : roomFoldRefusalStands ? {
+                      label: t("pages.nativeWholeWriteRefusedKept"),
+                      testId: "presentation-room-write-refused-note",
+                      intent: "error",
+                      action: {
+                        label: t("pages.save"),
+                        testId: "presentation-room-write-refused-retry",
+                        onClick: saveNow,
+                      },
+                    // The page has the change, its file does not.
+                    } : fileWriteLostStands ? {
+                      label: t("importStatus.fileWriteLostDeck"),
+                      testId: "presentation-file-write-lost-note",
+                      action: {
+                        label: t("toolbar.exportDeclinedRebuild"),
+                        testId: "presentation-file-write-lost-download",
+                        onClick: () => void runServerExport("pptx"),
+                      },
+                    } : undefined),
                     failureReason: !guestMode && autosave.error ? autosave.error : undefined,
                     failureTestId: "presentation-save-failure-reason",
                     statusDetail: packageWriteStatus ?? undefined,
@@ -51821,6 +52808,7 @@ export default function PresentationWindow({
           </p>
         ) : null}
       </OfficeDialogShell>
+      {null}
       {iconGalleryOpen ? (
         <Suspense fallback={null}>
           <OfficeIconGalleryDialog
@@ -52105,7 +53093,11 @@ export default function PresentationWindow({
           immersiveReaderTriggerRef.current ?? slideCanvasRef.current
         }
       /></Suspense> : null}
+      { }
+      {null}
       <PresentationAuthoringRegion key={`workspace-${pageId}`} frozen={presentMode} render={() => (<>
+      { }
+      {null}
       <div
         ref={setPaneWorkspace}
         className={`presentation-window__body ${presentationChrome.workspace}`}
@@ -52134,8 +53126,41 @@ export default function PresentationWindow({
               .join(",")}{outline:2px solid var(--ppt-accent,#2563eb);outline-offset:2px;}`}
           </style>
         ) : null}
+        <SlideMiniaturesReleasedContext.Provider value={drawingReleased}>
+        {peerOccupancyCss ? <style data-testid="presentation-peer-occupancy">{peerOccupancyCss}</style> : null}
+        {peerHoldHint && typeof document !== "undefined"
+          ? createPortal(
+              <div
+                key={peerHoldHint.key}
+                role="status"
+                data-testid="presentation-peer-hold-hint"
+                data-taken={peerHoldHint.taken ? "true" : undefined}
+                style={{
+                  position: "fixed",
+                  left: peerHoldHint.x + 12,
+                  top: Math.max(8, peerHoldHint.y - 34),
+                  zIndex: 2147483000,
+                  background: peerHoldHint.color,
+                  color: "#ffffff",
+                  borderRadius: 6,
+                  padding: "4px 9px",
+                  font: "600 12px/1.4 -apple-system, BlinkMacSystemFont, sans-serif",
+                  boxShadow: "0 2px 8px rgba(0, 0, 0, 0.22)",
+                  pointerEvents: "none",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {peerHoldHint.taken
+                  ? t("collab.peerTookOver", { name: peerHoldHint.name })
+                  : t("collab.peerHolding", { name: peerHoldHint.name })}
+              </div>,
+              document.body,
+            )
+          : null}
         <PresentationThumbnailRail
           ctl={{
+            peersBySlide,
+            jumpToPeerSlide,
             t,
             preview: previewMode,
             // A prepared SmartArt is the file's own until it changes.
@@ -52189,6 +53214,7 @@ export default function PresentationWindow({
             deckKeptCopies,
           }}
         />
+        </SlideMiniaturesReleasedContext.Provider>
         <main
           className={
             inspectorBlock && formatPaneOpen
@@ -52255,6 +53281,7 @@ export default function PresentationWindow({
               />
             </div>
           ) : null}
+          {null}
           {viewMode === "notes" ? (
             <div
               data-presentation-view-layer="notes"
@@ -52264,35 +53291,114 @@ export default function PresentationWindow({
               <div
                 className={`${presentationChrome.notesPageSheet} office-page-enter`}
                 data-testid="presentation-notes-page-sheet"
+                data-notes-master-laid={notesPageLayout ? "true" : undefined}
+                style={notesPageLayout?.sheet}
+                onContextMenu={(event) => {
+                  // The notes box keeps the text menu; the page around it offers Notes Layout, as PowerPoint's.
+                  if ((event.target as HTMLElement).closest("textarea")) return;
+                  event.preventDefault();
+                  setNotesPageMenu({ x: event.clientX, y: event.clientY });
+                }}
               >
-                <div className={presentationChrome.notesPageSlide}>
-                  <PresentationSlideView
-                    slide={activeSlide}
-                    theme={theme}
-                    masters={masters}
-                  />
-                </div>
+                {notesPageLayout?.slide === null ? null : notesPageLayout ? (
+                  // The slide fitted whole in the page's slide image frame, centred, as PowerPoint scales it into
+                  // its placeholder (a 16:9 slide in a 4:3 frame is letterboxed, not drawn from the frame's top).
+                  <div
+                    data-notes-slide-frame
+                    style={{ ...notesPageLayout.slide, display: "flex", alignItems: "center", justifyContent: "center", containerType: "size" }}
+                  >
+                    <div
+                      className={presentationChrome.notesPageSlide}
+                      style={{
+                        aspectRatio: `${activeSlideBounds.width} / ${activeSlideBounds.height}`,
+                        width: `min(100cqw, calc(100cqh * ${activeSlideBounds.width / Math.max(1, activeSlideBounds.height)}))`,
+                      }}
+                    >
+                      <PresentationSlideView
+                        slide={activeSlide}
+                        theme={theme}
+                        masters={masters}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className={presentationChrome.notesPageSlide}>
+                    <PresentationSlideView
+                      slide={activeSlide}
+                      theme={theme}
+                      masters={masters}
+                    />
+                  </div>
+                )}
                 <label
-                  className={presentationChrome.notesPageLabel}
+                  className={notesPageLayout ? "sr-only" : presentationChrome.notesPageLabel}
                   htmlFor="presentation-notes-page-input"
                 >
                   {t("presentation.speakerNotes")}
                 </label>
-                <textarea
-                  id="presentation-notes-page-input"
-                  className={presentationChrome.notesPageInput}
-                  data-testid="presentation-notes-page-input"
-                  value={
-                    typeof activeSlide.notes === "string"
-                      ? activeSlide.notes
-                      : ""
-                  }
-                  onChange={(event) =>
-                    updateActiveSlide({ notes: event.target.value })
-                  }
-                  placeholder={t("presentation.speakerNotesPlaceholder")}
-                />
+                {notesPageLayout?.body === null ? null : (
+                  <textarea
+                    id="presentation-notes-page-input"
+                    className={presentationChrome.notesPageInput}
+                    style={notesPageLayout?.body}
+                    data-testid="presentation-notes-page-input"
+                    value={
+                      typeof activeSlide.notes === "string"
+                        ? activeSlide.notes
+                        : ""
+                    }
+                    onChange={(event) =>
+                      updateActiveSlide({ notes: event.target.value })
+                    }
+                    placeholder={t("presentation.speakerNotesPlaceholder")}
+                  />
+                )}
               </div>
+              {notesPageMenu ? (
+                <PointerContextMenu
+                  x={notesPageMenu.x}
+                  y={notesPageMenu.y}
+                  label={t("presentation.notesLayout.title")}
+                  entries={[
+                    {
+                      id: "notes-layout",
+                      label: t("presentation.notesLayout.menu"),
+                      testId: "presentation-notes-page-menu-notes-layout",
+                      disabled: !notesLayoutAvailable,
+                      disabledReason: notesLayoutAvailable ? undefined : t("presentation.notesLayout.unavailable"),
+                      onSelect: () => setNotesLayoutDialogOpen(true),
+                    },
+                  ]}
+                  onClose={() => setNotesPageMenu(null)}
+                  testId="presentation-notes-page-menu"
+                />
+              ) : null}
+              {notesLayoutDialogOpen ? (
+                <PresentationNotesLayoutDialog
+                  labels={{
+                    title: t("presentation.notesLayout.title"),
+                    reapplyMaster: t("presentation.notesLayout.reapplyMaster"),
+                    slideImage: t("presentation.handoutNotesMaster.slideImage"),
+                    body: t("presentation.handoutNotesMaster.body"),
+                    bodyWarning: t("presentation.notesLayout.bodyWarning"),
+                    ok: t("presentation.columnsDialog.ok"),
+                    cancel: t("common.cancel"),
+                  }}
+                  slideImageOn={notesPageLayout?.slide !== null}
+                  bodyOn={notesPageLayout?.body !== null}
+                  hasNotes={typeof activeSlide.notes === "string" && activeSlide.notes.length > 0}
+                  onApply={(choice) => {
+                    setNotesLayoutDialogOpen(false);
+                    const live = slidesRef.current;
+                    const at = activeIndexRef.current;
+                    const slide = live[at];
+                    if (!slide || !notesLayoutAvailable) return;
+                    const next = slideWithNotesLayout(slide as SlideModel & { notesLayout?: unknown }, choice);
+                    if (next !== slide) commitSlides(live.map((entry, index) => (index === at ? next : entry)));
+                  }}
+                  onCancel={() => setNotesLayoutDialogOpen(false)}
+                />
+              ) : null}
             </div>
           ) : null}
           {null}
@@ -52806,13 +53912,15 @@ export default function PresentationWindow({
               // which slide they are on. `tabIndex={-1}` keeps it OUT of the tab
               // order (its blocks own the roving tab stops) while still allowing
               // programmatic focus (Esc / post-delete returns focus here).
+              // A slide with no object the keyboard may reach (a master's
+              // graphics alone) is the stop itself.
               role="group"
               aria-label={t("presentation.slideCanvasLabel", {
                 index: activeIndex + 1,
                 total: Math.max(1, slideCount),
                 title: activeSlide.title || t("presentation.untitledSlide"),
               })}
-              tabIndex={-1}
+              tabIndex={rovingBlockId === null ? 0 : -1}
               data-testid="presentation-slide-canvas"
               data-slide-number={activeIndex + 1}
               // A deck held as parts: a slide whose part is not here (or not
@@ -52890,7 +53998,10 @@ export default function PresentationWindow({
                 if (tableBorderPenModeRef.current === "draw") beginDrawTableGesture(event);
                 else beginEditInkGesture(event);
               }}
-              onMouseDownCapture={swallowInkReleaseClick}
+              onMouseDownCapture={(event) => {
+                noteCanvasPress(event);
+                swallowInkReleaseClick(event);
+              }}
               onMouseUpCapture={swallowInkReleaseClick}
               onClickCapture={(event) => {
                 if (swallowInkReleaseClick(event)) return;
@@ -53136,7 +54247,7 @@ export default function PresentationWindow({
                 height={activeSlideBounds.height}
               />
             ) : null}
-            {inkLassoView && !inkPreview ? (
+            {inkLassoView && true ? (
               <OfficeInkLassoSelection
                 space={activeSlideBounds}
                 box={inkLassoView.box}
@@ -53194,13 +54305,13 @@ export default function PresentationWindow({
               testId="presentation-peer-ink"
             />
             {null}
-            {animationPreview?.slideModelId === activeSlide.id ? (
+            {null?.slideModelId === activeSlide.id ? (
               <div
-                key={`animation-preview-backdrop-${animationPreview.token}`}
+                key={`animation-preview-backdrop-${null.token}`}
                 aria-hidden="true"
                 data-testid="presentation-animation-preview-backdrop"
-                data-animation-preview-slide-id={animationPreview.slideModelId}
-                data-animation-preview-token={animationPreview.token}
+                data-animation-preview-slide-id={null.slideModelId}
+                data-animation-preview-token={null.token}
                 data-animation-preview-underlay="masked"
                 style={{
                   ...(activeSlideStyle ?? {}),
@@ -53213,16 +54324,16 @@ export default function PresentationWindow({
                 }}
               />
             ) : null}
-            {animationPreview?.slideModelId === activeSlide.id ? (
+            {null?.slideModelId === activeSlide.id ? (
               <div
-                key={`${animationPreview.token}-${animationPreview.frameIndex}`}
+                key={`${null.token}-${null.frameIndex}`}
                 aria-hidden="true"
                 data-testid="presentation-animation-preview-layer"
-                data-animation-preview-slide-id={animationPreview.slideModelId}
-                data-animation-preview-token={animationPreview.token}
-                data-animation-preview-frame={animationPreview.frameIndex}
+                data-animation-preview-slide-id={null.slideModelId}
+                data-animation-preview-token={null.token}
+                data-animation-preview-frame={null.frameIndex}
                 data-animation-preview-revealed-groups={
-                  animationPreview.frames[animationPreview.frameIndex]
+                  null.frames[null.frameIndex]
                     .revealedGroups
                 }
                 style={{
@@ -53234,11 +54345,11 @@ export default function PresentationWindow({
                 }}
               >
                 <PresentationSlideView
-                  slide={activeSlide}
+                  slide={reducedMotion ? reducedMotionSlide(activeSlide) : activeSlide}
                   theme={theme}
                   masters={masters}
                   revealedGroups={
-                    animationPreview.frames[animationPreview.frameIndex]
+                    null.frames[null.frameIndex]
                       .revealedGroups
                   }
                   staticMedia
@@ -53370,7 +54481,7 @@ export default function PresentationWindow({
                   zIndex: 0,
                 }}
               >
-                {presentationInPaintOrder(inheritedMasterBlocks).map(({ block, index: blockIndex }) => (
+                {presentationInPaintOrder(drawingReleased ? [] : inheritedMasterBlocks).map(({ block, index: blockIndex }) => (
                   <PresentationBlockView
                     key={`${block.id}:${blockIndex}`}
                     block={block}
@@ -53621,7 +54732,7 @@ export default function PresentationWindow({
                 }
                 return null;
               };
-              return paintedCanvasBlocks.map(({ block, index: blockIndex }) => {
+              return (drawingReleased ? [] : paintedCanvasBlocks).map(({ block, index: blockIndex }) => {
                 // Selection Pane hide: a hidden block is not painted on the edit
                 // canvas (still in the deck + listed in the pane). Mirrors the
                 // present-mode + marquee gating so a hidden object disappears
@@ -54002,6 +55113,7 @@ export default function PresentationWindow({
                   slideRailMenuCanCopyLink,
                   contextMenuNewCommentShortcut,
                   slideRailMenuIcon,
+                  ...({}),
                 }}
               />
             </DropdownMenu>
@@ -54018,9 +55130,14 @@ export default function PresentationWindow({
               x={blockContextMenu.x}
               y={blockContextMenu.y}
               label={t("presentation.contextMenu.menu.tableCell")}
-              entries={tableCellContextMenuEntries(
-                blockContextMenu.textEditing?.hasSelection ?? false,
-              )}
+              entries={[
+                ...tableCellContextMenuEntries(
+                  blockContextMenu.textEditing?.hasSelection ?? false,
+                ),
+                
+                // the table's link and "Link to data…" are at the end here too
+                ...objectGraphContextMenuEntries(blockContextMenu.blockId),
+              ]}
               onClose={() => setBlockContextMenu(null)}
               testId="presentation-context-menu"
             />
@@ -54047,6 +55164,9 @@ export default function PresentationWindow({
               testIdPrefix="presentation-chart-context-menu"
               onClose={() => setBlockContextMenu(null)}
               commands={presentationChartContextCommands(contextMenuChartBlock)}
+              
+              // own menu carries the object's link and "Link to data…" too
+              {...({})}
             />
           ) : blockContextMenu?.blockId &&
           (presentationSmartArtDiagram || presentationSmartArtPreserved) &&
@@ -54082,6 +55202,8 @@ export default function PresentationWindow({
                 selectPresentationRibbonTab,
                 presentationSmartArtPreserved,
                 presentationSmartArtDiagram,
+                
+                ...({}),
               }}
             />
           ) : blockContextMenu?.blockId &&
@@ -54458,6 +55580,10 @@ export default function PresentationWindow({
                             ]
                           : []),
                       ],
+                      
+                      // with an address too -- their link, "Link to data…" and, on
+                      // ink, "Ink to text" (the same rows the other object menus end with).
+                      ...([]),
                       [
                         {
                           id: "delete",
@@ -54528,6 +55654,24 @@ export default function PresentationWindow({
             disabled={pictureReplaceBusy}
             onChange={(event) => void onReplaceImageFile(event)}
             data-testid="presentation-replace-image-input"
+            style={{ display: "none" }}
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+          {/* The empty placeholder picture icon's picker (GAP K9q/K9r). */}
+          <input
+            ref={placeholderPictureInputRef}
+            type="file"
+            accept="image/*,.heic,.heif,.avif"
+            multiple={false}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0] ?? null;
+              const target = placeholderPictureTargetRef.current;
+              event.currentTarget.value = "";
+              placeholderPictureTargetRef.current = null;
+              if (file && target) fillPlaceholderWithFile(target, file);
+            }}
+            data-testid="presentation-placeholder-picture-input"
             style={{ display: "none" }}
             aria-hidden="true"
             tabIndex={-1}
@@ -54761,7 +55905,7 @@ export default function PresentationWindow({
           /></Suspense>
         ) : null}
       </div>
-      {chromeHidden ? null : (
+      {statusBarsHidden ? null : (
       <PresentationStatusBar
         ctl={{
           pageId,
@@ -54840,6 +55984,8 @@ export default function PresentationWindow({
         <PresentationPdfOptionsDialog
           initial={pdfOptionsRef.current ?? {
             ...DEFAULT_PRESENTATION_PDF_OPTIONS,
+            // Frame slides opens as the deck's print settings say (its p:prnPr, else off), as PowerPoint's dialog.
+            frameSlides: resolvedPrintSettings.frameSlides,
             // Handouts start at the deck's print layout, as the menu's handout row.
             handoutSlidesPerPage: resolvedPrintSettings.slidesPerPage > 1
               ? resolvedPrintSettings.slidesPerPage
@@ -54850,11 +55996,25 @@ export default function PresentationWindow({
           onExport={(options) => {
             pdfOptionsRef.current = options;
             setPdfOptionsOpen(false);
-            void runServerExport(
-              "pdf",
-              presentationPdfExportLayout(options),
-              options.includeHiddenSlides ? { hiddenSlides: "include" } : undefined,
-            );
+            void (async () => {
+              // Encrypt the document with a password: asked now, as PowerPoint's Encrypt PDF Document; cancelled,
+              // nothing is exported.
+              const openPassword = options.encryptWithPassword
+                ? await import("@mrnote/core/web/lib/office/office-encryption.ts")
+                  .then(({ askOfficePassword }) => askOfficePassword({ mode: "set", pdf: true }))
+                  .catch(() => null)
+                : undefined;
+              if (openPassword === null) return;
+              await runServerExport(
+                "pdf",
+                presentationPdfExportLayout(options),
+                {
+                  ...(options.includeHiddenSlides ? { hiddenSlides: "include" as const } : {}),
+                  pdfOptions: presentationPdfExportOptions(options),
+                  ...(openPassword ? { openPassword } : {}),
+                },
+              );
+            })();
           }}
           onCancel={() => setPdfOptionsOpen(false)}
           t={t}

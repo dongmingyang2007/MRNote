@@ -10,7 +10,7 @@ import { useSpreadsheetBackgroundCalculation } from "./useSpreadsheetBackgroundC
 import { type CellMap } from "@mrnote/core/web/lib/spreadsheet/cell-buttons.ts";
 import { useCallback, type RefObject } from "react";
 import { type MergeSpan } from "@mrnote/core/web/lib/spreadsheet/merge-cells.ts";
-import { type DataTableSortCondition, type DataTableColumnFilter, type DataTableSortState, type DataTable } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
+import { type DataTableSortCondition, type DataTableColumnFilter, type DataTableSortState, type DataTable, tableWithRowIdsPermuted } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
 import { type canSortRange as canSortRangeWithProtection } from "@mrnote/core/web/lib/spreadsheet/protection.ts";
 import { relocateSortedCell } from "../../../../lib/spreadsheet/sort";
 import { sourceOrderAmongVisibleRows } from "../../../../lib/spreadsheet/sort-buttons";
@@ -222,7 +222,8 @@ export function useSpreadsheetSortDataTable({
           cells: nextCells,
           dataTables: dataTables.map((candidate) =>
             candidate.id === table.id
-              ? { ...candidate, sortState: nextSortState }
+              // Each body row keeps its identity through the sort (CONTRACTS §12.1.2).
+              ? { ...(orderChanged ? tableWithRowIdsPermuted(candidate, { dataR1: body.r1, c1: body.c1, c2: body.c2 }, sourceOrder) : candidate), sortState: nextSortState }
               : candidate,
           ),
         },

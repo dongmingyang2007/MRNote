@@ -1660,8 +1660,35 @@ button.tableFilterButton.tableFilterButton[data-table-filter-toggle="true"] svg 
   width: 60px;
 }
 
+/* PivotTable Styles: Excel's strip shows the samples alone, as Table Styles
+   does; the style's name is its tooltip and the sheet's heading. Shown under
+   a 60px sample it was cut to "数据透视…" and ran into the next one. */
 .pivotStyleGallery {
   --office-gallery-visible-items: 7;
+  --office-gallery-item-width: 70px;
+  --office-gallery-gap: 2px;
+}
+
+.pivotStyleGallery :global([data-testid$="-quick"] > span) {
+  width: 70px;
+}
+
+.pivotStyleGallery :global([data-office-style-gallery-preview-item="true"]) {
+  gap: 0;
+  padding: 3px;
+  width: 70px;
+}
+
+.pivotStyleGallery
+  :global([data-office-style-gallery-preview-item="true"] > span:first-child) {
+  border: 0;
+  height: 44px;
+  width: 64px;
+}
+
+.pivotStyleGallery
+  :global([data-office-style-gallery-preview-item="true"] > span:last-child) {
+  display: none;
 }
 
 /* Picture Format keeps Excel-Web's bounded command rhythm: four stacking

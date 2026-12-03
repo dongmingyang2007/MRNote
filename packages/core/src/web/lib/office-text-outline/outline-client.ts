@@ -13,6 +13,8 @@
 import { NO_PATH_UNION, OutlineEngine, type FaceOutlines } from "./outline-engine";
 import { startOutlineWorker } from "./outline-worker-start";
 import { startResilientWorker } from "../worker-start";
+import { sfntVariationAxes } from "../pdf/engine/native/sfnt/sfnt-variation";
+import type { SfntProgram } from "../pdf/engine/native/sfnt/sfnt-reader";
 
 export interface GlyphPath {
   readonly d: string;
@@ -31,13 +33,15 @@ const ENTRY_OVERHEAD = 96;
 
 const kept = new Map<string, GlyphPath | null>();
 let keptBytes = 0;
-const pending = new Map<string, Set<number>>();
+const pending = new Map<string, { url: string; wght?: number; ids: Set<number> }>();
 const asked = new Set<string>();
 const listeners = new Set<() => void>();
 let flushScheduled = false;
 
 const sizeOf = (path: GlyphPath | null) => ENTRY_OVERHEAD + (path ? path.d.length * 2 : 0);
-const keyOf = (url: string, glyph: number) => `${glyph}@${url}`;
+/** A face read at one weight (a variable face's instance; none: as stored). */
+const faceKey = (url: string, wght?: number) => (wght === undefined ? url : `${url}\u0000${wght}`);
+const keyOf = (face: string, glyph: number) => `${glyph}@${face}`;
 
 function remember(key: string, path: GlyphPath | null): void {
   const old = kept.get(key);
@@ -54,10 +58,41 @@ function remember(key: string, path: GlyphPath | null): void {
   }
 }
 
+/**
+ * The weight a resolved face's glyphs are drawn at, for {@link glyphPath}:
+ * undefined for a face that does not vary (its stored outlines are the drawn
+ * ones); for a variable face, the wght the browser puts it at -- the face's
+ * own stated wght (an alias drawn at its stand-in's weight), else the weight
+ * asked for clamped to the face's weight descriptor (CSS Fonts 4 §5.2), as
+ * text-engine/variation.ts measures it. Google serves Noto Sans SC as a
+ * variable font whose default instance is Thin: its stored outline is not
+ * what the page draws at 400 or 700. Null when the face varies along an axis
+ * the browser sets from something else (optical size from the font size):
+ * no outline of it is the drawn one.
+ */
+export function drawnWeight(
+  face: { readonly wght?: number; readonly weightMin: number; readonly weightMax: number },
+  metrics: { readonly variationTables?: ReadonlyMap<string, Uint8Array> },
+  weight: number,
+): number | undefined | null {
+  const tables = metrics.variationTables;
+  if (!tables) return face.wght;
+  let axes: readonly { readonly tag: string }[];
+  try {
+    axes = sfntVariationAxes({ tables } as unknown as SfntProgram);
+  } catch {
+    return null;
+  }
+  if (!axes.every((axis) => axis.tag === "wght" || axis.tag === "wdth" || axis.tag === "ital" || axis.tag === "slnt")) return null;
+  return face.wght ?? Math.min(Math.max(weight, face.weightMin), face.weightMax);
+}
+
 /** The kept outline of `glyph` in the face at `url`: the path, null when the
- * face cannot give one, "pending" while it is asked for. */
-export function glyphPath(url: string, glyph: number): GlyphPath | null | "pending" {
-  const key = keyOf(url, glyph);
+ * face cannot give one, "pending" while it is asked for. `wght`: a variable
+ * face's glyph at that weight ({@link drawnWeight}). */
+export function glyphPath(url: string, glyph: number, wght?: number): GlyphPath | null | "pending" {
+  const face = faceKey(url, wght);
+  const key = keyOf(face, glyph);
   const known = kept.get(key);
   if (known !== undefined) {
     // Most recently used goes last.
@@ -67,9 +102,9 @@ export function glyphPath(url: string, glyph: number): GlyphPath | null | "pendi
   }
   if (!asked.has(key)) {
     asked.add(key);
-    let glyphs = pending.get(url);
-    if (!glyphs) pending.set(url, (glyphs = new Set()));
-    glyphs.add(glyph);
+    let glyphs = pending.get(face);
+    if (!glyphs) pending.set(face, (glyphs = { url, wght, ids: new Set() }));
+    glyphs.ids.add(glyph);
     if (!flushScheduled) {
       flushScheduled = true;
       queueMicrotask(flush);
@@ -102,20 +137,20 @@ function flush(): void {
   flushScheduled = false;
   const batch = [...pending];
   pending.clear();
-  for (const [url, glyphs] of batch) {
+  for (const [face, { url, wght, ids: glyphs }] of batch) {
     const ids = [...glyphs];
-    void request(url, ids).then(
+    void request(url, ids, wght).then(
       (outlines) => {
         for (const [glyph, d, merged, bbox, advance, vOrigin] of outlines.glyphs) {
-          remember(keyOf(url, glyph), { d, merged, bbox, unitsPerEm: outlines.unitsPerEm, advance, vOrigin });
+          remember(keyOf(face, glyph), { d, merged, bbox, unitsPerEm: outlines.unitsPerEm, advance, vOrigin });
         }
-        for (const glyph of outlines.failed) remember(keyOf(url, glyph), null);
+        for (const glyph of outlines.failed) remember(keyOf(face, glyph), null);
       },
       () => {
-        for (const glyph of ids) remember(keyOf(url, glyph), null);
+        for (const glyph of ids) remember(keyOf(face, glyph), null);
       },
     ).finally(() => {
-      for (const glyph of ids) asked.delete(keyOf(url, glyph));
+      for (const glyph of ids) asked.delete(keyOf(face, glyph));
       for (const listener of [...listeners]) listener();
     });
   }
@@ -190,13 +225,13 @@ function startWorker(): Promise<boolean> {
   return workerReady;
 }
 
-async function request(url: string, glyphs: number[]): Promise<FaceOutlines> {
-  if (engineForTests) return engineForTests.outlines(url, glyphs);
+async function request(url: string, glyphs: number[], wght?: number): Promise<FaceOutlines> {
+  if (engineForTests) return engineForTests.outlines(url, glyphs, wght);
   const absolute = typeof document === "undefined" ? url : new URL(url, document.baseURI).href;
   if (await startWorker()) {
     const id = ++sequence;
     const answer = new Promise<FaceOutlines | string[]>((resolve, reject) => waiting.set(id, { resolve, reject }));
-    worker!.postMessage({ id, url: absolute, glyphs });
+    worker!.postMessage({ id, url: absolute, glyphs, ...(wght === undefined ? {} : { wght }) });
     return answer as Promise<FaceOutlines>;
   }
   // No worker here: the same engine on the page, without PathKit (a
@@ -209,7 +244,7 @@ async function request(url: string, glyphs: number[]): Promise<FaceOutlines> {
     },
     NO_PATH_UNION,
   );
-  return pageEngine.outlines(absolute, glyphs);
+  return pageEngine.outlines(absolute, glyphs, wght);
 }
 
 /**

@@ -3,35 +3,6 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-/**
- * Picture Format > Picture Effects: the page model, PowerPoint's galleries
- * and the canvas rendering.
- *
- * PowerPoint's Picture Effects (the same cascade as Shape Effects) offers
- * Preset, Shadow, Reflection, Glow, Soft Edges, Bevel and 3-D Rotation, each
- * a submenu of "No <effect>" and a gallery of variations; several apply at
- * once and a pick replaces only its own effect (Microsoft Support, "Add or
- * change an effect for a picture"; "Format objects or text with glow or soft
- * edges"). The file side -- reader, from-scratch writer and the in-place patch
- * -- is the server's `app/services/office_picture_effects.py`; a block keeps
- * `pictureEffects`, one key per effect, holding the effect's DrawingML
- * parameters (EMU, 1/1000 %), or `"none"`: "No <effect>" picked on a picture
- * whose Picture Style draws that effect. `shadow` is the shared shadow model
- * (`lib/office-shadow-effects`: Outer, Inner and Perspective); a picture's
- * older `shadow` switch (the exporter's own soft shadow) still draws and
- * saves as before, and a Shadow pick replaces it.
- *
- * Every gallery value below is PowerPoint's own, measured: PowerPoint for Mac
- * 16.86 opened a deck carrying candidate parameters and classified each one
- * as its preset through its scripting model (reflection type 1-9, soft edge
- * type 1-6, glow radius and theme colour, bevel type, camera preset and
- * rotation), `MRAI-corpus/ppt-audit/L11/oracle` (`probe_out.txt`); the glow
- * colour transform (`satMod 175000`, `alpha 40000`) is what every
- * PowerPoint-written gallery glow in the 775-deck corpus carries
- * (`effect_census.txt`). Gallery membership and names are PowerPoint's
- * string tables.
- */
-
 // Byte-identical to the server's `office_camera_rotations.json` (the PDF
 // engines turn text and pictures by the same table).
 import cameraTable from "./office-camera-rotations.shared.json";

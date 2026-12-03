@@ -1,7 +1,12 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { rectBorderPoint, rectCenter, type CanvasRect } from "@/lib/canvas-connections";
+import { inkTouchesArea } from "./ink-erase";
 
-import type { XYWH } from "./model";
+import type { BoardElement, XYWH } from "./model";
 
 export const toRect = ([x, y, w, h]: XYWH): CanvasRect => ({ x, y, width: w, height: h });
 
@@ -36,6 +41,10 @@ export interface ConnectorGeometry {
   /** Where it leaves and where it arrives (a pin stands on each). */
   from: { x: number; y: number };
   to: { x: number; y: number };
+  
+
+
+
 
   segments?: { index: number; at: Point; axis: "x" | "y"; value: number }[];
   controls?: { at: Point; value: Point }[];
@@ -49,6 +58,8 @@ function anchorPoint(rect: CanvasRect, anchor: ConnectorAnchor): { x: number; y:
   if (anchor === "w") return { x: rect.x, y: rect.y + rect.height / 2 };
   return { x: rect.x + rect.width, y: rect.y + rect.height / 2 };
 }
+
+
 
 export type ConnectorPosition = readonly [number, number];
 
@@ -91,6 +102,13 @@ function crossesBox(a: Point, b: Point, box: CanvasRect): boolean {
   if (Math.abs(a.x - b.x) < 1e-6) return a.x > left && a.x < right && Math.max(a.y, b.y) > top && Math.min(a.y, b.y) < bottom;
   return false;
 }
+
+
+
+
+
+
+
 
 function elbowRoute(
   a: Point,
@@ -179,6 +197,12 @@ function stubPoint(end: Point, toward: Point): Point {
   return { x: end.x + ((toward.x - end.x) / length) * by, y: end.y + ((toward.y - end.y) / length) * by };
 }
 
+
+
+
+
+
+
 export function shiftSegments(auto: readonly Point[], values: readonly number[]): Point[] {
   const count = auto.length - 1;
   const pts = auto.map((point) => ({ ...point }));
@@ -255,6 +279,13 @@ interface LayOptions {
   controls?: readonly (readonly [number, number])[];
 }
 
+
+
+
+
+
+
+
 function layConnector(from: CanvasRect | { x: number; y: number }, to: CanvasRect | { x: number; y: number }, route: string, options: LayOptions = {}): ConnectorGeometry {
   const r = (n: number) => Math.round(n * 10) / 10;
   const fromRect = "width" in from ? from : null;
@@ -305,14 +336,21 @@ function layConnector(from: CanvasRect | { x: number; y: number }, to: CanvasRec
   if (route === "straight" || (route !== "elbow" && route !== "curve")) {
     const a = fromRect ? (fromFixed?.point ?? rectBorderPoint(fromRect, tc.cx, tc.cy)) : { x: fc.cx, y: fc.cy };
     const b = toRect_ ? (toFixed?.point ?? rectBorderPoint(toRect_, fc.cx, fc.cy)) : { x: tc.cx, y: tc.cy };
-
+    
     const [k] = controlOffsets(options.controls);
     const turn = { x: (a.x + b.x) / 2 + k.x, y: (a.y + b.y) / 2 + k.y };
     const path = k.x || k.y ? `M ${r(a.x)} ${r(a.y)} L ${r(turn.x)} ${r(turn.y)} L ${r(b.x)} ${r(b.y)}` : `M ${r(a.x)} ${r(a.y)} L ${r(b.x)} ${r(b.y)}`;
     return { path, mid: turn, from: { x: a.x, y: a.y }, to: { x: b.x, y: b.y }, bendAxis: null, controls: [{ at: turn, value: k }] };
   }
-  const start = fromRect ? facing(fromRect, tc, fromFixed) : { point: { x: fc.cx, y: fc.cy }, side: (horizontal ? (tc.cx >= fc.cx ? "e" : "w") : tc.cy >= fc.cy ? "s" : "n") as ConnectorAnchor };
-  const end = toRect_ ? facing(toRect_, fc, toFixed) : { point: { x: tc.cx, y: tc.cy }, side: (horizontal ? (fc.cx >= tc.cx ? "e" : "w") : fc.cy >= tc.cy ? "s" : "n") as ConnectorAnchor };
+  // a curve's end fixed on a side that has come to face away from the other end (the thing moved past it) arrives on the
+  
+  const away = (pinned: { point: Point; side: ConnectorAnchor } | null, toward: { cx: number; cy: number }) => {
+    if (route !== "curve" || !pinned || pinned.side === "auto") return pinned;
+    const normal = NORMAL[pinned.side];
+    return normal.x * (toward.cx - pinned.point.x) + normal.y * (toward.cy - pinned.point.y) < 0 ? null : pinned;
+  };
+  const start = fromRect ? facing(fromRect, tc, away(fromFixed, tc)) : { point: { x: fc.cx, y: fc.cy }, side: (horizontal ? (tc.cx >= fc.cx ? "e" : "w") : tc.cy >= fc.cy ? "s" : "n") as ConnectorAnchor };
+  const end = toRect_ ? facing(toRect_, fc, away(toFixed, fc)) : { point: { x: tc.cx, y: tc.cy }, side: (horizontal ? (fc.cx >= tc.cx ? "e" : "w") : fc.cy >= tc.cy ? "s" : "n") as ConnectorAnchor };
   const a = start.point;
   const b = end.point;
   if (route === "curve") {
@@ -335,6 +373,10 @@ function layConnector(from: CanvasRect | { x: number; y: number }, to: CanvasRec
   const routed = elbowRoute(a, start.side, fromRect, b, end.side, toRect_, options.bend ?? 0, options.offsets);
   return { path: orthogonalPath(routed.points), mid: routed.mid, from: { x: a.x, y: a.y }, to: { x: b.x, y: b.y }, bendAxis: routed.bendAxis, segments: routed.segments };
 }
+
+
+
+
 
 function inset(end: CanvasRect | { x: number; y: number }, by: number | undefined): CanvasRect | { x: number; y: number } {
   if (!by || !("width" in end)) return end;
@@ -394,6 +436,21 @@ export function unionRect(rects: readonly CanvasRect[]): CanvasRect | null {
 }
 
 /** A box is taken by a marquee when it lies wholly inside it. */
+
+
+
+
+
+export function turnedBox(box: CanvasRect, degrees: number | undefined | null): CanvasRect {
+  if (!degrees || !Number.isFinite(degrees) || degrees % 180 === 0) return box;
+  const turn = (degrees * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(turn));
+  const sin = Math.abs(Math.sin(turn));
+  const width = box.width * cos + box.height * sin;
+  const height = box.width * sin + box.height * cos;
+  return { x: box.x + box.width / 2 - width / 2, y: box.y + box.height / 2 - height / 2, width, height };
+}
+
 export function inMarquee(box: CanvasRect, marquee: CanvasRect): boolean {
   return box.x >= marquee.x && box.y >= marquee.y && box.x + box.width <= marquee.x + marquee.width && box.y + box.height <= marquee.y + marquee.height;
 }
@@ -403,4 +460,15 @@ export function nearby(rects: readonly CanvasRect[], area: CanvasRect, margin: n
   return rects.filter(
     (rect) => rect.x < area.x + area.width + margin && rect.x + rect.width > area.x - margin && rect.y < area.y + area.height + margin && rect.y + rect.height > area.y - margin,
   );
+}
+
+
+
+
+
+
+export function marqueeTakes(element: BoardElement, area: { x: number; y: number; width: number; height: number }): boolean {
+  const rotation = typeof element.data.rotation === "number" ? element.data.rotation : 0;
+  if (inMarquee(turnedBox(toRect(element.xywh), rotation), area)) return true;
+  return element.kind === "ink" && area.width > 0 && area.height > 0 && inkTouchesArea(element, area);
 }

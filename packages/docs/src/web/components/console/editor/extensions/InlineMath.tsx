@@ -43,7 +43,7 @@ import {
 import { holdEquationInPlace } from "./equationInPlace";
 import { displayEquationHasItsLine, inlineMathStandsAlone, inlineMathStandsAlonePlugin } from "./inlineMathStandsAlone";
 import { wordDisplayLatex, wordMathStatedLine } from "@mrnote/core/web/components/console/editor/extensions/wordDisplayMath.ts";
-import { applyWordDisplayMathBox, applyWordInlineMathBox } from "@mrnote/core/web/components/console/editor/extensions/wordMathMetrics.ts";
+import { applyOleInlineMathBox, applyWordDisplayMathBox, applyWordInlineMathBox, oleMathBoxOf } from "@mrnote/core/web/components/console/editor/extensions/wordMathMetrics.ts";
 import {
   createVisualMathEditor,
   DEFAULT_VISUAL_MATH_EDITOR_LABELS,
@@ -182,6 +182,8 @@ function createInlineMathNodeView(options: InlineMathOptions): any {
       let currentNode: object = node;
       let currentMathDisplay = node.attrs.mathDisplay === true;
       let currentMathJustification = displayMathSide(node.attrs.mathJustification);
+      // Word's box for an equation object's preview (docx reading 479).
+      let currentOleBox: unknown = node.attrs.oleBox;
       let currentLatex: string = node.attrs.latex || "";
       let currentInputMode = normalizeEquationInputMode(node.attrs.inputMode);
       let currentLayoutMode = normalizeEquationLayoutMode(
@@ -351,7 +353,13 @@ function createInlineMathNodeView(options: InlineMathOptions): any {
             }
           });
         }
-        if (display) applyWordDisplayMathBox(preview, renderLatex);
+        // An equation object's preview box, while the formula is the one it
+        // was read with (wordMathMetrics, OLE_MATH_BOX_ATTR).
+        const oleBox = display || draftLatex !== null ? null : oleMathBoxOf(currentOleBox, shownLatex);
+        if (display) {
+          applyOleInlineMathBox(preview, null);
+          applyWordDisplayMathBox(preview, renderLatex);
+        } else if (oleBox) applyOleInlineMathBox(preview, oleBox);
         else applyWordInlineMathBox(preview, renderLatex);
         // A formula the reader had near the viewport, rebuilt (an inline ↔
         // display conversion, a page re-split, an undo), is typeset at once,
@@ -800,6 +808,8 @@ function createInlineMathNodeView(options: InlineMathOptions): any {
         currentMathDisplay = updated.attrs.mathDisplay === true;
         const previousMathJustification = currentMathJustification;
         currentMathJustification = displayMathSide(updated.attrs.mathJustification);
+        const oleBoxChanged = JSON.stringify(updated.attrs.oleBox ?? null) !== JSON.stringify(currentOleBox ?? null);
+        currentOleBox = updated.attrs.oleBox;
           if (editing) noteDraftOpen(true);
           applyFontSize(updated.attrs.fontSize, updated.attrs.runStyle);
           const previousMathStyle = currentMathStyle;
@@ -821,7 +831,8 @@ function createInlineMathNodeView(options: InlineMathOptions): any {
             nextInputMode !== currentInputMode ||
             nextLayoutMode !== currentLayoutMode ||
             currentMathStyle !== previousMathStyle ||
-            currentMathJustification !== previousMathJustification
+            currentMathJustification !== previousMathJustification ||
+            oleBoxChanged
           ) {
             currentLatex = next;
             currentInputMode = nextInputMode;
@@ -980,6 +991,17 @@ const InlineMath = Node.create<InlineMathOptions>({
       // Word's alignment point of this display line (`m:aln`), as the file
       // states it: how it is set, not the LaTeX a save compares.
       mathAlignedLines: {
+        default: null,
+        keepOnSplit: false,
+        parseHTML: () => null,
+        renderHTML: () => ({}),
+      },
+      // An Equation 3.x / MathType object read as this formula (docx reading
+      // 479): the box Word draws its preview in, `{width, height, lowered}`
+      // in points, with the LaTeX it was read with. The formula stands in
+      // that box while it is still that LaTeX (wordMathMetrics.oleMathBoxOf).
+      // Provenance only: never written to a file, never pasted.
+      oleBox: {
         default: null,
         keepOnSplit: false,
         parseHTML: () => null,

@@ -1,6 +1,4 @@
-/*
-   18 px MR icon (sidebar tile or page artwork), 8 px to the label, 8 px in. The page tree's rows (WorkspaceTree.module.css) keep the
-   same measures, so every level lines up. MR Office's tokens only. */
+ 
 
 .row {
   display: flex;

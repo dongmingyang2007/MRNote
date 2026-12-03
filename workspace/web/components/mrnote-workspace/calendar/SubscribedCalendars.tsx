@@ -1,5 +1,21 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";
@@ -194,7 +210,7 @@ export function SubscribedCalendars({ state }: { readonly state: CalendarSubscri
         onClick={() => setAdding(true)}
       >
         <span className={styles.addIcon} aria-hidden="true">
-          <Plus size={14} />
+          <Plus appearance="symbol" size={14} />
         </span>
         <span>{t(`${K}.add`)}</span>
       </button>

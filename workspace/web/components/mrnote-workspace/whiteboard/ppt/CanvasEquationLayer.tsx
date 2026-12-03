@@ -1,5 +1,10 @@
 "use client";
 
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 /**
  * Equations on the canvas, PowerPoint's way (CANVAS-PPT-PORT P1): the deck's equation hook run on the canvas as one
  * slide (useCanvasEquations), its box editor drawn in the board's layer at the box's world place, and the Equation tab

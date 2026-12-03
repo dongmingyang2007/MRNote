@@ -56,6 +56,8 @@ export interface OfficeFontSubstitution {
   /** The stand-in is drawn with Word's own line box, and sets a line as wide
    * as Word's font (near, East Asian, or scaled to Word's widths). */
   readonly wordLines?: true;
+  /** A metric clone draws the name and has a kerned twin (`presentationKernedTwinFamily`). */
+  readonly kerned?: true;
 }
 
 /** A face to register: alias weight, alias italic, substitute weight, substitute
@@ -94,6 +96,36 @@ export function officeFontSubstitution(
     }
   }
   return undefined;
+}
+
+/** The name of an Office family's kerned twin (scripts/sync-office-fonts.mjs `KERNED_TWIN_PREFIX`). */
+export const PRESENTATION_KERNED_TWIN_PREFIX = "MRAI-PK ";
+
+/**
+ * Slides' kerned twin of an Office family a metric clone draws, or undefined
+ * when it has none (GAP K9m): the family's own faces -- its local() names,
+ * line box and styles -- with the clone's files swapped for its kerned ones
+ * (lib/office-fonts/presentation-kerned-clones: PowerPoint for Windows' pairs
+ * as a GPOS kern lookup). PowerPoint kerns every run at or above its kern
+ * size; the clone carries no pairs (Word kerns only a run that asks), so a
+ * kerned title drawn in it set wider than PowerPoint's (Parcel's "PARCEL V1:
+ * TITLE" 296.66 pt against 279.36). Registered on demand like any registry
+ * family: a page downloads a kerned face only where Slides draws kerned text
+ * in it, and Docs and Sheets never name one.
+ */
+export function presentationKernedTwinFamily(family: string | null | undefined): string | undefined {
+  if (!family) return undefined;
+  const name = family.trim().replace(/^["']|["']$/g, "").trim();
+  if (!table[normalize(name)]?.kerned) return undefined;
+  return `${PRESENTATION_KERNED_TWIN_PREFIX}${name}`;
+}
+
+/** The Office family a kerned twin stands for (the name itself when it is none). */
+export function presentationKernedTwinBase(family: string): string {
+  const name = family.trim().replace(/^["']|["']$/g, "").trim();
+  return name.toLowerCase().startsWith(PRESENTATION_KERNED_TWIN_PREFIX.toLowerCase())
+    ? name.slice(PRESENTATION_KERNED_TWIN_PREFIX.length)
+    : name;
 }
 
 /** A family name read as a family plus a style: `base` drawn at `weight`. */

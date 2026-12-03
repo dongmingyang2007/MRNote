@@ -89,6 +89,12 @@ export function excelBuiltInChartTextLook(
   const plain = { sizePt: base, color: ink, ...(chart?.bold ? { bold: true } : {}) };
   return {
     builtInText: true,
+    // A side legend whose names wrap: Excel's even slots, as PowerPoint's
+    // (`OFFICE_WINDOWS_LEGEND_SLOTS`). Windows Excel, lookwin lw196/p196:
+    // 20 pt names, one of two lines, 54.3 pt apart -- two lines of the face
+    // and the gap of a one-line legend -- each on its slot's first line;
+    // they stood 26 pt apart, the wrapped name's lines after them.
+    windowsLegendSlots: true,
     title: {
       // A title whose text states properties but no size (a `defRPr` /
       // `rPr` without `sz`, Google Sheets' grey titles) is drawn at the

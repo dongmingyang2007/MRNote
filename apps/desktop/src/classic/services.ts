@@ -30,6 +30,8 @@ import { openServiceLog } from "./service-log";
 import { portsAvoiding } from "./web-port";
 import { componentRoot } from "../component";
 import { markStopAsked } from "./service-stops";
+import { guardChildPipes } from "./process-guards";
+import { endProcessTree } from "./service-leftovers";
 
 export interface Layout {
   /** The Python interpreter. */
@@ -513,6 +515,8 @@ export function startService(
       };
       void poll();
     }
+    // A pipe that closes under a quit is no error of the app's (./process-guards.ts).
+    guardChildPipes(child, name);
     child.stdout?.on("data", watch);
     child.stderr?.on("data", watch);
     child.on("error", (error) => finish(error));
@@ -547,8 +551,10 @@ export function stopService(service: Service): void {
   if (child.exitCode !== null || child.signalCode !== null) return;
   markStopAsked(service);
   if (process.platform === "win32") {
-    // The whole tree: the API starts engine workers of its own.
-    spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true });
+    // The whole tree: the API starts engine workers of its own. By
+    // taskkill's full path, and its failure to start is no uncaught error
+    // (./service-leftovers.ts).
+    if (child.pid) endProcessTree({ pid: child.pid });
     return;
   }
   try {

@@ -1,4 +1,4 @@
-
+ 
 .answer {
   max-height: 40vh;
   margin: 0 8px 6px;
@@ -9,7 +9,7 @@
   background: color-mix(in srgb, var(--console-accent, #0d9488) 5%, transparent);
 }
 
-
+ 
 .verified {
   flex: none;
   padding: 0 6px;

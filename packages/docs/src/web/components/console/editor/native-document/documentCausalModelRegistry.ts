@@ -9,6 +9,15 @@ import { createCollabSession, type CollabSession } from "@mrnote/core/web/lib/co
 import { createDocumentPageCausalAdapter } from "@mrnote/core/web/lib/collab/document-page-causal-adapter.ts";
 import type { PageDocumentCollaborationAdapter } from "@/lib/collab/page-document-adapter";
 
+/** Whether the server holds a newer page than `page`: asked as "unless held" (a 204 when it does not, nothing read
+ * whole), so a room's first connection reads the page again only when something was saved since `page` was read. */
+export async function documentPageServerAhead(pageId: string, page: PageItem): Promise<boolean> {
+  const { getPage } = await import("@mrnote/core/web/lib/notebook-sdk.ts");
+  const read = await getPage(pageId, undefined, { unlessHeld: page, omitIndexes: true });
+  return read !== page && (read.content_version !== page.content_version || read.updated_at !== page.updated_at ||
+    read.page_causal_checkpoint?.revision !== page.page_causal_checkpoint?.revision);
+}
+
 export interface DocumentCausalViewAuthority {
   canWrite(): boolean;
   hasUnboundDraft(): boolean;
@@ -113,6 +122,9 @@ export function createDocumentCausalModelRegistry() {
         [...entry.holders.values()].every(holder => holder.viewMirrorsRoom?.() === true),
       viewMirrorRefusal: () => entry.holders.size === 0 ? "no_view"
         : [...entry.holders.values()].map(holder => holder.viewMirrorRefusal?.() ?? null).find(Boolean) ?? null,
+      // The room's first connection: the page read again only when the server
+      // holds a newer one than the read the view was set up from.
+      serverAhead: (page) => documentPageServerAhead(pageId, page),
     });
     publish(entry);
     return entry;

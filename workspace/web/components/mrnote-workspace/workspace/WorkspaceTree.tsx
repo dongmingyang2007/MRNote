@@ -1,5 +1,24 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
@@ -47,6 +66,10 @@ function prefersReducedMotion(): boolean {
 
 /** A row on its way out: an inert copy where it was, folding away (never clicked, dragged or read). */
 
+
+
+
+
 function MeetingGlyph() {
   return (
     <span style={{ display: "contents" }} data-testid="workspace-tree-meeting-icon">
@@ -82,6 +105,7 @@ const EDGE_SCROLL_PX = 40;
 /** The page being dragged, known to every section's tree while the drag lasts (another section's
  * tree cannot read the drag's data until the drop). */
 let sharedDragged: string | null = null;
+
 
 /** What the host does for the tree (NotebookSidebar: its pages, its writes). */
 export interface WorkspaceTreeHost<P extends WorkspaceSidebarPage> {
@@ -362,7 +386,7 @@ export function WorkspaceTree<P extends WorkspaceSidebarPage>({
   };
 
   const draggedRef = useRef<string | null>(null);
-
+  
   // box and the icon's menu): past CLICK_SLOP_PX of travel -- mouse, trackpad, pen or touch -- the
   // release opens nothing (the row, its arrow).
   const pressRef = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null);
@@ -392,6 +416,7 @@ export function WorkspaceTree<P extends WorkspaceSidebarPage>({
   };
   useEffect(() => () => dragWatch.current?.stop(), []);
 
+  
   
   const [motion, setMotion] = useState<{ rows: readonly TreeRowModel<P>[]; filled: boolean; value: RowMotion<TreeRowModel<P>> }>(
     () => ({ rows, filled: rows.length > 0, value: NO_ROW_MOTION as RowMotion<TreeRowModel<P>> }),

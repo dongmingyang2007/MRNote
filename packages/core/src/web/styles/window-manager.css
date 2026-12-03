@@ -49,6 +49,10 @@
   height: 100%;
   overflow: hidden;
 }
+ 
+.wm-canvas-shell[data-maximized="true"] {
+  height: calc(100% - var(--canvas-bottom-lift, 0px));
+}
 
 .wm-canvas-viewport {
   width: 100%;
@@ -81,6 +85,17 @@
 }
 
 .wm-canvas--panning {
+  cursor: grabbing;
+}
+
+ 
+.wm-canvas[data-pointer-tool="pan"] {
+  cursor: grab;
+}
+.wm-canvas[data-pointer-tool="pan"] > .wm-canvas-zoom-layer {
+  pointer-events: none;
+}
+.wm-canvas--panning[data-pointer-tool="pan"] {
   cursor: grabbing;
 }
 
@@ -128,6 +143,8 @@
   position: absolute;
   right: 12px;
   bottom: 12px;
+   
+  margin-bottom: var(--canvas-bottom-lift, 0px);
   z-index: 70;
   display: flex;
 }
@@ -270,6 +287,52 @@
 .wm-canvas-minimap-anchor[data-leaving="true"] {
   pointer-events: none;
 }
+ 
+/* only the zoom bar and the map take the pointer; the corner's air is the canvas's */
+.wm-canvas-zoom-chrome[data-canvas-lab] {
+  pointer-events: none;
+}
+.wm-canvas-zoom-chrome[data-canvas-lab] > * {
+  pointer-events: auto;
+}
+.wm-canvas-zoom-chrome[data-canvas-lab] .wm-canvas-minimap-anchor {
+  right: 0;
+  bottom: calc(100% + 14px);
+}
+.wm-canvas-zoom-chrome[data-canvas-lab] .wm-canvas-minimap {
+  animation-timing-function: var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+ 
+.wm-canvas-minimap-anchor[data-placement="top-right"] {
+  top: calc(12px + 38px + 10px);
+  right: 12px;
+  bottom: auto;
+  z-index: 70;
+}
+.wm-canvas-minimap-anchor[data-placement="top-right"] .wm-canvas-minimap {
+  transform-origin: 100% 0;
+  animation-name: wm-canvas-minimap-in-top;
+  animation-timing-function: var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.wm-canvas-minimap-anchor[data-placement="top-right"][data-leaving="true"] .wm-canvas-minimap {
+  animation-name: wm-canvas-minimap-out-top;
+}
+@keyframes wm-canvas-minimap-in-top {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes wm-canvas-minimap-out-top {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+}
 .wm-canvas-minimap-anchor[data-leaving="true"] .wm-canvas-minimap {
   animation: wm-canvas-minimap-out 160ms var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)) both;
 }
@@ -359,6 +422,27 @@
 .wm-canvas-minimap__frame .wm-canvas-minimap__item[data-hovered] .wm-canvas-minimap__window {
   stroke: var(--wm-minimap-accent);
   stroke-width: 1.5;
+}
+ 
+.wm-canvas-minimap__content-shape {
+  fill: color-mix(in srgb, var(--wm-minimap-accent) 16%, var(--wm-minimap-card));
+  stroke: color-mix(in srgb, var(--wm-minimap-ink) 28%, transparent);
+  stroke-width: 0.6;
+}
+.wm-canvas-minimap__content-wire {
+  stroke: color-mix(in srgb, var(--wm-minimap-ink) 55%, transparent);
+  stroke-width: 0.8;
+  stroke-linecap: round;
+}
+.wm-canvas-minimap__content-place {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1.2;
+  stroke-dasharray: 3 2;
+  transition: stroke 140ms ease;
+}
+.wm-canvas-minimap__item[data-hovered] .wm-canvas-minimap__content-place {
+  stroke: var(--wm-minimap-accent);
 }
 .wm-canvas-minimap__person {
   stroke: var(--wm-minimap-paper);
@@ -622,8 +706,10 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: 100%;
-  height: 100%;
+  /* A box of its own: the world layer it stands in is 0 x 0, and Chromium paints no outer <svg> whose box has no
+     size, overflow visible or not (WebKit does) -- 100% of 0 drew none of the window wires in Chrome. */
+  width: 1px;
+  height: 1px;
   /* User units map 1:1 to canvas px (no viewBox); let wires past the box show. */
   overflow: visible;
   z-index: 0;
@@ -647,6 +733,8 @@
 .wm-connection-hit {
   stroke: transparent;
   stroke-width: 16;
+   
+  stroke-width: max(16px, calc(20px / var(--canvas-zoom, 1)));
   fill: none;
   pointer-events: stroke;
   cursor: pointer;
@@ -771,6 +859,32 @@
    --enter-ease / --window-enter tokens). The individual `scale` property
    moves, never `transform`: the shell's transform belongs to the wheel
    bounce and the exposé flight. */
+ 
+ 
+.wm-window[data-spread-pending] {
+  opacity: 0;
+  pointer-events: none;
+}
+.wm-window[data-spread-enter] {
+  animation: wm-window-spread-in var(--window-enter, 240ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  animation-delay: calc(var(--spread-index, 0) * 30ms);
+}
+@keyframes wm-window-spread-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wm-window[data-spread-enter] {
+    animation: none;
+  }
+}
+
 @keyframes wm-window-in {
   from {
     opacity: 0;
@@ -812,7 +926,14 @@
   transition: none !important;
 }
 
-[data-window-close-ghost] > .wm-window {
+ 
+[data-window-close-ghost] {
+  pointer-events: auto !important;
+}
+
+[data-window-close-ghost] > .wm-window,
+.react-draggable[data-window-closing] > .wm-window,
+.wm-window[data-window-closing] {
   animation: wm-window-close var(--window-exit, 180ms)
     var(--exit-ease, cubic-bezier(0.4, 0, 1, 1))
     var(--wm-window-exit-delay, 0ms) both !important;
@@ -820,7 +941,9 @@
 }
 
 /* In exposé the shell is already scaled into its cell: it only fades. */
-[data-window-close-ghost] > .wm-window[data-exposed="true"] {
+[data-window-close-ghost] > .wm-window[data-exposed="true"],
+.react-draggable[data-window-closing] > .wm-window[data-exposed="true"],
+.wm-window[data-window-closing][data-exposed="true"] {
   animation-name: wm-window-close-fade !important;
 }
 
@@ -1042,6 +1165,22 @@
     backdrop-filter: none;
     background: var(--bg-surface, #f8fafc);
   }
+}
+
+ 
+html[data-desk-moving] .wm-titlebar {
+  backdrop-filter: none !important;
+  background: color-mix(in srgb, var(--bg-surface, #f8fafc) 94%, transparent);
+  transition: none;
+}
+
+html[data-desk-moving] .wm-offscreen-chip,
+html[data-desk-moving] .note-editor-ribbon-scroll,
+html[data-desk-moving] .office-ribbon-control,
+html[data-desk-moving] .mg-topbar-control,
+html[data-desk-moving] .ai-panel-input-area,
+html[data-desk-moving] .office-dialog--pane {
+  backdrop-filter: none !important;
 }
 
 /* The inline rename input lives inside the unselectable titlebar — text
@@ -3178,6 +3317,15 @@ html[data-reduce-motion] .wm-empty-state-page {
 .wm-window[data-classic-behind] {
   visibility: hidden;
   pointer-events: none;
+   
+  transition: visibility 0s linear 200ms;
+}
+/* (the tab brought to the front fades in by script, Window.tsx: opacity
+   only, so nothing in it is measured at another place or size) */
+@media (prefers-reduced-motion: reduce) {
+  .wm-window[data-classic-behind] {
+    transition: none;
+  }
 }
 /* The title bar's own controls (presence, share, the sheet's group tag)
    stay whole beside the strip; the strip scrolls in what is left. */
@@ -3219,4 +3367,384 @@ html[data-reduce-motion] .wm-empty-state-page {
 }
 .notebook-interior-upgrade__close:hover {
   color: var(--text-primary, #0f172a);
+}
+
+ 
+.wm-reference-wire path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text-primary, #0f172a) 38%, transparent);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 5;
+  stroke-linecap: round;
+}
+.wm-reference-wire[data-kind="mirror"] path,
+.wm-reference-wire[data-kind="binding"] path {
+  stroke: color-mix(in srgb, var(--console-accent, #0d9488) 75%, transparent);
+}
+.wm-reference-wire[data-kind="binding"] path {
+  stroke-dasharray: 2 4;
+}
+.wm-reference-wire[data-kind="coedit"] path {
+  stroke: var(--console-accent, #0d9488);
+  stroke-width: 2;
+  stroke-dasharray: 9 4;
+}
+.wm-reference-arrowhead {
+  fill: color-mix(in srgb, var(--text-primary, #0f172a) 55%, transparent);
+}
+.wm-reference-wire circle {
+  fill: var(--bg-surface, #ffffff);
+  stroke: color-mix(in srgb, var(--text-primary, #0f172a) 30%, transparent);
+  stroke-width: 1;
+}
+.wm-reference-wire text {
+  fill: var(--text-primary, #0f172a);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+ 
+.wm-canvas-viewport[data-board-armed],
+.wm-canvas-viewport[data-board-armed] .wm-window * {
+  cursor: crosshair;
+}
+.wm-canvas-viewport[data-board-armed] .wm-titlebar,
+.wm-canvas-viewport[data-board-armed] .wm-titlebar * {
+  cursor: default;
+}
+
+ 
+.wm-connection--board .wm-connection-wire--board {
+  stroke-linecap: round;
+}
+.wm-connection--board[data-selected] .wm-connection-wire--board {
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--console-accent, #0d9488) 80%, transparent));
+}
+.wm-connection-label {
+  font: 500 14px/1 system-ui, -apple-system, "PingFang SC", sans-serif;
+  fill: var(--console-text-primary, #1f2328);
+  pointer-events: auto;
+  cursor: text;
+}
+.wm-connection-label-ground {
+  fill: var(--bg-base, #f7fefc);
+  stroke: color-mix(in srgb, var(--console-text-primary, #1f2328) 10%, transparent);
+  stroke-width: 1;
+  pointer-events: auto;
+  cursor: text;
+}
+ 
+.wm-connections[data-canvas-lab],
+.wm-reference-wires {
+  width: 1px;
+  height: 1px;
+}
+ 
+.wm-connections[data-canvas-lab] {
+  z-index: 1;
+}
+
+ 
+/* the marks' own layout changing at rest (a count regrouped, a mark gone to another edge) glides; a pan or a pinch
+   moves them with the canvas, frame for frame (data-moving, CanvasEdgeMarkers) */
+.wm-edge-layer:not([data-moving]) .wm-edge-mark,
+.wm-edge-layer:not([data-moving]) .wm-edge-cluster {
+  transition-property: opacity, left, top;
+  transition-duration: 160ms, 180ms, 180ms;
+  transition-timing-function: var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+@media (prefers-reduced-motion: reduce) {
+  .wm-edge-layer .wm-edge-mark,
+  .wm-edge-layer .wm-edge-cluster {
+    transition-property: opacity;
+  }
+}
+
+.wm-edge-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+.wm-edge-mark,
+.wm-edge-cluster {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+.wm-edge-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  opacity: 0.5;
+  transition: opacity 160ms var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.wm-edge-layer[data-active] .wm-edge-mark,
+.wm-edge-layer[data-active] .wm-edge-cluster,
+.wm-edge-mark:hover,
+.wm-edge-mark:focus-visible,
+.wm-edge-cluster:hover,
+.wm-edge-cluster:focus-within {
+  opacity: 1;
+}
+.wm-edge-cluster {
+  opacity: 0.5;
+  transition: opacity 160ms var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.wm-edge-dot {
+  position: relative;
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--edge-color, #5c6670);
+  box-shadow:
+    0 0 0 2px var(--bg-surface, #ffffff),
+    0 2px 6px rgb(0 0 0 / 0.18);
+}
+/* the arrow toward the window, just outside the dot */
+.wm-edge-dot__arrow {
+  position: absolute;
+  inset: 0;
+  transform: rotate(var(--edge-angle, 0rad));
+}
+.wm-edge-dot__arrow::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  margin-top: -4px;
+  margin-left: 2px;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid var(--edge-color, #5c6670);
+}
+.wm-edge-mark:focus-visible .wm-edge-dot,
+.wm-edge-cluster__count:focus-visible {
+  outline: 2px solid var(--console-accent, #0a7d72);
+  outline-offset: 3px;
+}
+.wm-edge-card {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 180px;
+  max-width: 260px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--console-border-subtle, #e3e6ea);
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 10px 28px -10px rgb(24 24 27 / 0.28);
+  text-align: start;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.wm-edge-mark[data-side="right"] .wm-edge-card { right: 100%; margin-right: 6px; }
+.wm-edge-mark[data-side="left"] .wm-edge-card { left: 100%; margin-left: 6px; }
+.wm-edge-mark[data-side="top"] .wm-edge-card { top: 100%; margin-top: 6px; }
+.wm-edge-mark[data-side="bottom"] .wm-edge-card { bottom: 100%; margin-bottom: 6px; }
+.wm-edge-card__glyph,
+.wm-all-windows__artwork {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.wm-edge-card__words,
+.wm-all-windows__words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wm-edge-card__title,
+.wm-all-windows__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--console-text-primary, #1f2328);
+}
+.wm-edge-card__meta,
+.wm-all-windows__meta {
+  font-size: 11.5px;
+  color: var(--console-text-muted, #5c6670);
+}
+.wm-edge-cluster__count {
+  min-width: 26px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--console-border-subtle, #e3e6ea);
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.14);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--console-text-primary, #1f2328);
+  cursor: pointer;
+}
+ 
+.wm-edge-cluster__menu {
+  z-index: 3300;
+  margin: 0;
+  padding: 4px;
+  min-width: 200px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid var(--console-border-subtle, #e3e6ea);
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 10px 28px -10px rgb(24 24 27 / 0.28);
+}
+.wm-edge-cluster__item,
+.wm-all-windows__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.wm-edge-cluster__item:hover,
+.wm-edge-cluster__item:focus-visible,
+.wm-edge-cluster__item[data-highlighted],
+.wm-all-windows__row:hover,
+.wm-all-windows__row:focus-visible {
+  background: color-mix(in srgb, var(--console-accent, #0a7d72) 9%, transparent);
+  outline: none;
+}
+.wm-edge-cluster__glyph {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.wm-edge-cluster__artwork {
+  width: 16px;
+  height: 16px;
+}
+.wm-edge-cluster__item .wm-edge-dot {
+  width: 10px;
+  height: 10px;
+  box-shadow: none;
+}
+.wm-edge-cluster__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.wm-edge-cluster__away {
+  font-size: 11.5px;
+  color: var(--console-text-muted, #5c6670);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wm-edge-mark,
+  .wm-edge-cluster {
+    transition: none;
+  }
+}
+
+/* All windows: a panel above the zoom dial */
+.wm-all-windows {
+  position: absolute;
+  right: 16px;
+  bottom: 64px;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-height: min(480px, calc(100% - 140px));
+  border-radius: 12px;
+  border: 1px solid var(--console-border-subtle, #e3e6ea);
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 16px 40px -14px rgb(24 24 27 / 0.3);
+  overflow: hidden;
+}
+.wm-all-windows__head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 6px;
+  border-bottom: 1px solid var(--console-border-subtle, #e3e6ea);
+}
+.wm-all-windows__search {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--console-border, #d8dde3);
+  font-size: 13px;
+  background: var(--bg-surface, #ffffff);
+}
+.wm-all-windows__order {
+  display: flex;
+  gap: 4px;
+}
+.wm-all-windows__order-option {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: none;
+  font-size: 12px;
+  color: var(--console-text-muted, #5c6670);
+  cursor: pointer;
+}
+.wm-all-windows__order-option[aria-checked="true"] {
+  border-color: color-mix(in srgb, var(--console-accent, #0a7d72) 40%, transparent);
+  color: var(--console-accent, #0a7d72);
+  background: color-mix(in srgb, var(--console-accent, #0a7d72) 8%, transparent);
+}
+.wm-all-windows__list {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow: auto;
+}
+.wm-all-windows__empty {
+  padding: 16px;
+  font-size: 13px;
+  color: var(--console-text-muted, #5c6670);
+  text-align: center;
+}
+.wm-all-windows__glyph {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--edge-color, #5c6670) 12%, transparent);
+}
+.wm-all-windows__words {
+  flex: 1;
+}
+.wm-all-windows__badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--console-accent, #0a7d72);
+  background: color-mix(in srgb, var(--console-accent, #0a7d72) 10%, transparent);
+}
+
+ 
+.wm-board-above {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
 }

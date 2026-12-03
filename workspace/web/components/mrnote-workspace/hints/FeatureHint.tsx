@@ -1,5 +1,16 @@
 "use client";
 
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -14,6 +25,23 @@ const CARD_GAP = 12;
 const CARD_WIDTH = 248;
 /** A control drawn smaller than this (its window far away on a zoomed-out canvas) is not pointed at. */
 const MIN_ANCHOR_PX = 14;
+
+
+
+
+
+function anchorOnScreen(anchor: Element): boolean {
+  const rect = anchor.getBoundingClientRect();
+  if (rect.width < MIN_ANCHOR_PX || rect.height < MIN_ANCHOR_PX) return false;
+  if (rect.bottom <= 0 || rect.right <= 0 || rect.top >= window.innerHeight || rect.left >= window.innerWidth) return false;
+  const check = (anchor as Element & { checkVisibility?: (options?: object) => boolean }).checkVisibility;
+  if (check && !check.call(anchor, { checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true })) return false;
+  const x = Math.min(window.innerWidth - 1, Math.max(0, rect.left + rect.width / 2));
+  const y = Math.min(window.innerHeight - 1, Math.max(0, rect.top + rect.height / 2));
+  // (a document without hit testing -- jsdom -- has no layers to be behind)
+  const top = typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : anchor;
+  return top !== null && (top === anchor || anchor.contains(top));
+}
 
 interface Box {
   readonly left: number;
@@ -41,6 +69,8 @@ export function FeatureHint({
   const anchorRef = useRef<Element | null>(null);
   const [open, setOpen] = useState(false);
   const [box, setBox] = useState<Box | null>(null);
+  // a new look for the control after it went off screen while shown (its window sent behind another)
+  const [round, setRound] = useState(0);
   // this copy's own token: the same hint in two windows is shown once
   const [owner] = useState(() => ({}));
 
@@ -66,9 +96,7 @@ export function FeatureHint({
         if (cancelled || hintSeen(id)) return;
         const probe = probeRef.current;
         const anchor = probe ? findAnchor(probe) : null;
-        const rect = anchor?.getBoundingClientRect();
-        const visible = rect && rect.width >= MIN_ANCHOR_PX && rect.height >= MIN_ANCHOR_PX && rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
-        if (!anchor || !visible || !claimHintSlot(id, owner)) {
+        if (!anchor || !anchorOnScreen(anchor) || !claimHintSlot(id, owner)) {
           timer = window.setTimeout(tryShow, 1500);
           return;
         }
@@ -81,7 +109,7 @@ export function FeatureHint({
       if (timer !== undefined) window.clearTimeout(timer);
       releaseHintSlot(owner);
     };
-  }, [findAnchor, id, owner]);
+  }, [findAnchor, id, owner, round]);
 
   // follow the control while shown (a window dragged or resized); using it puts the hint away
   useLayoutEffect(() => {
@@ -90,6 +118,14 @@ export function FeatureHint({
     if (!anchor) return undefined;
     let frame = 0;
     const follow = () => {
+      if (!anchor.isConnected || !anchorOnScreen(anchor)) {
+        // its window went behind another (or closed): the hint steps away, not seen, and looks again
+        setOpen(false);
+        setBox(null);
+        releaseHintSlot(owner);
+        setRound((n) => n + 1);
+        return;
+      }
       const rect = anchor.getBoundingClientRect();
       setBox((now) =>
         now && now.left === rect.left && now.top === rect.top && now.width === rect.width && now.height === rect.height
@@ -110,7 +146,7 @@ export function FeatureHint({
       anchor.removeEventListener("click", used, true);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [dismiss, open]);
+  }, [dismiss, open, owner]);
 
   const probe = <span ref={probeRef} hidden aria-hidden="true" data-feature-hint-probe={id} />;
   if (!open || !box || typeof document === "undefined") return probe;

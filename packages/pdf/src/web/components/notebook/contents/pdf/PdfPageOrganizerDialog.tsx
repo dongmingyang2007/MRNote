@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "@mrnote/core/web/components/office-ribbon/icons/houseIcons.tsx";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -25,6 +26,8 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
+  type MutableRefObject,
+  type PointerEvent,
   type RefObject,
 } from "react";
 import { useTranslations } from "@mrnote/core/host/next-intl.tsx";
@@ -61,6 +64,171 @@ export interface PdfPageOrganizerPage {
   /** The card's own name (an inserted blank page): else "第 N 页". */
   label?: string;
 }
+
+/** What a card calls and registers with, read when it runs (the surface's latest). */
+interface PdfPageOrganizerCardHost {
+  cardRefs: Map<number, HTMLDivElement>;
+  canvasRefs: Map<number, HTMLCanvasElement>;
+  firstCardRef: MutableRefObject<HTMLButtonElement | null>;
+  touchToggledPageRef: MutableRefObject<number | null>;
+  selectPage: (page: number, event: MouseEvent<HTMLButtonElement>) => void;
+  togglePageSelected: (page: number, keep?: boolean) => void;
+  openPageMenu: (page: number, event: MouseEvent<HTMLButtonElement>) => void;
+  handleCardKeyDown: (page: number, index: number, event: KeyboardEvent<HTMLButtonElement>) => void;
+  isAdditivePress: (event: PointerEvent<HTMLButtonElement>) => boolean;
+  enterMultiSelect: () => void;
+}
+
+interface PdfPageOrganizerCardProps {
+  page: number;
+  index: number;
+  selected: boolean;
+  rotation: number;
+  pageWidth: number;
+  pageHeight: number;
+  ariaLabel: string;
+  /** 第N页 by where the page now stands (the live grid), else null. */
+  liveLabel: string | null;
+  pageName: string | null;
+  /** The badge beside the label (the dialog's grid), else null. */
+  badge: string | null;
+  isCurrent: boolean;
+  isInitial: boolean;
+  selectionMode: boolean;
+  live: boolean;
+  host: MutableRefObject<PdfPageOrganizerCardHost>;
+}
+
+/** One page's card: rendered again only when its own values change. */
+const PdfPageOrganizerCard = memo(function PdfPageOrganizerCard({
+  page,
+  index,
+  selected: selectedPage,
+  rotation,
+  pageWidth,
+  pageHeight,
+  ariaLabel,
+  liveLabel,
+  pageName,
+  badge,
+  isCurrent,
+  isInitial,
+  selectionMode,
+  live,
+  host,
+}: PdfPageOrganizerCardProps) {
+  const rotated = rotation === 90 || rotation === 270;
+  const width = rotated ? pageHeight : pageWidth;
+  const height = rotated ? pageWidth : pageHeight;
+  const fallbackStyle = {
+    width: `${Math.min(112, Math.max(48, (width / height) * 112))}px`,
+    height: `${Math.min(132, Math.max(62, (height / width) * 92))}px`,
+    background: "#fff",
+    border: "1px solid #cbd5e1",
+    boxShadow: "0 2px 9px rgba(15, 23, 42, 0.1)",
+  } satisfies CSSProperties;
+  return (
+    <div
+      ref={(node) => {
+        if (node) host.current.cardRefs.set(page, node);
+        else host.current.cardRefs.delete(page);
+      }}
+      className={`pdf-page-organizer__card${selectedPage ? " is-selected" : ""}`}
+      data-page-number={page}
+      // Moved by the pointer path (useTouchReorder in the surface).
+      draggable={false}
+      data-testid={`pdf-page-organizer-card-${page}`}
+      // That path captures the mouse on the card as it is pressed, so a plain
+      // click lands on the card, not on its button: it selects here as the
+      // button would (it reached nothing and a page could not be picked by
+      // the mouse).
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        host.current.selectPage(page, event as unknown as MouseEvent<HTMLButtonElement>);
+      }}
+    >
+      {selectionMode || live ? null : (
+        <span className="pdf-page-organizer__drag" aria-hidden>
+          <GripVertical size={13} />
+        </span>
+      )}
+      {rotation !== 0 ? (
+        <span
+          className="pdf-page-organizer__rotation"
+          data-testid={`pdf-page-organizer-rotation-${page}`}
+        >
+          <RotateCw size={10} />
+          {rotation}°
+        </span>
+      ) : null}
+      <button
+        ref={isInitial ? host.current.firstCardRef : undefined}
+        type="button"
+        className="pdf-page-organizer__card-button"
+        aria-pressed={selectedPage}
+        aria-label={ariaLabel}
+        aria-keyshortcuts="Delete Meta+A Control+A Meta+ArrowUp Meta+ArrowDown Control+ArrowUp Control+ArrowDown"
+        data-organizer-page={page}
+        onPointerDown={(event) => {
+          host.current.touchToggledPageRef.current = null;
+          if (!host.current.isAdditivePress(event)) return;
+          // a second finger's tap may never become a click
+          event.preventDefault();
+          host.current.touchToggledPageRef.current = page;
+          host.current.togglePageSelected(page);
+        }}
+        onContextMenu={(event) => {
+          if (!latestPointerIsTouchLike()) {
+            if (live && !selectionMode) host.current.openPageMenu(page, event);
+            return;
+          }
+          event.preventDefault();
+          host.current.togglePageSelected(page, true);
+          host.current.enterMultiSelect();
+        }}
+        onClick={(event) => {
+          if (host.current.touchToggledPageRef.current === page) {
+            host.current.touchToggledPageRef.current = null;
+            return;
+          }
+          host.current.selectPage(page, event);
+        }}
+        onKeyDown={(event) => host.current.handleCardKeyDown(page, index, event)}
+      >
+        <span className="pdf-page-organizer__preview">
+          <span className="pdf-page-organizer__preview-fallback" aria-hidden>
+            <span style={fallbackStyle} />
+          </span>
+          <canvas
+            ref={(node) => {
+              if (node) host.current.canvasRefs.set(page, node);
+              else host.current.canvasRefs.delete(page);
+            }}
+            aria-hidden
+          />
+        </span>
+        {live ? (
+          // WPS: 第N页 under the thumbnail, by where the page now stands (a
+          // page another tool inserted says so beside it).
+          <span className="pdf-page-organizer__card-meta is-live">
+            <span className="pdf-page-organizer__page-label">
+              {liveLabel}
+              {pageName ? <span className="pdf-page-organizer__page-name"> · {pageName}</span> : null}
+            </span>
+          </span>
+        ) : (
+          <span className="pdf-page-organizer__card-meta">
+            <span className="pdf-page-organizer__check" aria-hidden>
+              <Check size={12} strokeWidth={3} />
+            </span>
+            <span className="pdf-page-organizer__page-label">{ariaLabel}</span>
+            <span className={`pdf-page-organizer__badge${isCurrent ? " is-current" : ""}`}>{badge}</span>
+          </span>
+        )}
+      </button>
+    </div>
+  );
+});
 
 export interface PdfPageOrganizerDialogProps {
   open: boolean;
@@ -179,6 +347,28 @@ function PdfPageOrganizerSurface({
     () => new Map(pages.map((page) => [page.page, { width: page.width, height: page.height }])),
     [pages],
   );
+  // The live grid follows the file's rotations as they are written: it is no
+  // longer remounted for them (859 cards made again, every thumbnail drawn
+  
+  // the draft here. Only the pages whose rotation the file changed move.
+  const pageRotationsSignature = pages.map((page) => `${page.page}@${page.rotation}`).join(",");
+  const followedRotationsRef = useRef(pageRotationsSignature);
+  useEffect(() => {
+    if (!live || followedRotationsRef.current === pageRotationsSignature) return;
+    followedRotationsRef.current = pageRotationsSignature;
+    setDraft((current) => {
+      let changed = false;
+      const rotations = { ...current.rotations };
+      for (const page of current.order) {
+        const next = initialRotations[page];
+        if (next !== undefined && rotations[page] !== next) {
+          rotations[page] = next;
+          changed = true;
+        }
+      }
+      return changed ? { ...current, rotations } : current;
+    });
+  }, [initialRotations, live, pageRotationsSignature]);
   const [selected, setSelected] = useState<Set<number>>(() =>
     initialSelectedPages?.some((page) => initialOrder.includes(page))
       ? new Set(initialSelectedPages.filter((page) => initialOrder.includes(page)))
@@ -560,6 +750,36 @@ function PdfPageOrganizerSurface({
     }, 0);
   };
 
+  // Each card's words, made when the order, the pages or the current page
+  // change -- not on every render: a message with values is looked up by
+  // its values written out, three a card, 0.34 s a render of 859 cards.
+  const cardWords = useMemo(() => draft.order.map((page, index) => {
+    const label = pagesByNumber.get(page)?.label;
+    return {
+      ariaLabel: label ?? t("pdf.organizer.page", { page }),
+      liveLabel: live ? t("pdf.organizer.page", { page: index + 1 }) : null,
+      badge: live ? null : page === currentPage
+        ? t("pdf.organizer.current")
+        : t("pdf.organizer.position", { position: index + 1 }),
+    };
+  }), [currentPage, draft.order, live, pagesByNumber, t]);
+  // What the cards call and register with, read when they run: the cards
+  // are memoised on their own values, so a press that turns or picks one
+  // page renders that card, not every card of an 859-page book (2 s of
+  
+  const cardHost = useRef<PdfPageOrganizerCardHost>(null as unknown as PdfPageOrganizerCardHost);
+  cardHost.current = {
+    cardRefs: cardRefs.current,
+    canvasRefs: canvasRefs.current,
+    firstCardRef,
+    touchToggledPageRef,
+    selectPage: (page, event) => selectPage(page, event),
+    togglePageSelected: (page, keep) => togglePageSelected(page, keep),
+    openPageMenu: (page, event) => openPageMenu(page, event),
+    handleCardKeyDown: (page, index, event) => handleCardKeyDown(page, index, event),
+    isAdditivePress: (event) => touchMultiSelect.isAdditivePress(event),
+    enterMultiSelect: () => touchMultiSelect.enter(),
+  };
   const handleCardKeyDown = (
     page: number,
     index: number,
@@ -1341,141 +1561,27 @@ function PdfPageOrganizerSurface({
           aria-label={t("pdf.organizer.pageList")}
         >
           {draft.order.map((page, index) => {
-            const selectedPage = selected.has(page);
             const pageInfo = pagesByNumber.get(page);
-            const rotation = draft.rotations[page] ?? 0;
-            const rotated = rotation === 90 || rotation === 270;
-            const width = rotated
-              ? (pageInfo?.height ?? 792)
-              : (pageInfo?.width ?? 612);
-            const height = rotated
-              ? (pageInfo?.width ?? 612)
-              : (pageInfo?.height ?? 792);
-            const fallbackStyle = {
-              width: `${Math.min(112, Math.max(48, (width / height) * 112))}px`,
-              height: `${Math.min(132, Math.max(62, (height / width) * 92))}px`,
-              background: "#fff",
-              border: "1px solid #cbd5e1",
-              boxShadow: "0 2px 9px rgba(15, 23, 42, 0.1)",
-            } satisfies CSSProperties;
+            const words = cardWords[index];
             return (
-              <div
+              <PdfPageOrganizerCard
                 key={page}
-                ref={(node) => {
-                  if (node) cardRefs.current.set(page, node);
-                  else cardRefs.current.delete(page);
-                }}
-                className={`pdf-page-organizer__card${
-                  selectedPage ? " is-selected" : ""
-                }`}
-                data-page-number={page}
-                // Moved by the pointer path (useTouchReorder above).
-                draggable={false}
-                data-testid={`pdf-page-organizer-card-${page}`}
-                // That path captures the mouse on the card as it is pressed,
-                // so a plain click lands on the card, not on its button: it
-                // selects here as the button would (it reached nothing and a
-                // page could not be picked by the mouse).
-                onClick={(event) => {
-                  if (event.target !== event.currentTarget) return;
-                  selectPage(page, event as unknown as MouseEvent<HTMLButtonElement>);
-                }}
-              >
-                {selectionMode || live ? null : (
-                  <span className="pdf-page-organizer__drag" aria-hidden>
-                    <GripVertical size={13} />
-                  </span>
-                )}
-                {rotation !== 0 ? (
-                  <span
-                    className="pdf-page-organizer__rotation"
-                    data-testid={`pdf-page-organizer-rotation-${page}`}
-                  >
-                    <RotateCw size={10} />
-                    {rotation}°
-                  </span>
-                ) : null}
-                <button
-                  ref={page === initialSelectedPage ? firstCardRef : undefined}
-                  type="button"
-                  className="pdf-page-organizer__card-button"
-                  aria-pressed={selectedPage}
-                  aria-label={pageInfo?.label ?? t("pdf.organizer.page", { page })}
-                  aria-keyshortcuts="Delete Meta+A Control+A Meta+ArrowUp Meta+ArrowDown Control+ArrowUp Control+ArrowDown"
-                  data-organizer-page={page}
-                  onPointerDown={(event) => {
-                    touchToggledPageRef.current = null;
-                    if (!touchMultiSelect.isAdditivePress(event)) return;
-                    // a second finger's tap may never become a click
-                    event.preventDefault();
-                    touchToggledPageRef.current = page;
-                    togglePageSelected(page);
-                  }}
-                  onContextMenu={(event) => {
-                    if (!latestPointerIsTouchLike()) {
-                      if (live && !selectionMode) openPageMenu(page, event);
-                      return;
-                    }
-                    event.preventDefault();
-                    togglePageSelected(page, true);
-                    touchMultiSelect.enter();
-                  }}
-                  onClick={(event) => {
-                    if (touchToggledPageRef.current === page) {
-                      touchToggledPageRef.current = null;
-                      return;
-                    }
-                    selectPage(page, event);
-                  }}
-                  onKeyDown={(event) =>
-                    handleCardKeyDown(page, index, event)
-                  }
-                >
-                  <span className="pdf-page-organizer__preview">
-                    <span
-                      className="pdf-page-organizer__preview-fallback"
-                      aria-hidden
-                    >
-                      <span style={fallbackStyle} />
-                    </span>
-                    <canvas
-                      ref={(node) => {
-                        if (node) canvasRefs.current.set(page, node);
-                        else canvasRefs.current.delete(page);
-                      }}
-                      aria-hidden
-                    />
-                  </span>
-                  {live ? (
-                    // WPS: 第N页 under the thumbnail, by where the page now
-                    // stands (a page another tool inserted says so beside it).
-                    <span className="pdf-page-organizer__card-meta is-live">
-                      <span className="pdf-page-organizer__page-label">
-                        {t("pdf.organizer.page", { page: index + 1 })}
-                        {pageInfo?.label ? <span className="pdf-page-organizer__page-name"> · {pageInfo.label}</span> : null}
-                      </span>
-                    </span>
-                  ) : (
-                  <span className="pdf-page-organizer__card-meta">
-                    <span className="pdf-page-organizer__check" aria-hidden>
-                      <Check size={12} strokeWidth={3} />
-                    </span>
-                    <span className="pdf-page-organizer__page-label">
-                      {pageInfo?.label ?? t("pdf.organizer.page", { page })}
-                    </span>
-                    {page === currentPage ? (
-                      <span className="pdf-page-organizer__badge is-current">
-                        {t("pdf.organizer.current")}
-                      </span>
-                    ) : (
-                      <span className="pdf-page-organizer__badge">
-                        {t("pdf.organizer.position", { position: index + 1 })}
-                      </span>
-                    )}
-                  </span>
-                  )}
-                </button>
-              </div>
+                page={page}
+                index={index}
+                selected={selected.has(page)}
+                rotation={draft.rotations[page] ?? 0}
+                pageWidth={pageInfo?.width ?? 612}
+                pageHeight={pageInfo?.height ?? 792}
+                ariaLabel={words?.ariaLabel ?? ""}
+                liveLabel={words?.liveLabel ?? null}
+                pageName={pageInfo?.label ?? null}
+                badge={words?.badge ?? null}
+                isCurrent={page === currentPage}
+                isInitial={page === initialSelectedPage}
+                selectionMode={selectionMode}
+                live={live}
+                host={cardHost}
+              />
             );
           })}
         </div>

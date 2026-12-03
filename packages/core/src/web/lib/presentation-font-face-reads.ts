@@ -12,7 +12,7 @@
 import { withScriptFallbacks } from "./office-fonts/script-fallbacks";
 import { pageDocumentJsonEquals } from "./page-save-acknowledgement";
 import { normalizeOfficeFontFace, type OfficeFontFace, type OfficeFontRole } from "../components/office-ribbon/officeFontFace";
-import { ensureOfficeFontFaces, officeFontRegistrationGeneration, officeFontSubstitution, withOfficeFontSubstitutes } from "./office-fonts/substitutes";
+import { ensureOfficeFontFaces, officeFontRegistrationGeneration, officeFontSubstitution, presentationKernedTwinFamily, withOfficeFontSubstitutes } from "./office-fonts/substitutes";
 import substituteTable from "./office-fonts/substitutes.generated.json";
 import { POWERPOINT_WINDOWS_FACES, windowsOfficeFace, windowsOfficeMeasured } from "./office-fonts/windows-office-faces";
 import { withPowerPointScriptFallbacks } from "./office-fonts/powerpoint-script-fallbacks";
@@ -200,6 +200,35 @@ export function presentationFontFamilyWithAssets(
   const stack = buildPresentationFontFamily(family, aliases);
   if (stacks.size < BUILT_STACKS_PER_TABLE) stacks.set(family, stack);
   return stack;
+}
+
+const kernedStacks = new Map<string, string>();
+const KERNED_STACKS = 2048;
+
+/**
+ * A served stack (`presentationFontFamilyWithAssets`) as a kerned run draws
+ * it (GAP K9m): the kerned twin of the face that draws it -- the stack's
+ * first family, when a metric clone draws that one -- ahead of the stack, the
+ * twin's faces registered (their files load only once text is drawn in them).
+ * The stack itself where the face has no twin: an open stand-in kerns by its
+ * own pairs, and a face the reader has kerns by its own.
+ */
+export function presentationKernedFontFamily(stack: string): string;
+export function presentationKernedFontFamily(stack: string | undefined): string | undefined;
+export function presentationKernedFontFamily(stack: string | undefined): string | undefined {
+  if (!stack) return stack;
+  const known = kernedStacks.get(stack);
+  if (known !== undefined) {
+    if (known !== stack) ensureOfficeFontFaces(known.slice(0, known.indexOf(",")));
+    return known;
+  }
+  const first = stack.split(",")[0] ?? "";
+  const twin = presentationKernedTwinFamily(first);
+  const kerned = twin ? `"${twin.replace(/["\\]/g, "\\$&")}", ${stack}` : stack;
+  if (twin) ensureOfficeFontFaces(twin);
+  if (kernedStacks.size >= KERNED_STACKS) kernedStacks.clear();
+  kernedStacks.set(stack, kerned);
+  return kerned;
 }
 
 /** Every open face the page serves as some Office family's stand-in (lower-case). */

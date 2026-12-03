@@ -34,7 +34,6 @@ import {
   sanitizeNativePdfFreeTextAnnotationSource,
   type NativePdfFreeTextAnnotation,
 } from "./native-free-text-annotations";
-import { pdfLibParseSpeed } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
 
 /** A frame grown to `height` (page fractions) to hold its rows: down from
  * where it is while the page has room, moved up just enough to stay on the
@@ -264,9 +263,9 @@ export async function resolveManagedTextBoxPreviewAnnotationId(
 ): Promise<string | null> {
   const nativeId = encodeOpaqueTextBoxId(textBoxId);
   if (!nativeId || !Number.isSafeInteger(pageNumber) || pageNumber < 1) return null;
-  const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFBool, PDFString, PDFHexString } =
+  const { PDFName, PDFDict, PDFArray, PDFRef, PDFBool, PDFString, PDFHexString } =
     await import("pdf-lib");
-  const document = await PDFDocument.load(sourceBytes, { parseSpeed: pdfLibParseSpeed(), updateMetadata: false });
+  const document = await (await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts")).loadPdfRefusingEncrypted(sourceBytes, { updateMetadata: false });
   if (document.isEncrypted || document.getPageCount() > 10_000) return null;
   let match: string | null = null;
   let count = 0;

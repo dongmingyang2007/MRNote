@@ -67,7 +67,7 @@ import {
 import { readType1BuiltinEncoding } from "./type1-builtin-encoding";
 import { StandardFontEmbedder, isStandardFont, type PDFPage } from "pdf-lib";
 
-import { loadPdfForInspection } from "../../encrypted-guard";
+import { loadPdfForInspection } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 import { pdfNativeFaceNameStyle } from "../../native-font-identity";
 import {
   PDF_NATIVE_SYNTHETIC_ITALIC_SKEW,

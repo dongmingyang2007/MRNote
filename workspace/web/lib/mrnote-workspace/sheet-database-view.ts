@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useSyncExternalStore } from "react";
 
 /** The names `spreadsheet.view.get` / `spreadsheet.view.set` speak (the command catalog, the embed API). */
@@ -16,6 +20,7 @@ export function labViewOfSpreadsheetViewMode(mode: string | null | undefined): E
   return mode === "pageLayout" ? "page_layout" : mode === "pageBreakPreview" ? "page_break_preview" : "normal";
 }
 
+/** What Database view found when it was asked for (CONTRACTS 12.1.1: the three cases). */
 export type SheetDatabaseViewOutcome =
   /** A table's view is drawn. */
   | "shown"

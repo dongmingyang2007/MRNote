@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { MeetingRecording } from "./api";
 import type { RecorderSnapshot } from "./recorder";
 
@@ -79,7 +82,7 @@ export function meetingBlockState(input: {
     recordingHere: !!recorderActive,
     canStart: input.editable && (view === "idle" || view === "failed"),
     canStop: !!recorderActive && (view === "recording" || view === "paused"),
-
+    
     // old rule, or nothing said but notes written since -- is offered 生成摘要; the server says when there is nothing
     canRetrySummary: input.editable && !!recording && recording.status === "done" && recording.summary_status !== "running" && recording.summary_status !== "pending",
     elapsedMs,
@@ -87,6 +90,7 @@ export function meetingBlockState(input: {
   };
 }
 
+ 
 export function defaultMeetingTab(view: MeetingView, hasSummary: boolean): MeetingTab {
   if (view === "done" && hasSummary) return "summary";
   return "notes";

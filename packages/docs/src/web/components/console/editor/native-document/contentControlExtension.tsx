@@ -52,6 +52,7 @@ import {
 } from "@mrnote/core/web/lib/office-float-anchor.ts";
 import { documentTextBoxShadow, documentTextBoxShadowHtmlAttributes } from "@mrnote/core/web/lib/document-text-box-frame.ts";
 import { floatingTextBoxNodeView } from "@mrnote/core/web/components/console/editor/native-document/floatingTextBoxLayout.ts";
+import { TextBoxStoryCommands } from "./textBoxStoryCommands";
 import {
   BLOCK_CONTENT_CONTROL_NODE_NAME,
   CONTENT_CONTROL_MARK_NAME,
@@ -1734,6 +1735,13 @@ function breaksSingleLineTextControl(doc: ProseMirrorNode, tr: Transaction): boo
 
 
 
+function placeholderRangesInOrderOff(): boolean {
+  const win = typeof window === "undefined" ? null : (window as Window & { __docsPlaceholderRangesInOrderOff?: boolean });
+  return win?.__docsPlaceholderRangesInOrderOff === true;
+}
+
+
+
 
 
 
@@ -1751,18 +1759,45 @@ function replaceTypedPlaceholders(
     range.meta.placeholder &&
     (range.meta.controlType === "text" || range.meta.controlType === "richText") &&
     Boolean(sanitizeControlKey(range.mark.attrs.controlKey));
-  const before = new Map(
-    collectContentControlRanges(oldDoc)
-      .filter(editable)
-      .map((range) => [sanitizeControlKey(range.mark.attrs.controlKey), range] as const),
-  );
+  // A block control's prompt of several paragraphs (`w:sdt` around a cell's
+  // or the body's paragraphs, each read with the control's mark) is one range
+  // per paragraph under one key: each is met by the range in its own place
+  // among them. Keyed by the control alone, every paragraph but the last was
+  // compared with the last one's words and taken for typing by any change of
+  // the document -- a margin set, a word typed elsewhere: the prompt's
+  // paragraphs were cut to a piece of their words and stopped showing the
+  // placeholder (corpus R520-D49 E24: "A web accessible folder or FTP s").
+  const inOrder = !placeholderRangesInOrderOff();
+  const before = new Map<string | null, ContentControlRange[]>();
+  for (const range of collectContentControlRanges(oldDoc)) {
+    if (!editable(range)) continue;
+    const key = sanitizeControlKey(range.mark.attrs.controlKey);
+    if (!inOrder) before.set(key, [range]);
+    else before.set(key, [...(before.get(key) ?? []), range]);
+  }
   if (before.size === 0) return false;
   const text = (doc: ProseMirrorNode, range: ContentControlRange) =>
     doc.textBetween(range.from, range.to, "", "");
+  const after = new Map<string | null, ContentControlRange[]>();
+  for (const range of collectContentControlRanges(tr.doc)) {
+    if (!editable(range)) continue;
+    const key = sanitizeControlKey(range.mark.attrs.controlKey);
+    after.set(key, [...(after.get(key) ?? []), range]);
+  }
   const typed: { range: ContentControlRange; inserted: string }[] = [];
   for (const range of collectContentControlRanges(tr.doc)) {
     if (!editable(range)) continue;
-    const previous = before.get(sanitizeControlKey(range.mark.attrs.controlKey));
+    const key = sanitizeControlKey(range.mark.attrs.controlKey);
+    const ranges = before.get(key);
+    if (!ranges) continue;
+    const current = after.get(key) ?? [];
+    // One range before: the control's own (a paragraph split by Enter is
+    // met by it as before). Several: the range in the same place, while the
+    // prompt keeps its paragraphs; a prompt whose paragraphs came or went is
+    // left as it stands.
+    const previous = ranges.length === 1
+      ? ranges[0]
+      : ranges.length === current.length ? ranges[current.findIndex((other) => other.from === range.from)] : undefined;
     if (!previous) continue;
     const was = text(oldDoc, previous);
     const now = text(tr.doc, range);
@@ -2126,6 +2161,7 @@ export const DocumentContentControls = Extension.create<ContentControlOptions>({
       ContentControlMark.configure({ translate: this.options.translate }),
       BlockContentControlNode.configure({ translate: this.options.translate }),
       TextBoxNode,
+      TextBoxStoryCommands,
     ];
   },
 

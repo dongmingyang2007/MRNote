@@ -144,32 +144,98 @@ type PrintedGdiEntry = { u: number; a: number; d: number; l: number; v0?: number
  * The API's office_printed_gdi_line_dots.
  */
 export function officePrintedGdiLineDots(fonts: readonly OfficeRowFont[], scale = 1): { top: number; descent: number } | undefined {
-  const table = OFFICE_PRINTED_GDI as unknown as Readonly<Record<string, { regular?: PrintedGdiEntry; bold?: PrintedGdiEntry }>>;
   let top: number | undefined;
   let descent: number | undefined;
   for (const font of fonts) {
     if (font.script) return undefined;
-    const size = font.sizePt;
-    if (typeof size !== "number" || !Number.isFinite(size) || size <= 0 || size > 409 || !(scale > 0)) return undefined;
-    const styles = table[ownKey(font.family)] ?? table[excelWindowsFaceKey(font.family, font.record)];
-    if (!styles) return undefined;
-    const entry = font.bold === true && styles.bold ? styles.bold : styles.regular ?? styles.bold;
-    if (!entry) return undefined;
-    const ppem = Math.max(1, Math.floor((size * scale * 600) / 72 + 0.5));
-    let ascent = Math.floor((entry.a * ppem) / entry.u + 0.5);
-    let below = Math.floor((entry.d * ppem) / entry.u + 0.5);
-    const at = entry.v0 === undefined ? -1 : ppem - entry.v0;
-    const vmax = entry.vmax?.[at];
-    const vmin = entry.vmin?.[at];
-    if (at >= 0 && vmax !== undefined && vmin !== undefined) {
-      ascent += vmax;
-      below += vmin;
-    }
-    const line = ascent + Math.floor((entry.l * ppem) / entry.u + 0.5);
-    top = top === undefined ? line : Math.max(top, line);
-    descent = descent === undefined ? below : Math.max(descent, below);
+    const parts = officePrintedGdiLineParts(font, scale);
+    if (!parts) return undefined;
+    top = top === undefined ? parts.ascent + parts.leading : Math.max(top, parts.ascent + parts.leading);
+    descent = descent === undefined ? parts.descent : Math.max(descent, parts.descent);
   }
   return top === undefined || descent === undefined ? undefined : { top, descent };
+}
+
+/**
+ * One face's GDI line at the printer, 600-dpi dots on the paper at the page's
+ * `scale`: its ascent, external leading and descent at its whole ppem,
+ * round(size x scale x 600 / 72), the ascent and descent from its VDMX table
+ * (else its rounded win metrics). Undefined for a face the table lacks or no
+ * size. The API's office_printed_gdi_line_parts.
+ */
+export function officePrintedGdiLineParts(
+  font: Pick<OfficeRowFont, "family" | "sizePt" | "bold" | "record">, scale = 1,
+): { ascent: number; leading: number; descent: number } | undefined {
+  const table = OFFICE_PRINTED_GDI as unknown as Readonly<Record<string, { regular?: PrintedGdiEntry; bold?: PrintedGdiEntry }>>;
+  const size = font.sizePt;
+  if (typeof size !== "number" || !Number.isFinite(size) || size <= 0 || size > 409 || !(scale > 0)) return undefined;
+  const styles = table[ownKey(font.family)] ?? table[excelWindowsFaceKey(font.family, font.record)];
+  if (!styles) return undefined;
+  const entry = font.bold === true && styles.bold ? styles.bold : styles.regular ?? styles.bold;
+  if (!entry) return undefined;
+  const ppem = Math.max(1, Math.floor((size * scale * 600) / 72 + 0.5));
+  let ascent = Math.floor((entry.a * ppem) / entry.u + 0.5);
+  let descent = Math.floor((entry.d * ppem) / entry.u + 0.5);
+  const at = entry.v0 === undefined ? -1 : ppem - entry.v0;
+  const vmax = entry.vmax?.[at];
+  const vmin = entry.vmin?.[at];
+  if (at >= 0 && vmax !== undefined && vmin !== undefined) {
+    ascent += vmax;
+    descent += vmin;
+  }
+  return { ascent, leading: Math.floor((entry.l * ppem) / entry.u + 0.5), descent };
+}
+
+/** MS Gothic and MS PGothic: 220 of their 256 units above the baseline. */
+const PRINTED_GOTHIC_FACES = new Set(["ｍｓ ゴシック", "ｍｓ ｐゴシック", "ms gothic", "ms pgothic"]);
+
+/**
+ * An unwrapped top-aligned line of MS Gothic or MS PGothic, its baseline below
+ * its row's top before OFFICE_PRINTED_GDI_TOP_DOTS, 600-dpi dots on the paper
+ * at the page's `scale`: Windows Excel's printer sets the face at a whole
+ * ppem, round(size x scale x 600 / 72), its ascent the rounded 220 / 256 of
+ * it, and the line stands 2 dots lower than a Latin face's GDI line would
+ * (look-win 129 wrapv2: 8-16 pt at 100, 70, 60, 50, 37, 25 and 13 %, MS
+ * Gothic and MS PGothic alike, every one on it; the page-scaled 0.881 em
+ * printed 1.2-1.7 dots high at 50-13 %). A `wrapped` line's 2 dots go with
+ * the page's scale: on average 2 x (1 - scale) dots higher, each line within
+ * about a dot of it (its top and centred lines; the same 0.881 em put 16 of
+ * 49 centred ones within the dot the browser rounds up, now 33). Undefined
+ * unless every face is one of the two. The API's office_printed_gothic_top_dots.
+ */
+export function officePrintedGothicTopDots(fonts: readonly OfficeRowFont[], scale = 1, wrapped = false): number | undefined {
+  let top: number | undefined;
+  for (const font of fonts) {
+    if (font.script || !PRINTED_GOTHIC_FACES.has(ownKey(font.family))) return undefined;
+    const size = font.sizePt;
+    if (typeof size !== "number" || !Number.isFinite(size) || size <= 0 || size > 409 || !(scale > 0)) return undefined;
+    const ppem = Math.max(1, Math.floor((size * scale * 600) / 72 + 0.5));
+    const line = Math.floor((220 * ppem) / 256 + 0.5) + (wrapped ? 2 * scale : 2);
+    top = top === undefined ? line : Math.max(top, line);
+  }
+  return top;
+}
+
+/**
+ * An MS Gothic or MS PGothic line's printer descent at 100 %, 600-dpi dots:
+ * the rounded 36 / 256 of its whole ppem, as a Latin face's GDI descent
+ * (officePrintedGdiLineDots) for a wrapped bottom line's rise
+ * (officeBottomRiseDots; look-win 130 wrapv2: 8-16 pt, every one on Excel's
+ * at 100 %, where the unrounded descent set 9-12 pt up to a dot low).
+ * Undefined unless every face is one of the two. The API's
+ * office_printed_gothic_descent_dots.
+ */
+export function officePrintedGothicDescentDots(fonts: readonly OfficeRowFont[]): number | undefined {
+  let descent: number | undefined;
+  for (const font of fonts) {
+    if (font.script || !PRINTED_GOTHIC_FACES.has(ownKey(font.family))) return undefined;
+    const size = font.sizePt;
+    if (typeof size !== "number" || !Number.isFinite(size) || size <= 0 || size > 409) return undefined;
+    const ppem = Math.max(1, Math.floor((size * 600) / 72 + 0.5));
+    const below = Math.floor((36 * ppem) / 256 + 0.5);
+    descent = descent === undefined ? below : Math.max(descent, below);
+  }
+  return descent;
 }
 
 /** One line's printer box, 600-dpi dots at 100 %: its ascent with leading and
@@ -210,6 +276,13 @@ const BOTTOM_PITCH: Readonly<Record<string, readonly [number, number]>> = {
   "arial|9": [6.0, -1.5], "tahoma|10": [6.239, -1.46], "segoe ui|9": [8.239, -3.46], "aptos|11": [6.754, -2.27],
   "맑은 고딕|11": [6.518, -1.61], "malgun gothic|11": [6.518, -1.61], "微软雅黑|11": [5.814, -1.38],
   "microsoft yahei|11": [5.814, -1.38], "aptos narrow|10": [6.403, -1.52],
+  // lookwin lw205 rise (Microsoft Sans Serif Normal fonts; 8.25 pt reads as 8.5).
+  "microsoft sans serif|8": [7.297, -2.63], "microsoft sans serif|8.5": [7.703, -3.29],
+  "microsoft sans serif|9": [6.0, -1.46], "microsoft sans serif|10": [6.516, -1.63], "microsoft sans serif|11": [6.81, -2.54],
+  // lookwin lw206 (lw205 rise's other Normal fonts, the same 13 rows; within 0.6 dot).
+  "ms sans serif|8.5": [7.703, -3.29], "tahoma|8": [7.297, -2.63], "verdana|8": [7.0, -2.46], "segoe ui|10": [7.0, -2.46],
+  "calibri light|11": [6.651, -2.58], "century gothic|10": [5.0, -0.46], "garamond|12": [6.796, -2.3], "georgia|10": [6.81, -2.54],
+  "trebuchet ms|10": [5.158, -0.43], "courier new|10": [6.204, -1.62], "times new roman|11": [6.0, -1.46], "calibri|8": [6.497, -1.63],
 };
 
 /** (dots a screen px, dots added) of a bottom line's rise under the sheet's
@@ -236,11 +309,14 @@ export function officeBottomRiseDots(rowDescent: number, pxDots: number, scale =
     // Its dots added scale with the page, the rest of the way to
     // OFFICE_BOTTOM_SCALED_DROP_DOTS below (lookwin p172b-lw, as the API).
     let measured = (rowDescent + 1) * pitch[0] * scale + pitch[1] * scale - OFFICE_BOTTOM_SCALED_DROP_DOTS * (1 - scale);
-    // A wrapped line's GDI descent at 100 % (officePrintedGdiLineDots): the
-    // rise over the unwrapped line is the row's descent in the pitch's dots at
-    // the page's scale, rounded, less that descent at the scale, floored
-    // (lookwin p171-lw; the API's office_bottom_rise_dots).
-    if (gdiDescentDots !== undefined) measured += Math.max(0, Math.round(rowDescent * pitch[0] * scale) - Math.floor(gdiDescentDots * scale + 1e-9));
+    // A wrapped line's GDI descent at 100 % (officePrintedGdiLineDots, or
+    // officePrintedGothicDescentDots): the rise over the unwrapped line is the
+    // row's descent in the pitch's dots, rounded, less that descent, at 100 %,
+    // and goes with the page's scale unrounded (lookwin p171-lw; look-win 130
+    // wrapv2: Calibri and MS PGothic 8-16 pt at 100-13 %, where rounding at
+    // the scale set lines 1-2 dots high at 60, 37, 25 and 13 %; the API's
+    // office_bottom_rise_dots).
+    if (gdiDescentDots !== undefined) measured += Math.max(0, Math.round(rowDescent * pitch[0]) - gdiDescentDots) * scale;
     else if (descentDots !== undefined) measured += Math.max(0, (rowDescent * pitch[0] - descentDots) * scale);
     return measured;
   }

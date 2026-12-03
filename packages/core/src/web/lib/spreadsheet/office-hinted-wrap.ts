@@ -344,13 +344,24 @@ export function officeHintedWrapLines(text: string, face: OfficeHintedWrapFace, 
     const scale = complexRoomScale(face.sizePt);
     return wrapWith(text, (at) => (shares[at] ?? 0) * scale, columnPx, emPxOf(face.sizePt), options, officeDigitPx(face));
   }
-  return wrapWith(text, (_at, ch) => advance(ch), columnPx, emPxOf(face.sizePt), options, officeDigitPx(face),
-    face.italic === true ? officeItalicWrapLess(emPxOf(face.sizePt)) : 0);
+  // An italic cell is one italic run: its gap after the text's last
+  // character and at each line's end within it (officeHintedWrapRunLines).
+  const gap = face.italic === true ? officeItalicWrapLess(emPxOf(face.sizePt)) : 0;
+  const last = [...text].length - 1;
+  return wrapWith(text, (at, ch) => plus(advance(ch), at === last ? gap : 0), columnPx, emPxOf(face.sizePt), options,
+    officeDigitPx(face), gap ? (at) => (at === last ? 0 : gap) : undefined);
 }
 
-/** The pixels an italic cell's wrap room is short of its upright one's,
- * about a fifth of its em (lookwin p250/p251-lw: 2 px up to a 15 px em, 3 at
- * 16-19, 4 at 21-24, 5 at 27). The API's office_italic_wrap_less. */
+function plus(value: number | undefined, more: number): number | undefined {
+  return value === undefined || !more ? value : value + more;
+}
+
+/** The pixels Windows Excel sets after an italic run, its slant's reach past
+ * its last letter: about a fifth of the run's em (lookwin p250/p251-lw: 2 px
+ * up to a 15 px em, 3 at 16-19, 4 at 21-24, 5 at 27). Each italic run a line
+ * holds takes it (lookwin p144w-lw: two italic runs of different colours
+ * stand one line 2 px wider at a 15 px em, three runs 4 px; R507-X97). The
+ * API's office_italic_wrap_less. */
 export function officeItalicWrapLess(emPx: number): number {
   return Math.max(0, Math.floor(Math.trunc(emPx) * 4 / 21));
 }
@@ -386,9 +397,11 @@ export function officeHintedWrapRunLines(runs: readonly OfficeHintedWrapRun[], c
   let emPx: number | undefined;
   let digitPx: number | undefined;
   let firstRun = true;
-  // A run in italic anywhere takes the italic cell's room off the cell, at
-  // its em (lookwin p259-lw; the server's office_hinted_wrap_runs).
-  let slanted = false;
+  // Every italic run's gap, at its own declared size, follows its last
+  // character, and a line ending inside an italic run takes it at its end
+  // (lookwin p259-lw, p144w-lw; the server's office_hinted_wrap_runs).
+  const gaps: number[] = [];
+  const runLast: number[] = [];
   const complex = runs.some((run) => OFFICE_COMPLEX_WRAP_TEXT.test(String(run.text)));
   const scale = complex ? complexRoomScale(runs.find((run) => String(run.text))?.sizePt ?? 11) : 1;
   for (const run of runs) {
@@ -397,7 +410,13 @@ export function officeHintedWrapRunLines(runs: readonly OfficeHintedWrapRun[], c
     const advance = advancesOf(run.script === true ? { ...run, sizePt: run.sizePt * OFFICE_SCRIPT_WRAP_SCALE } : run);
     if (!advance) return undefined;
     text += piece;
-    if (run.italic === true) slanted = true;
+    const count = [...piece].length;
+    const gap = run.italic === true ? officeItalicWrapLess(emPxOf(run.sizePt)) : 0;
+    const lastAt = gaps.length + count - 1;
+    for (let index = 0; index < count; index += 1) {
+      gaps.push(gap);
+      runLast.push(lastAt);
+    }
     if (complex && OFFICE_COMPLEX_WRAP_TEXT.test(piece)) {
       // Each run's words at its face's Arabic widths (officeHintedWrapLines).
       const shares = officeArabicWrapAdvances(piece, run.family, run.bold === true, run.sizePt);
@@ -417,8 +436,8 @@ export function officeHintedWrapRunLines(runs: readonly OfficeHintedWrapRun[], c
     }
   }
   if (!owners.length) return undefined;
-  return wrapWith(text, (at, ch) => owners[at]?.(ch), columnPx, emPx ?? 15, options, digitPx,
-    slanted ? officeItalicWrapLess(emPx ?? 15) : 0);
+  return wrapWith(text, (at, ch) => plus(owners[at]?.(ch), runLast[at] === at ? gaps[at] ?? 0 : 0), columnPx, emPx ?? 15,
+    options, digitPx, gaps.some((gap) => gap > 0) ? (at) => (runLast[at] === at ? 0 : gaps[at] ?? 0) : undefined);
 }
 
 /** The rule over `text`, `advanceAt(index, character)` the advance of the
@@ -430,11 +449,15 @@ export function officeHintedWrapRunLines(runs: readonly OfficeHintedWrapRun[], c
  * p115b-lw: Arial 10's first line of "A B tail" kept at room - 4; a hyphen
  * break and a last word keep the plain room, a paragraph's trailing spaces
  * count as one; p117b/p117d/p118-lw; R379-X18's formula notes wrap 9 and 19
- * lines, not 8 and 18). The API's _wrap is the same rule. */
+ * lines, not 8 and 18). The API's _wrap is the same rule.
+ *
+ * `endGapAt(index)`: the pixels a line ending at that character takes after
+ * it (an italic run's gap when the line ends inside the run). */
 function wrapWith(text: string, advanceAt: (at: number, ch: string) => number | undefined, columnPx: number, emPx = 15,
-  options: OfficeHintedWrapOptions = {}, digitPx?: number, roomLess = 0): string[] | undefined {
+  options: OfficeHintedWrapOptions = {}, digitPx?: number, endGapAt?: (at: number) => number): string[] | undefined {
   if (!Number.isFinite(columnPx)) return undefined;
-  const room = officeHintedWrapRoom(columnPx, emPx, options.normalDigitPx, digitPx) - roomLess;
+  const room = officeHintedWrapRoom(columnPx, emPx, options.normalDigitPx, digitPx);
+  const end = (at: number) => (endGapAt ? endGapAt(at) : 0);
   const spaced = options.spaced === true;
   const lines: string[] = [];
   let offset = 0;
@@ -474,7 +497,8 @@ function wrapWith(text: string, advanceAt: (at: number, ch: string) => number | 
       const tokenWidth = widths.reduce((sum, value) => sum + value, 0);
       let follow = 0;
       if (spaced && !token.endsWith("-") && all[tokenIndex + 1] === " ") follow = advanceAt(at, " ") ?? 0;
-      if (!first && width + pendingWidth + tokenWidth + follow <= room + 1e-9) {
+      const tail = end(tokenAt + chars.length - 1);
+      if (!first && width + pendingWidth + tokenWidth + follow + tail <= room + 1e-9) {
         line += pendingSpaces + token;
         width += pendingWidth + tokenWidth;
         pendingSpaces = "";
@@ -500,7 +524,7 @@ function wrapWith(text: string, advanceAt: (at: number, ch: string) => number | 
       // ...alone, where the first word does not fit after them: it starts
       // the next line (R454-X16's U58, a space before a 17-digit coordinate
       // wider than its 127 px column: five lines, 25 in all, not 24).
-      if (line && width + tokenWidth > room + 1e-9) {
+      if (line && width + tokenWidth + tail > room + 1e-9) {
         lines.push(line);
         line = "";
         width = 0;
@@ -513,10 +537,10 @@ function wrapWith(text: string, advanceAt: (at: number, ch: string) => number | 
       // seven; p281/p282-lw: a wider word, or a paragraph's first, breaks at
       // the room as before). The API's _wrap alike.
       let limit = room;
-      if (spaced && follow > 0 && !opensParagraph && tokenWidth <= room + 1e-9 && tokenWidth + follow > room + 1e-9) limit = room - follow;
+      if (spaced && follow > 0 && !opensParagraph && tokenWidth + tail <= room + 1e-9 && tokenWidth + tail + follow > room + 1e-9) limit = room - follow;
       for (let index = 0; index < chars.length; index += 1) {
-        const value = widths[index];
-        if (width + value > limit + 1e-9 && width > 0) {
+        const value = widths[index] ?? 0;
+        if (width + value + end(tokenAt + index) > limit + 1e-9 && width > 0) {
           lines.push(line);
           line = "";
           width = 0;

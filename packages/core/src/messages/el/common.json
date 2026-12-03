@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Προσαρμογή",
  "zoom.levels": "Επίπεδα ζουμ",
+ "webBuild.staleTitle": "Η τοποθεσία ενημερώθηκε",
+ "webBuild.reload": "Επαναφόρτωση σελίδας",
  "dialog.close": "Κλείσιμο",
  "toast.close": "Κλείσιμο ειδοποίησης",
  "button.confirm": "OK",

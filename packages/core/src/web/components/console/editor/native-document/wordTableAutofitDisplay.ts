@@ -524,6 +524,9 @@ interface CellContent {
   readonly span: number;
   /** A grid filler (`w:gridBefore` / `w:gridAfter`): no Word cell stands there. */
   readonly filler?: boolean;
+  /** The cell's text runs top to bottom or bottom to top (`w:textDirection`
+   * tbRl / btLr): its lines stand across the column, not along it. */
+  readonly vertical?: boolean;
 }
 
 /** A cell block's narrowest and widest, and what they were read under. */
@@ -631,6 +634,7 @@ function readCellContent(
             element: cellDom instanceof HTMLElement ? cellDom : null,
             span: Number(cell.attrs.colspan) || 1,
             filler: isGridFillerCell(cell),
+            ...(cell.attrs.textDirection === "tbRl" || cell.attrs.textDirection === "btLr" ? { vertical: true } : {}),
           };
           cells.set(key, entry);
         }
@@ -822,6 +826,12 @@ function engineCellContent(
   if (!max) return null;
   const min = readCellContent(view, table, "min", cells, kept, (block, dom) => widthsOf(block, dom)?.min ?? null);
   return min ? cells : null;
+}
+
+/** `window.__docsVerticalCellWidthOff = true` (A/B): a cell of turned text
+ * asks its column for the width of its words laid across, as before. */
+function verticalCellWidthOff(): boolean {
+  return typeof window !== "undefined" && (window as Window & { __docsVerticalCellWidthOff?: boolean }).__docsVerticalCellWidthOff === true;
 }
 
 /** Each logical table's cell contents, measured in both modes at once. */
@@ -1087,12 +1097,19 @@ function contentColumns(
       : (entry.marginLeft ?? (Number.parseFloat(padding?.paddingLeft ?? "") || 0)) +
         (entry.marginRight ?? (Number.parseFloat(padding?.paddingRight ?? "") || 0)) +
         lines;
+    // Text turned to run down or up the cell asks the column for none of its
+    // length: Word sizes the columns of an AutoFit table from the cells that
+    // run across (Windows Word, corpus R533-D15: "Migraine History",
+    // "Headache Intensity (VAS)" and the like turned btLr over 3-character
+    // data columns -- Word draws the grid's 31.9 pt; read as the words' length
+    // across, they took 41 pt each and the first columns wrapped "S0|1").
+    const content = entry.vertical === true && !verticalCellWidthOff() ? { min: 0, max: 0 } : entry;
     if (entry.span > 1) {
-      merged.push({ column, span: entry.span, min: entry.min + chrome, max: entry.max + chrome, chrome });
+      merged.push({ column, span: entry.span, min: content.min + chrome, max: content.max + chrome, chrome });
       continue;
     }
-    target.minPx = Math.max(target.minPx, entry.min + chrome);
-    target.maxPx = Math.max(target.maxPx, entry.max + chrome);
+    target.minPx = Math.max(target.minPx, content.min + chrome);
+    target.maxPx = Math.max(target.maxPx, content.max + chrome);
     target.chromePx = Math.max(target.chromePx, chrome);
   }
   for (const cell of merged.sort((a, b) => a.span - b.span)) {

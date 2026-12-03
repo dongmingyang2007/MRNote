@@ -18,9 +18,11 @@
 
 import presentationChrome from "@mrnote/core/web/lib/presentation/presentation-window-shell.module.css";
 import { OfficeTaskPaneResizeHandle } from "@mrnote/core/web/components/office-ribbon/officeTaskPaneLayout.tsx";
+import { useEffect, useRef, useState } from "react";
 import {
   OfficeCommentsPane,
   OfficeCommentThread,
+  type OfficeCommentFilterId,
   type OfficeCommentMessageAdapter,
   type OfficeCommentPaneAdapter,
   type OfficeCommentThreadAdapter,
@@ -94,6 +96,32 @@ export function PresentationCommentsPane({ ctl }: { ctl: PresentationCommentsPan
     renderPresentationCommentThread,
     resize,
   } = ctl;
+  
+  // listed changes; no comment is read or written for it.
+  const [filter, setFilter] = useState<OfficeCommentFilterId>("all");
+  const selfId = commentMentions?.selfId;
+  const entries = reviewCommentEntries.filter((entry) => {
+    if (filter === "open") return entry.comment.resolved !== true;
+    if (filter === "resolved") return entry.comment.resolved === true;
+    if (filter === "mentions") {
+      if (!commentMentions || !selfId) return false;
+      const thread = presentationCommentPaneAdapter.getThread(entry);
+      return presentationCommentThreadAdapter.getMessages(thread).some((message, index) =>
+        commentMentions.resolve(presentationCommentMessageAdapter.getText(message, index)).some((span) => span.userId === selfId),
+      );
+    }
+    return true;
+  });
+  // A thread the reader selects (its marker on the slide, next / previous, a link) is shown even when the filter
+  
+  const hiddenSelectionRef = useRef({ reviewCommentEntries, entries });
+  hiddenSelectionRef.current = { reviewCommentEntries, entries };
+  useEffect(() => {
+    if (!selectedReviewCommentId) return;
+    const { reviewCommentEntries: all, entries: shown } = hiddenSelectionRef.current;
+    if (shown.some((entry) => entry.commentId === selectedReviewCommentId)) return;
+    if (all.some((entry) => entry.commentId === selectedReviewCommentId)) setFilter("all");
+  }, [selectedReviewCommentId]);
   return (
           <aside
             id={`presentation-comments-${pageId}`}
@@ -194,16 +222,30 @@ export function PresentationCommentsPane({ ctl }: { ctl: PresentationCommentsPan
                       </span>
                     ) : null}
                   </section>
-                ) : reviewCommentEntries.length === 0 ? (
-                  <p
-                    className={presentationChrome.commentsEmpty}
-                    data-testid="presentation-comments-empty"
-                  >
-                    {t("presentation.comments.empty")}
-                  </p>
                 ) : null
               }
-              items={reviewCommentEntries}
+              controls={{
+                filter: {
+                  value: filter,
+                  options: commentMentions ? ["all", "open", "resolved", "mentions"] : ["all", "open", "resolved"],
+                  labels: {
+                    all: t("officeComments.filter.all"),
+                    open: t("officeComments.filter.open"),
+                    resolved: t("officeComments.filter.resolved"),
+                    mentions: t("officeComments.filter.mentions"),
+                  },
+                  ariaLabel: t("officeComments.filter.label"),
+                  onChange: setFilter,
+                },
+              }}
+              emptyState={
+                commentComposerOpen
+                  ? undefined
+                  : filter === "all"
+                    ? { title: t("officeComments.empty"), hint: t("officeComments.hint.slide") }
+                    : { title: t("officeComments.emptyFiltered") }
+              }
+              items={entries}
               labels={{
                 allComments: t("presentation.comments.title"),
                 anonymous: commentAnonymousLabel,
@@ -217,7 +259,7 @@ export function PresentationCommentsPane({ ctl }: { ctl: PresentationCommentsPan
               newAction={{
                 disabled: !canAuthorReviewComment,
                 disabledReason: commentAuthoringBlockedReason,
-                label: t("presentation.comments.add"),
+                label: t("officeComments.newComment"),
                 onClick: openReviewCommentComposer,
                 testId: "presentation-comments-new",
               }}

@@ -1,5 +1,21 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { useTranslations } from "next-intl";
@@ -15,6 +31,7 @@ function instanceOf(address: ObjectAddress): string {
   return address.anchor?.kind === "window.instance" ? address.anchor.instanceId : OWN_WINDOW_INSTANCE;
 }
 
+/** At most this many AI windows run at once in one tab (CONTRACTS 17.2): a fourth started stops the one least recently used. */
 export const MAX_LIVE_WINDOW_EMBEDS = 3;
 const live: Array<{ id: number; stop: () => void }> = [];
 let liveIds = 0;
@@ -39,6 +56,7 @@ export function liveWindowEmbedCount(): number {
   return live.length;
 }
 
+/** The host's settings an embed follows while it is mounted (CONTRACTS 17.4, 17.8). */
 interface EmbedSettings {
   readonly locked: boolean;
 }
@@ -69,6 +87,11 @@ const maxHeight = () => Math.max(WINDOW_EMBED_MIN_HEIGHT, Math.round((typeof win
 /** Kill switch (on): a live window in a paged document is never taller than the page's body (its content scrolls inside). */
 const WINDOW_FITS_THE_PAGE = true;
 
+
+
+
+
+
 function pageRoom(root: HTMLElement): number {
   if (!WINDOW_FITS_THE_PAGE) return Number.POSITIVE_INFINITY;
   const style = getComputedStyle(root);
@@ -82,6 +105,12 @@ function pageRoom(root: HTMLElement): number {
   return Math.max(WINDOW_EMBED_MIN_HEIGHT, Math.floor(page - margins - chrome - 8));
 }
 
+/**
+ * The live box's height in a document (17.4 "fit to content"): the window's frame says how tall its content is
+ * (`mrai_widget_health.height`), the box is the window's own chrome plus that, within the bounds. Only an
+ * overflowing or a clearly shorter content changes it: a window that fills its frame (100% high layouts)
+ * reports the frame's own height and keeps the box it has.
+ */
 function useFitHeight(box: React.RefObject<HTMLDivElement | null>, enabled: boolean, onResize?: ObjectMountContext["onResize"]): number | null {
   const [height, setHeight] = useState<number | null>(null);
   useEffect(() => {
@@ -116,10 +145,17 @@ function useFitHeight(box: React.RefObject<HTMLDivElement | null>, enabled: bool
   return enabled ? height : null;
 }
 
+ 
 const WINDOW_POSTER_WHILE_STARTING = true;
 /** The longest the picture is kept over a window that never says it is ready. */
 const POSTER_LONGEST_MS = 8000;
 
+/**
+ * The window's picture shown in its box while it starts -- the one this browser kept of it, or the server's drawing
+ * of it (CONTRACTS 17.7, the export's), fetched once and kept for the next time -- and gone once the running window
+ * tells it is up (its first `mrai_widget_health` message) or after POSTER_LONGEST_MS. A window was an empty box for
+ * the seconds its code took to load and run.
+ */
 function useStartingPoster(box: React.RefObject<HTMLDivElement | null>, address: ObjectAddress, running: boolean, title: string): string | null {
   const key = serializeObjectAddress(address);
   const [src, setSrc] = useState<string | null>(null);
@@ -209,7 +245,7 @@ function WindowEmbed({
     );
   }
   if (!running) {
-
+    // Not started yet (or stopped for another one): a single click on it starts it (CONTRACTS 17.2 a) --
     // locked, it starts as a picture of the running window that cannot be used (17.8).
     return (
       <button

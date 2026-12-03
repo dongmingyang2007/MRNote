@@ -17249,6 +17249,13 @@ html[dir="rtl"] .chat-markdown :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, td
   margin: 4px 0;
   overflow-wrap: break-word;
 }
+ 
+.chat-markdown :is(p, h1, h2, h3, h4, h5, h6, blockquote, td, dd, figcaption) {
+  overflow-wrap: break-word;
+}
+.chat-markdown a {
+  overflow-wrap: anywhere;
+}
 .chat-markdown li > p {
   margin: 2px 0;
 }
@@ -17269,7 +17276,8 @@ html[dir="rtl"] .chat-markdown :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, td
   font-family: var(--font-mono, monospace);
 }
 .chat-markdown pre {
-  background: rgba(0, 0, 0, 0.04);
+   
+  background: color-mix(in srgb, currentColor 6%, transparent);
   border-radius: 8px;
   padding: 12px 16px;
   overflow-x: auto;
@@ -17328,7 +17336,7 @@ html[dir="rtl"] .chat-markdown :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, td
 }
 .chat-markdown th,
 .chat-markdown td {
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
   padding: 6px 10px;
   text-align: left;
   white-space: nowrap;
@@ -17337,12 +17345,12 @@ html[dir="rtl"] .chat-markdown :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, td
   white-space: normal;
 }
 .chat-markdown th {
-  background: rgba(0, 0, 0, 0.03);
+  background: color-mix(in srgb, currentColor 5%, transparent);
   font-weight: 600;
 }
 .chat-markdown hr {
   border: none;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
   margin: 14px 0;
 }
 .chat-markdown a {
@@ -17355,6 +17363,7 @@ html[dir="rtl"] .chat-markdown :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, td
 }
 .chat-markdown img {
   max-width: 100%;
+  height: auto;
   border-radius: 8px;
   margin: 8px 0;
 }
@@ -24128,6 +24137,15 @@ html[data-platform="other"][data-theme-mode="high-contrast"] :is(.note-window-sc
 }
 .artifact-browser-strip-item[data-selected] { border-color: var(--console-accent, #07877d); }
 .chat-run-file-link { color: var(--console-accent, #07877d); text-decoration: underline; }
+ 
+.chat-agent-offer {
+  display: inline-flex; align-items: center; gap: 6px; margin: 2px 0; padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, var(--console-accent, #07877d) 45%, transparent); border-radius: 999px;
+  background: color-mix(in srgb, var(--console-accent, #07877d) 8%, transparent); color: var(--console-accent, #07877d);
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+.chat-agent-offer:hover { background: color-mix(in srgb, var(--console-accent, #07877d) 14%, transparent); }
+.chat-agent-offer:focus-visible { outline: 2px solid var(--console-accent, #07877d); outline-offset: 2px; }
 @media (max-width: 640px) {
   .artifact-browser-row { grid-template-columns: 40px minmax(0, 1fr) auto; }
   .artifact-browser-row-meta,
@@ -25684,7 +25702,8 @@ html[data-platform="other"][data-theme-mode="high-contrast"] :is(.note-window-sc
    so a notebook page, which has no top bar, gets the same capsules. */
 .glass-topbar,
 .memory-focus-toolbar,
-.messages-window-topbar {
+.messages-window-topbar,
+.canvas-topbar {
   --memory-toolbar-material-border: color-mix(
     in srgb,
     var(--console-accent, #0d9488) 9%,
@@ -25705,12 +25724,30 @@ html[data-platform="other"][data-theme-mode="high-contrast"] :is(.note-window-sc
 .workspace-memory-topbar-tools .mg-topbar-control,
 .workspace-calendar-topbar-tools .mg-topbar-control,
 .glass-topbar-actions-slot .mg-topbar-control,
-.memory-focus-toolbar .mg-topbar-control {
+.memory-focus-toolbar .mg-topbar-control,
+.canvas-topbar .mg-topbar-control {
   border: 1px solid var(--memory-toolbar-material-border) !important;
   background: var(--memory-toolbar-material-bg) !important;
   box-shadow: var(--memory-toolbar-material-shadow) !important;
   -webkit-backdrop-filter: var(--glass-chip-blur) !important;
   backdrop-filter: var(--glass-chip-blur) !important;
+}
+ 
+.canvas-topbar {
+  --memory-toolbar-material-bg: rgba(255, 255, 255, 0.72);
+  --memory-toolbar-material-border: color-mix(in srgb, var(--console-accent, #0d9488) 12%, rgba(118, 118, 128, 0.24));
+  --memory-toolbar-material-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 1px 2px rgba(24, 24, 27, 0.06),
+    0 10px 28px -10px rgba(24, 24, 27, 0.24);
+}
+:root[data-theme-mode] .canvas-topbar {
+  --memory-toolbar-material-bg: rgba(32, 33, 38, 0.72);
+  --memory-toolbar-material-border: color-mix(in srgb, var(--console-accent, #2dd4bf) 14%, rgba(255, 255, 255, 0.12));
+  --memory-toolbar-material-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.3),
+    0 10px 28px -10px rgba(0, 0, 0, 0.5);
+}
+.canvas-topbar .mg-topbar-control {
+  -webkit-backdrop-filter: blur(20px) saturate(1.6) !important;
+  backdrop-filter: blur(20px) saturate(1.6) !important;
 }
 .mg-toolbar-portal {
   display: flex;
@@ -25820,7 +25857,8 @@ html[data-platform="other"][data-theme-mode="high-contrast"] :is(.note-window-sc
     color-mix(in srgb, var(--console-accent, #0d9488) 54%, transparent);
   outline-offset: 2px;
 }
-@container messages-window (max-width: 1060px) {
+ 
+@container messages-window (max-width: 720px) {
   .messages-window-topbar .glass-topbar-action-label {
     display: none;
   }
@@ -26862,6 +26900,18 @@ html[data-platform="other"][data-theme-mode="high-contrast"] :is(.note-window-sc
   --dock-box: 30px;
   --dock-badge: 13px;
 }
+ 
+.page-list-item.is-compact .sidebar-page-type-artwork {
+  width: 23px;
+  height: 28px;
+  flex: 0 0 23px;
+  margin-inline: 5.5px;
+}
+.page-list-item.is-compact .sidebar-page-miniature {
+  --dock-box: 34px;
+  --dock-badge: 13px;
+  margin-inline: 0;
+}
 
 /* A row's trailing actions step aside until the row is pointed at, focused or
    selected, so the name keeps the panel's width: with both always on, a 215px
@@ -26878,6 +26928,34 @@ html[data-platform="other"][data-theme-mode="high-contrast"] :is(.note-window-sc
   .page-list-item .sidebar-row-action {
     display: inline-flex;
   }
+}
+
+ 
+.page-list-item[data-tree-children] .sidebar-tree-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--console-text-muted, #6b7280);
+  cursor: pointer;
+}
+.page-list-item[data-tree-children] .sidebar-tree-toggle:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.page-list-item[data-tree-drop="inside"] {
+  background: color-mix(in srgb, var(--console-accent, #2563eb) 14%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--console-accent, #2563eb) 55%, transparent);
+  outline-offset: -1px;
+}
+.page-list-item[data-tree-drop="before"] {
+  box-shadow: inset 0 2px 0 var(--console-accent, #2563eb);
+}
+.page-list-item[data-tree-drop="after"] {
+  box-shadow: inset 0 -2px 0 var(--console-accent, #2563eb);
 }
 
 .page-list-item.is-selected {
@@ -30901,4 +30979,24 @@ html[data-surface="office"] [data-shell-recent] [data-testid="workspace-landing"
 }
 :root[data-theme="dark"] .memory-profile-card {
   background: rgba(255, 255, 255, 0.04);
+}
+
+ 
+[data-item-id^="dbrow:"] > strong::before {
+  content: "";
+  display: inline-block;
+  width: 0.92em;
+  height: 0.92em;
+  margin-inline-end: 0.28em;
+  vertical-align: -0.1em;
+  background: currentColor;
+  opacity: 0.78;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5c3.3 0 6 1.1 6 2.5v8c0 1.4-2.7 2.5-6 2.5S2 13.4 2 12V4c0-1.4 2.7-2.5 6-2.5Zm4.6 7.1c-1.1.6-2.8.9-4.6.9s-3.5-.3-4.6-.9V12c0 .4 1.6 1.1 4.6 1.1s4.6-.7 4.6-1.1V8.6Zm0-3.6C11.5 5.6 9.8 6 8 6s-3.5-.4-4.6-1v2.1c0 .4 1.6 1.1 4.6 1.1s4.6-.7 4.6-1.1V5ZM8 2.9C5 2.9 3.4 3.6 3.4 4S5 5.1 8 5.1s4.6-.7 4.6-1.1S11 2.9 8 2.9Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5c3.3 0 6 1.1 6 2.5v8c0 1.4-2.7 2.5-6 2.5S2 13.4 2 12V4c0-1.4 2.7-2.5 6-2.5Zm4.6 7.1c-1.1.6-2.8.9-4.6.9s-3.5-.3-4.6-.9V12c0 .4 1.6 1.1 4.6 1.1s4.6-.7 4.6-1.1V8.6Zm0-3.6C11.5 5.6 9.8 6 8 6s-3.5-.4-4.6-1v2.1c0 .4 1.6 1.1 4.6 1.1s4.6-.7 4.6-1.1V5ZM8 2.9C5 2.9 3.4 3.6 3.4 4S5 5.1 8 5.1s4.6-.7 4.6-1.1S11 2.9 8 2.9Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+ 
+[data-db-drop-day] {
+  outline: 2px solid var(--console-accent, #0d9488) !important;
+  outline-offset: -2px !important;
+  background-color: color-mix(in srgb, var(--console-accent, #0d9488) 8%, transparent) !important;
 }

@@ -678,6 +678,91 @@ export function isLayoutGraphicOnSlide(block: unknown): boolean {
   return !record.placeholder && !record.placeholderType && !record.source?.placeholderType;
 }
 
+/** What of a design graphic no command on a slide changes: everything but how its picture is stored. */
+const DESIGN_GRAPHIC_STORAGE_KEYS = new Set(["src", "assetId", "mediaId"]);
+
+function sameDesignGraphic(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    if (DESIGN_GRAPHIC_STORAGE_KEYS.has(key) || left[key] === right[key]) continue;
+    if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) return false;
+  }
+  return true;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function slidesKeepingDesignGraphics<
+  S extends {
+    id: string;
+    blocks: readonly { id: string }[];
+    layoutId?: unknown;
+    masterId?: unknown;
+    hideBackgroundGraphics?: unknown;
+    widthEmu?: unknown;
+    heightEmu?: unknown;
+  },
+>(next: S[], live: readonly S[], onKept?: (graphicIds: string[]) => void): S[] {
+  let changed = false;
+  const keptIds: string[] = [];
+  const liveById = new Map(live.map((slide) => [slide.id, slide]));
+  const slides = next.map((slide) => {
+    const before = liveById.get(slide.id);
+    if (
+      !before ||
+      before === slide ||
+      before.blocks === slide.blocks ||
+      before.layoutId !== slide.layoutId ||
+      before.masterId !== slide.masterId ||
+      before.widthEmu !== slide.widthEmu ||
+      before.heightEmu !== slide.heightEmu ||
+      Boolean(before.hideBackgroundGraphics) !== Boolean(slide.hideBackgroundGraphics)
+    ) {
+      return slide;
+    }
+    const held = new Map(before.blocks.filter((block) => isLayoutGraphicOnSlide(block)).map((block) => [block.id, block]));
+    if (held.size === 0) return slide;
+    if (slide.blocks.some((block) => isLayoutGraphicOnSlide(block) && !held.has(block.id))) return slide;
+    let touched = false;
+    const blocks = slide.blocks.map((block) => {
+      const was = held.get(block.id);
+      held.delete(block.id);
+      if (!was || was === block || sameDesignGraphic(was as Record<string, unknown>, block as Record<string, unknown>)) return block;
+      keptIds.push(was.id);
+      touched = true;
+      return was;
+    });
+    for (const [id, block] of held) {
+      // One taken off: back after the object it followed.
+      const followed = before.blocks.slice(0, before.blocks.findIndex((entry) => entry.id === id)).reverse();
+      const at = followed.map((entry) => blocks.findIndex((kept) => kept.id === entry.id)).find((index) => index >= 0) ?? -1;
+      blocks.splice(at + 1, 0, block);
+      keptIds.push(id);
+      touched = true;
+    }
+    if (!touched) return slide;
+    changed = true;
+    const kept = { ...slide, blocks };
+    const keys = new Set([...Object.keys(before), ...Object.keys(kept)]) as Set<keyof S>;
+    const same =
+      blocks.length === before.blocks.length &&
+      blocks.every((block, index) => block === before.blocks[index]) &&
+      [...keys].every((key) => key === "blocks" || before[key] === kept[key]);
+    return same ? before : kept;
+  });
+  if (changed) onKept?.(keptIds);
+  return changed ? slides : next;
+}
+
 /**
  * The blocks a slide INHERITS from its master (`resolveSlideRenderBlocks`).
  *

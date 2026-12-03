@@ -29,7 +29,8 @@ const placedBy = new WeakMap<Element, { top: number; at: number }>();
 /** What each finger down landed on. */
 const touched = new Map<number, Element>();
 /** What the wheel last turned over, and when: its scroll has not reached script yet. */
-let wheeled: { target: Element; at: number } | null = null;
+
+let wheeled: { target: WeakRef<Element>; at: number } | null = null;
 /** When the person last did what can move a box up: pressed, turned the wheel up, a key, a finger. */
 let handledAt = Number.NEGATIVE_INFINITY;
 let pressed = false;
@@ -65,7 +66,7 @@ function watch(): void {
     "wheel",
     (event) => {
       const now = performance.now();
-      if (event.target instanceof Element) wheeled = { target: event.target, at: now };
+      if (event.target instanceof Element) wheeled = { target: new WeakRef(event.target), at: now };
       if (event.deltaY < 0) handledAt = now;
     },
     options,
@@ -119,7 +120,8 @@ if (typeof document !== "undefined") watch();
 export function scrollInMotion(box: Element, now: number = performance.now()): boolean {
   watch();
   for (const target of touched.values()) if (box.contains(target)) return true;
-  if (wheeled && now - wheeled.at < SCROLL_STILL_MS && box.contains(wheeled.target)) return true;
+  const wheeledTarget = wheeled?.target.deref();
+  if (wheeled && wheeledTarget && now - wheeled.at < SCROLL_STILL_MS && box.contains(wheeledTarget)) return true;
   const at = movedAt.get(box);
   return at !== undefined && now - at < SCROLL_STILL_MS;
 }

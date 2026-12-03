@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { getConsentStatus, onConsentChange } from "@/lib/consent";
 
 /** What the site lays over the bottom of the page (the cookie banner). */
@@ -31,6 +34,33 @@ export function bottomLift(viewportHeight: number, overlays: ReadonlyArray<{ top
  */
 export function watchCanvasBottomLift(root: HTMLElement = document.documentElement): () => void {
   if (getConsentStatus() !== "unset") return () => undefined;
+  // One watch per root, shared by everything that makes way (the canvas's dock, a maximized window's shell): one of
+  // them going must not take the lift away from the others while the banner still stands.
+  let watch = shared.get(root);
+  if (!watch) {
+    watch = { users: 0, stop: () => undefined };
+    shared.set(root, watch);
+    const own = watch;
+    own.stop = startWatch(root, () => {
+      if (shared.get(root) === own) shared.delete(root);
+    });
+  }
+  const own = watch;
+  own.users += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    own.users -= 1;
+    if (own.users > 0) return;
+    if (shared.get(root) === own) shared.delete(root);
+    own.stop();
+  };
+}
+
+const shared = new Map<HTMLElement, { users: number; stop: () => void }>();
+
+function startWatch(root: HTMLElement, onStopped: () => void): () => void {
   let stopped = false;
   let last = -1;
   let banner: Element | null = null;
@@ -56,6 +86,7 @@ export function watchCanvasBottomLift(root: HTMLElement = document.documentEleme
     offConsent();
     window.removeEventListener("resize", measure);
     set(0);
+    onStopped();
   };
   const follow = (node: Element) => {
     banner = node;

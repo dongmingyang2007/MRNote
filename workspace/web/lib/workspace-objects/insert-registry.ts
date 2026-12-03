@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { fuzzyRank, fuzzyScore, WEAK_MATCH } from "./fuzzy";
 import type { ObjectAddress, ObjectEditorKind } from "./address";
 import type { ReferenceMode } from "./adapters";
@@ -44,10 +47,27 @@ export interface ObjectPickRequest {
   createPageType?: string;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 export type InsertVisibility = "primary" | "search" | "action" | "ribbon" | "elsewhere";
 
+ 
 const VISIBILITY_BY_ID: Readonly<Record<string, InsertVisibility>> = {
-
+  
   "document.text": "ribbon", "document.heading1": "ribbon", "document.heading2": "ribbon", "document.heading3": "ribbon",
   "document.bullets": "ribbon", "document.numbering": "ribbon", "document.todo": "ribbon", "document.quote": "ribbon",
   "document.callout": "ribbon", "document.code": "ribbon", "document.divider": "ribbon", "document.table": "ribbon",
@@ -61,6 +81,14 @@ const VISIBILITY_BY_ID: Readonly<Record<string, InsertVisibility>> = {
   "document.page.addProperty": "elsewhere", "workspace.publish": "elsewhere", "workspace.unpublish": "elsewhere",
   "presentation.convertPage": "action", "presentation.presentPage": "action",
 };
+
+
+
+
+
+
+
+
 
 export interface InsertMenuSectionSpec {
   id: string;
@@ -102,7 +130,7 @@ const RIBBON_BLOCKS_WHEN_TYPED = true;
 export function insertVisibility(item: InsertItem, surface?: InsertSurface): InsertVisibility {
   if (SLASH_SECTIONED_DEFAULT_VIEW && surface === "document" && DOCUMENT_DEFAULT_IDS.has(item.id) && item.visibility !== "ribbon" && item.visibility !== "elsewhere") return "primary";
   const visibility = item.visibility ?? VISIBILITY_BY_ID[item.id] ?? "search";
-
+  
   return visibility === "ribbon" && !SLASH_LEAVES_RIBBON_BLOCKS ? "primary" : visibility;
 }
 
@@ -150,6 +178,12 @@ export function registerInsertItems(list: readonly InsertItem[]): () => void {
     listeners.forEach((listener) => listener());
   };
 }
+
+
+
+
+
+
 
 export interface InsertItemLoader {
   /** Stable id, namespaced by the registering editor: "database.items". Registering the same id again replaces it. */
@@ -270,7 +304,7 @@ export function insertMenu(context: InsertContext): InsertMenuEntry[] {
   const entries = available.filter((item) => { const visibility = visibilityOf(item); return visibility !== "ribbon" && visibility !== "elsewhere"; }).map(entry);
   if (!context.query.trim()) {
     // The default view: up to MAX_RECENTS_SHOWN recently used (never an action), then the primary items by group --
-
+    
     const order = (e: InsertMenuEntry) => GROUP_ORDER.indexOf(e.item.group);
     const sorted = entries.slice().sort((a, b) => order(a) - order(b));
     const top = recents
@@ -282,7 +316,7 @@ export function insertMenu(context: InsertContext): InsertMenuEntry[] {
   }
   const candidate = (e: InsertMenuEntry) => ({ label: e.label, keywords: [...(e.item.keywords ?? []), e.item.shortcut ?? "", e.item.id.split(".").pop() ?? ""].filter(Boolean) });
   const ranked = fuzzyRank(entries, context.query, candidate, (e) => (e.recent ? 25 : 0));
-
+  
   const strong = ranked.filter((e) => fuzzyScore(candidate(e), context.query) > WEAK_MATCH);
   if (strong.length) return strong;
   if (RIBBON_BLOCKS_WHEN_TYPED && context.surface === "document") {
@@ -328,7 +362,7 @@ export function insertMenuSections(context: InsertContext, menu: readonly Insert
       entries: entries.map(viewed),
     });
   }
-
+  
   const rest = menu.filter((e) => !e.recent && !placed.has(e.item.id));
   for (const group of GROUP_ORDER) {
     const entries = rest.filter((e) => e.item.group === group);
@@ -337,6 +371,7 @@ export function insertMenuSections(context: InsertContext, menu: readonly Insert
   return out;
 }
 
+ 
 export function insertItemsFor(context: InsertContext): InsertMenuEntry[] {
   const recents = recentInsertIds();
   return [...items.values()]

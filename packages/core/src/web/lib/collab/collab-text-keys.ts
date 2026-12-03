@@ -45,7 +45,11 @@ export type CollaborativeTextKeyWrite =
      * delta that turns them into the room's. */
     carried?: { viewText: string; viewCaret: number; viewToRoom: CollaborativeTextDeltaOp[] };
   }
-  | { outcome: string };
+  | {
+    outcome: string;
+    /** Why it was not written, for the edited texts' timeline (`coeditTrace`). */
+    why?: string;
+  };
 
 /** The key went into the room (into the words typed in, or carried). */
 export function textKeyWritten(outcome: string | void | undefined): boolean {
@@ -165,7 +169,10 @@ export class CollaborativeTextKeys {
     const key = edit.path.join("\u0000");
     const containerPath = edit.path.slice(0, -1);
     const text = collaborativeTextAt(this.root, edit.path);
-    if (!text) return { outcome: "no-text" };
+    if (!text) {
+      const held = collaborativeTextContainerAt(this.root, containerPath);
+      return { outcome: "no-text", why: held ? `container-text:${typeof held.text}` : "no-container" };
+    }
     this.history(key, text);
     const { container } = edit;
     const roomText = text.toString();
@@ -192,14 +199,17 @@ export class CollaborativeTextKeys {
     // Read off the two texts, the room's change is a guess where its letters
     // meet the same letters near the key (TRIAGE 47): the key is not carried
     // over it by that guess -- the publication refuses it as a conflict.
-    if (!known && textSpliceIsGuessNear(edit.base, roomText, splice)) return { outcome: "room-differs-uncarried" };
+    if (!known && textSpliceIsGuessNear(edit.base, roomText, splice)) return { outcome: "room-differs-uncarried", why: "guess" };
     const since = known ?? [spliceDelta(textSplice(edit.base, roomText))];
     const carried = carryTextEditThroughDeltas(edit.base, splice, since);
     const room = collaborativeTextContainerAt(this.root, containerPath);
     const roomNext = carried && room
       ? textContainerWithEditAt(room, container.previous, container.next, { base: edit.base, ...splice }, carried)
       : null;
-    if (!carried || !room || !roomNext) return { outcome: "room-differs-uncarried" };
+    if (!carried || !room || !roomNext) {
+      return { outcome: "room-differs-uncarried",
+        why: `${!carried ? "no-carry" : !room ? "no-container" : "container"}:${known ? `known-${known.length}` : "by-words"}:${roomText === edit.base ? "same-words" : "other-words"}` };
+    }
     doc.transact(() => {
       written = writeCollaborativeTextContainer(this.root, containerPath, room, roomNext,
         { base: roomText, start: carried.start, end: carried.end, insert: edit.insert });

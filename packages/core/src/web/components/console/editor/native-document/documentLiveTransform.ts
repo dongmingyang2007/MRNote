@@ -72,6 +72,24 @@ export interface DocumentLiveTarget {
   rest(): DocumentLiveRest | null;
   /** Draw `frame` over the document's own state; null puts it back. */
   show(frame: LiveTransformFrame | null): void;
+  /**
+   * An inner value the gesture drags, not the box (a table's column width):
+   * draw `value` for `name` over the document's own; null puts it back. A
+   * target without it draws none.
+   */
+  param?(name: string, value: number | null): void;
+}
+
+/**
+ * An inner value of an object travels as an object of its own named
+ * `<object id>#<name>`, its value in x (a table's `c<index>`: the column's
+ * width, document px).
+ */
+const PARAM_MARK = "#";
+
+function splitParamId(id: string): { base: string; param: string | null } {
+  const at = id.indexOf(PARAM_MARK);
+  return at > 0 && at < id.length - 1 ? { base: id.slice(0, at), param: id.slice(at + 1) } : { base: id, param: null };
 }
 
 const targets = new WeakMap<Element, DocumentLiveTarget>();
@@ -185,6 +203,7 @@ interface Drawn {
   readonly element: HTMLElement;
   readonly node: ProseMirrorNode;
   readonly pos: number;
+  readonly param: string | null;
 }
 
 interface DocumentLiveController {
@@ -208,6 +227,10 @@ function attachDocumentLiveTransforms(
 
   const hide = (id: string, entry: Drawn) => {
     drawn.delete(id);
+    if (entry.param !== null) {
+      targets.get(entry.element)?.param?.(entry.param, null);
+      return;
+    }
     shownFrames.delete(entry.element);
     targets.get(entry.element)?.show(null);
   };
@@ -220,20 +243,27 @@ function attachDocumentLiveTransforms(
       if (previous) hide(id, previous);
       return;
     }
-    const pos = positionOf(id);
+    const { base, param } = splitParamId(id);
+    const pos = positionOf(base);
     const node = pos === null ? null : nodeAt(view, pos);
-    const found = pos !== null && node && documentLiveObjectId(node, pos) === id ? targetAt(view, pos) : null;
-    if (!found || pos === null || !node) {
+    const found = pos !== null && node && documentLiveObjectId(node, pos) === base ? targetAt(view, pos) : null;
+    if (!found || pos === null || !node || (param !== null && !found.target.param)) {
       // Not the mover's node here (this desk's document is elsewhere): nothing.
       if (previous) hide(id, previous);
       return;
     }
-    if (previous && previous.element !== found.element) hide(id, previous);
-    if (!drawn.has(id)) {
+    const fresh = !previous || previous.element !== found.element;
+    if (previous && fresh) hide(id, previous);
+    drawn.set(id, { element: found.element, node, pos, param });
+    if (param !== null) {
+      // The commit replaces the node, and docChanged lets the stream go then.
+      found.target.param?.(param, frame.x);
+      return;
+    }
+    if (fresh) {
       const rest = found.target.rest();
       if (rest) liveTransforms.noteCommitted(key, { x: 0, y: 0, w: rest.w, h: rest.h, r: rest.r });
     }
-    drawn.set(id, { element: found.element, node, pos });
     shownFrames.set(found.element, frame);
     found.target.show(frame);
   };
@@ -306,6 +336,8 @@ export interface DocumentLiveGesture {
   move(frames: readonly DocumentLiveFrameAt[]): void;
   /** Every object of the gesture `dx`/`dy` from where it rests. */
   offset(dx: number, dy: number): void;
+  /** Inner values of the objects at `pos` (a table's column widths), the box left at rest. */
+  params(values: readonly { readonly pos: number; readonly name: string; readonly value: number }[]): void;
   /**
    * The gesture is over: after its commit (the others hold the last frame
    * until it lands) or a cancel (they go back to the rest frames).
@@ -316,6 +348,7 @@ export interface DocumentLiveGesture {
 const noGesture: DocumentLiveGesture = {
   move: () => undefined,
   offset: () => undefined,
+  params: () => undefined,
   end: () => undefined,
 };
 
@@ -365,6 +398,17 @@ export function beginDocumentLiveGesture(
     },
     offset(dx, dy) {
       gesture.move([...objects.keys()].map((pos) => ({ pos, x: dx, y: dy })));
+    },
+    params(values) {
+      const out: LiveTransformObject[] = [];
+      for (const { pos, name, value } of values) {
+        const object = objects.get(pos);
+        if (!object || !name || name.includes(PARAM_MARK) || !Number.isFinite(value)) continue;
+        out.push({ id: `${object.id}${PARAM_MARK}${name}`, x: value, y: 0, w: 0, h: 0 });
+      }
+      if (out.length === 0) return;
+      moved = true;
+      publisher.publish(surface, out);
     },
     end() {
       if (!moved) return;

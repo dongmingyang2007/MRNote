@@ -38,23 +38,43 @@ function loadOnceOnline<M>(loader: () => Promise<M>): Promise<M | typeof NOT_HER
 
 const PartNotHere: FunctionComponent = () => null;
 
+/** A promise as `use()` reads it: one whose `status` says it is fulfilled is
+ * read in the same render, without suspending. */
+type TrackedPromise<T> = Promise<T> & { status?: "pending" | "fulfilled" | "rejected"; value?: T; reason?: unknown };
+
 export function lazyNamed<M, K extends keyof M>(loader: () => Promise<M>, name: K): PreloadableComponent<M[K]> {
-  let loaded: AnyComponent | null = null;
-  let loading: Promise<AnyComponent> | null = null;
-  const load = () => {
+  // One promise per part, for every render of every instance: `use()` is
+  // given it on each render, loaded or not. Read past `use()` once the module
+  // was here, a part that suspended on its first draw rendered without it
+  // when it resumed ("called use() to suspend ... but did not call use()
+  
+  // Marked fulfilled as it resolves, the promise is read synchronously by
+  // `use()`: a part loaded already is still drawn in the same render.
+  let loading: TrackedPromise<AnyComponent> | null = null;
+  const load = (): TrackedPromise<AnyComponent> => {
     if (!loading) {
-      loading = loadOnceOnline(loader).then(
-        (module) => (loaded = module === NOT_HERE ? PartNotHere : module[name] as unknown as AnyComponent),
+      const promise: TrackedPromise<AnyComponent> = loadOnceOnline(loader).then(
+        (module) => {
+          const component = module === NOT_HERE ? PartNotHere : module[name] as unknown as AnyComponent;
+          promise.status = "fulfilled";
+          promise.value = component;
+          return component;
+        },
         (error: unknown) => {
-          loading = null;
+          // the next draw or preload asks again; this draw throws
+          if (loading === promise) loading = null;
+          promise.status = "rejected";
+          promise.reason = error;
           throw error;
         },
       );
+      promise.status = "pending";
+      loading = promise;
     }
     return loading;
   };
   function LazyPart(props: Record<string, unknown>) {
-    const component = loaded ?? use(load());
+    const component = use(load() as Promise<AnyComponent>);
     return createElement(component, props);
   }
   LazyPart.displayName = `Lazy(${String(name)})`;

@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Egyéni",
  "zoom.levels": "Nagyítási szintek",
+ "webBuild.staleTitle": "A webhely frissült",
+ "webBuild.reload": "Oldal újratöltése",
  "dialog.close": "Bezárás",
  "toast.close": "Értesítés bezárása",
  "button.confirm": "OK",

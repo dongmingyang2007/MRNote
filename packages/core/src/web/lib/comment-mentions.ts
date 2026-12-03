@@ -43,6 +43,8 @@ export interface MentionPerson {
 }
 
 export interface MentionCandidate extends MentionPerson {
+   
+  kind?: "agent";
   /** False: on the notebook but cannot open this page (no notification). */
   canView: boolean;
   email: string | null;
@@ -320,6 +322,7 @@ function parseCandidate(value: unknown): MentionCandidate | null {
   return {
     userId,
     displayName,
+    ...(wire.kind === "agent" ? { kind: "agent" as const } : {}),
     canView: wire.can_view !== false,
     email: text(wire.email),
     accentColor: normalizeAccentHex(wire.accent_color),
@@ -394,6 +397,11 @@ export interface CommentMentionReceipt {
   notebookId: string | null;
   /** The author owns the page and may share it with `needsAccess`. */
   canShare: boolean;
+}
+
+ 
+export function isAgentMentionId(userId: string): boolean {
+  return userId.startsWith("agent:");
 }
 
 export async function postCommentMentions(

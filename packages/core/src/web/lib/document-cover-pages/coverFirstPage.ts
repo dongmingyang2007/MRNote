@@ -40,6 +40,34 @@ export function firstSectionHasTitlePage(attrs: Record<string, unknown>): boolea
   return attrs.differentFirstPage === true;
 }
 
+/**
+ * Whether a section's first page prints no automatic page number because it
+ * wears a first-page header and footer of its own (Word's Different First
+ * Page, w:titlePg). That footer is empty unless the user puts words or a
+ * page number in it (Microsoft Support, "Insert page numbers": "If you don't
+ * want a page number to appear on the first page, select Different First
+ * Page"); the automatic number (`showPageNumbers`) is a story of the default
+ * and even footers only, and the pages after it keep counting (page 2 prints
+ * "2"). A pageScoped band entry rides w:titlePg for its own band model
+ * without the option and keeps its number. Word's own parts (a story graph)
+ * keep their own stories: only the cover rule below applies to them. The
+ * DOCX exporter writes the first-page footer by the same rule.
+ */
+export function sectionFirstPageDropsAutoNumber(
+  attrs: Record<string, unknown>,
+  sectionIndex: number,
+): boolean {
+  if (attrs.sectionStoryGraph !== null && attrs.sectionStoryGraph !== undefined) {
+    if (normalizeSectionStoryGraph(attrs.sectionStoryGraph)) return false;
+  }
+  const bands = normalizeSectionBands(attrs.sectionBands);
+  if (bands) {
+    const entry = bands[Math.min(Math.max(sectionIndex, 0), bands.length - 1)];
+    return entry?.differentFirstPage === true;
+  }
+  return attrs.differentFirstPage === true;
+}
+
 function leadingBlock(node: JsonLikeNode | null | undefined): JsonLikeNode | null {
   let current = node?.content?.[0] ?? null;
   // The editor wraps pages in pageBlock; storage and export are flat.

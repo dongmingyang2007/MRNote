@@ -54,6 +54,12 @@ export interface ChartRenderRequest {
   nativeLook?: Record<string, unknown> | null;
   /** The host's catalogue word for a Pie of Pie's combined slice ("Other"). */
   otherSliceLabel?: string;
+  /**
+   * A Docs chart's own drawing (`c:userShapes`: the node's
+   * `source.chartUserShapes`, readings 516/517), drawn over the chart as a
+   * deck block's is: the V2 attrs a Docs host hands carry no `source`.
+   */
+  chartUserShapes?: unknown[];
   /** The number format the chart's sheet gives its values (Linked to
    * source), when the host read it already (else from `attrs.documentChart`). */
   linkedValueNumberFormat?: string;
@@ -91,9 +97,6 @@ export interface ChartRenderRequest {
    * under the button.
    */
   legendUnderButton?: { leftPx: number; middlePx: number };
-  /** A PivotChart printed without its legend button: the chart laid out with
-   * its legend's room, the legend not drawn (pivotChartPrintsLegend). */
-  legendRoomOnly?: boolean;
   /**
    * The editors draw the chart's texts themselves (the title and the axis
    * titles): the picture keeps their place and box but not their words, and

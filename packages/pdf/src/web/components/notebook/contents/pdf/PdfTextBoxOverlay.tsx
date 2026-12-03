@@ -5771,6 +5771,19 @@ export default function PdfTextBoxOverlay({
         return;
       }
       if (event.shiftKey || event.altKey) return;
+      // A key an input method takes (Backspace in pinyin it has not set yet,
+      // keyCode 229) edits its composition, not the box: deleted here too, a
+      // letter went from the box and the method then wrote its shortened
+      // composition again after the words already there -- each Backspace in
+      
+      
+      if (
+        event.nativeEvent.isComposing ||
+        event.keyCode === 229 ||
+        composingTextBoxKeysRef.current.has(stateKeyForId(box.id))
+      ) {
+        return;
+      }
       const node = event.currentTarget;
       const textLength = node.textContent?.length ?? 0;
       if (

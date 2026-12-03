@@ -175,6 +175,7 @@ export const SCREEN_TIPS: OfficeScreenTipTable = {
   "presentation.record.learnMore": "Отвара помоћ о снимању презентације.",
   "presentation.record.microphoneDevice": "Изаберите микрофон у који ћете говорити током презентовања.",
   "presentation.review.spelling": "Проверава правопис текста у презентацији.",
+  "presentation.review.protectPresentation": "Одредите које врсте промена други могу да уносе у ову презентацију.",
   "presentation.review.proofingGroup": "Приказује или сакрива ознаке провере правописа или мења подешавања провере.",
   "presentation.review.thesaurus": "Предлаже друге речи сличног значења изабраној речи.",
   "toolbar.accessibilityCheck": "Проверава да ли садржај има проблема који особама са инвалидитетом могу отежати читање.",

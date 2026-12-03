@@ -13,6 +13,7 @@
  * supply labels, icons and command authority; they do not recreate geometry.
  */
 
+import { commandIcon } from "./icons/officeCommandIcons";
 import {
   forwardRef,
   useLayoutEffect,
@@ -288,7 +289,7 @@ export function OfficeHomeCommand({
       }
     >
       <span className={styles.commandGlyph} aria-hidden>
-        {icon}
+        {commandIcon(controlId, testId, icon)}
       </span>
       {iconOnly ? null : (
         <span className={styles.commandLabel}>{displayLabel ?? label}</span>
@@ -436,7 +437,7 @@ export const OfficeHomeMenuTrigger = forwardRef<
             data-office-home-menu-part="primary"
           >
             <span className={styles.commandGlyph} aria-hidden>
-              {icon}
+              {commandIcon(resolvedControlId, testId, icon)}
             </span>
             {iconOnly ? null : (
               <span className={styles.commandLabel}>
@@ -456,7 +457,7 @@ export const OfficeHomeMenuTrigger = forwardRef<
       ) : (
         <>
           <span className={styles.commandGlyph} aria-hidden>
-            {icon}
+            {commandIcon(resolvedControlId, testId, icon)}
           </span>
           {iconOnly ? null : (
             <span className={styles.commandLabel}>{displayLabel ?? label}</span>

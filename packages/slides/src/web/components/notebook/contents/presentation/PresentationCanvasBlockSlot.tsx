@@ -26,6 +26,7 @@
  * and is drawn again only when one of them changes.
  */
 
+import { withPlaceholderInheritedPicture, withPlaceholderInheritedTextRect } from "../../../../lib/presentation-office-body-ladder";
 import { memo, useMemo } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -100,6 +101,7 @@ import { PresentationBlockHandles } from "./PresentationBlockHandles";
 import { PresentationBlockAutofitSmartTag } from "./PresentationBlockAutofitSmartTag";
 import { PresentationSmartArtGraphicHitLayer, presentationShapeGeometryHitClassName, presentationShapeIsNativeTextBox } from "./PresentationSmartArtGraphicHitArea";
 import { PresentationLiveBlockFrame, presentationLiveFrameOf } from "./PresentationLiveBlockFrame";
+import { usePresentationLiveParams } from "./presentationLiveParams";
 
 type ShapeCtl = PresentationCanvasShapeBlockCtl;
 type TextCtl = PresentationCanvasTextBlockCtl;
@@ -145,6 +147,8 @@ export type PresentationCanvasBlockHandlers = Pick<
       | "applyTextBlockRunToggle"
       | "handleFindRevealedKey"
       | "fillContentPlaceholder"
+      | "fillPlaceholderWithFile"
+      | "pasteCopiedPictureIntoPlaceholder"
     > &
     Pick<ImageCtl, "replaceBlock" | "selectBlockFromClick" | "beginReplaceImage"> &
     Pick<PresentationBlockHandlesCtl, "beginBlockGesture" | "beginRotateGesture"> &
@@ -587,6 +591,8 @@ function PresentationCanvasBlockSlotBody({
     deleteBlock,
     editSmartArtShapeText,
     fillContentPlaceholder,
+    fillPlaceholderWithFile,
+    pasteCopiedPictureIntoPlaceholder,
     followImportedRichTextSelection,
     handleBlockKeyDown,
     handleFindRevealedKey,
@@ -633,7 +639,14 @@ function PresentationCanvasBlockSlotBody({
   const chartKind = kindCtl?.kind === "chart" ? kindCtl : null;
   const tableKind = kindCtl?.kind === "table" ? kindCtl : null;
   const embedKind = kindCtl?.kind === "embed" ? kindCtl : null;
-  const tableAxisPreview = tableKind?.ctl.tableAxisPreview ?? null;
+  // Another member's hand on this block's crop, adjust handles or table
+  // borders (presentationLiveParams); this desk's own preview wins.
+  const peerParams = usePresentationLiveParams(previewMode ? null : liveTransformSurface, block);
+  const ownTableAxisPreview = tableKind?.ctl.tableAxisPreview ?? null;
+  const tableAxisPreview =
+    ownTableAxisPreview?.blockId === block.id ? ownTableAxisPreview : (peerParams.axis ?? ownTableAxisPreview);
+  const cropPreview = view.cropPreview ?? peerParams.crop;
+  const shapeAdjustPreview = view.shapeAdjustPreview ?? peerParams.adjust;
   const isGeometryBlock = hasLayoutGeometry(block);
   const {
     isSelected,
@@ -695,9 +708,10 @@ function PresentationCanvasBlockSlotBody({
   const importedTextInsets = useMemo(
     () =>
       importedPptxText || (block.type === "text" && textBlockDrawsInsets(block))
-        ? textBlockInsetsCss(block)
+        // A placeholder's words padded from its inherited geometry's text rectangle, as at rest (K9h).
+        ? textBlockInsetsCss(importedPptxText ? block : withPlaceholderInheritedTextRect(block, activeSlide, theme))
         : NO_INSETS,
-    [block, importedPptxText],
+    [block, importedPptxText, activeSlide, theme],
   );
   const nativeGroupExactHandleMembers = ownsSelectionChrome
     ? exactNativeGroupMembers(activeSlide.blocks, block)
@@ -939,8 +953,11 @@ function PresentationCanvasBlockSlotBody({
           view.pictureStyle,
         )
       : block.type === "image"
-        ? block
+        // A picture filling a layout's picture placeholder in the placeholder's geometry, shadow and line (K9p).
+        ? withPlaceholderInheritedPicture(block, activeSlide, theme)
         : null;
+  // The frame lets what the picture draws past it show -- a placeholder picture's inherited shadow too (K9p).
+  const frameOverflowBlock = block.type === "image" && pictureFramePreviewBlock ? pictureFramePreviewBlock : block;
   const displayedImageBlock = pictureFramePreviewBlock && previewGeom
     ? { ...pictureFramePreviewBlock, width: previewGeom.width, height: previewGeom.height }
     : pictureFramePreviewBlock;
@@ -1036,7 +1053,7 @@ function PresentationCanvasBlockSlotBody({
             // Explicit clip/ellipsis is enforced again on the
             // inner text surface so selected handles stay visible.
             overflow:
-              presentationBlockFrameOverflow(block) === "visible"
+              presentationBlockFrameOverflow(frameOverflowBlock) === "visible"
                 ? "visible"
                 : isSelected
                   ? "visible"
@@ -1046,7 +1063,7 @@ function PresentationCanvasBlockSlotBody({
           // they do in the show and the file (Do not Autofit;
           // only a stated clip cuts them), as imported text's
           
-          presentationBlockFrameOverflow(block) === "visible"
+          presentationBlockFrameOverflow(frameOverflowBlock) === "visible"
           ? {
               // The outline is centred on the geometry path, so
               // half of `a:ln@w` is drawn OUTSIDE this frame. The
@@ -1840,7 +1857,7 @@ function PresentationCanvasBlockSlotBody({
           ctl={{
             t,
             cropEditingId: view.cropEditing ? block.id : null,
-            cropPreview: view.cropPreview,
+            cropPreview,
             replaceBlock,
             deleteBlock,
             selectBlockFromClick,
@@ -1895,10 +1912,10 @@ function PresentationCanvasBlockSlotBody({
             setEditingShapeTextId,
             shapeTextBlankDraft: view.shapeTextBlankDraft,
             setShapeTextBlankDraft,
-            shapeAdjustPreview: view.shapeAdjustPreview,
+            shapeAdjustPreview,
             textSelectionIntentRef,
             cropEditingId: view.cropEditing ? block.id : null,
-            cropPreview: view.cropPreview,
+            cropPreview,
             fontDisplay,
             activeSlide,
             editSmartArtShapeText,
@@ -1922,6 +1939,9 @@ function PresentationCanvasBlockSlotBody({
             fontSizeUnit,
             previewGeom,
             smartArtFlat2d,
+            fillContentPlaceholder,
+            fillPlaceholderWithFile,
+            pasteCopiedPictureIntoPlaceholder,
           }}
         />
       ) : block.type === "embed" ? (
@@ -1972,6 +1992,8 @@ function PresentationCanvasBlockSlotBody({
             blockAriaName,
             handleFindRevealedKey,
             fillContentPlaceholder,
+            fillPlaceholderWithFile,
+            pasteCopiedPictureIntoPlaceholder,
             block,
             // The equation being written in this box, drawn in
             // its line (only drawn: the box's words are its own).

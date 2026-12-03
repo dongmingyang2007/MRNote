@@ -3,35 +3,6 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-/**
- * Effects > Shadow: the page value, PowerPoint's gallery and the canvas
- * drawing, shared by Picture / Video / Graphics Effects
- * (`pictureEffects.shadow`, `lib/office-picture-effects`) and a table's
- * Effects (`tableEffects.shadow`, `lib/presentation-table-effects`).
- *
- * PowerPoint's Shadow submenu is "No Shadow" over three galleries: Outer
- * (nine Offset variations), Inner (nine Inside variations) and Perspective
- * (five). In the file a shadow is one `a:outerShdw` (ECMA-376 §20.1.8.45:
- * blur, distance, direction, scale `sx`/`sy`, skew `kx`/`ky` about the
- * alignment corner `algn`) or `a:innerShdw` (§20.1.8.40: blur, distance,
- * direction); a perspective shadow is a scaled and skewed outer one. The
- * reader, writer and in-place patch are the server's
- * `app/services/office_shadow_effects.py`.
- *
- * The page value: `blurRad`, `dist` (EMU), `dir` (1/60000 degree, the
- * direction the shadow is offset), `color` (`#rrggbb`), `alpha` (1/1000 %
- * opacity); an outer shadow adds `algn` and optional `sx` `sy` (1/1000 %) and
- * `kx` `ky` (1/60000 degree); an inner shadow is marked `inner: true`.
- *
- * Every gallery value is PowerPoint's own: PowerPoint for Mac 16.86 opened a
- * deck carrying candidate parameters and classified each one through its
- * scripting model as `msoShadow21`..`msoShadow43` -- numbered in the
- * gallery's order (Microsoft Learn, "MsoShadowType enumeration") -- while
- * off-by-one controls classified as none
- * (`MRAI-corpus/ppt-audit/L15a/fx/oracle/probe1_out.txt`). Names and order
- * are PowerPoint's string table (`mso_intl/strman_f401` 0x23-0x3c).
- */
-
 import type { CSSProperties } from "react";
 
 export const OFFICE_SHADOW_ALIGNMENTS = ["tl", "t", "tr", "l", "ctr", "r", "bl", "b", "br"] as const;

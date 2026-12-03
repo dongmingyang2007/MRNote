@@ -15,9 +15,12 @@
  * (structural split, no behaviour change).
  */
 
+import { SmallPicturesContext } from "@mrnote/core/web/lib/window-render-suspended.ts";
+import { pagePictureThumbnailSrc } from "@mrnote/core/web/lib/page-picture-objects.ts";
 import { PresentationMetafileTextLayer, metafileTextRuns } from "./PresentationMetafileTextLayer";
 import { metafileBlendLayer } from "../../../../lib/presentation/metafile-blend-layer";
 import { getApiHttpBaseUrl } from "@mrnote/core/web/lib/env.ts";
+import type { PresentationTransitionSound } from "@mrnote/core/web/lib/presentation-transitions.ts";
 import { smartArtPictureDisplaySrc, smartArtPictureOutputSrc } from "@mrnote/core/web/lib/office-smartart/model.ts";
 import {
   normalizeOfficeArtisticEffect,
@@ -205,6 +208,21 @@ export type PresentationCarryAudio = (
 
 export const PresentationCarryAudioContext =
   createContext<PresentationCarryAudio | null>(null);
+
+/**
+ * The show's sounds an effect starts (Effect Options > Sound, GAP 1): a WAV
+ * that plays to its end, on across slides as a transition's does, or [Stop
+ * Previous Sound], which stops every sound the show is playing (the
+ * transition's too). ``key`` names one start of one effect: a slide drawn
+ * twice (the presenter view) starts it once. Null outside a show.
+ */
+export interface PresentationShowSounds {
+  readonly play: (key: string, sound: PresentationTransitionSound) => void;
+  readonly stopAll: (key: string) => void;
+}
+
+export const PresentationShowSoundsContext =
+  createContext<PresentationShowSounds | null>(null);
 
 function presentationMediaVolumeLevel(
   volume: PresentationMediaPlaybackSettings["volume"],
@@ -1464,6 +1482,11 @@ export function CroppedImageContent(props: Parameters<typeof CroppedImageDrawing
       join: officePictureLineJoin(line.borderJoin),
       outset: officePictureLineOutset(effects.borderWidth, line.pictureEffects),
       radius: normalizePictureClipShape(clipShape) || clipCustomPath ? 0 : effects.cornerRadius,
+      // A picture placeholder's inherited line with an alpha (K9p: Circuit's at 60 %).
+      ...(() => {
+        const opacity = (props.block as { borderOpacity?: unknown }).borderOpacity;
+        return typeof opacity === "number" && Number.isFinite(opacity) ? { opacity: Math.max(0, Math.min(1, opacity)) } : {};
+      })(),
     };
   }, [clipShape, clipCustomPath, props.block, props.fillParent]);
   const block = useMemo(
@@ -1521,6 +1544,8 @@ function CroppedImageDrawing({
   fillParent?: boolean;
 }) {
   const recolorFilterId = `presentation-picture-recolor-${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+  // A slide miniature draws the picture from its thumbnail (M1-2).
+  const smallPictures = useContext(SmallPicturesContext);
   const alt = block.decorative === true ? "" : block.alt || "";
   if (nativePictureStyle(block.pictureStylePreset)) {
     return (
@@ -1592,11 +1617,16 @@ function CroppedImageDrawing({
   // An EMF's lone SRCPAINT / SRCAND bitmap, ORed / ANDed into the slide
   // under the picture as Windows PowerPoint applies it (readings row 1021).
   const blendLayer = metafileBlendLayer(block);
+  const shownSrc = (emptySlot === "fill" ? smartArtPictureOutputSrc : smartArtPictureDisplaySrc)(
+    block.src,
+    (block as { smartArtSlotFill?: unknown }).smartArtSlotFill,
+  );
+  const pictureSrc = smallPictures ? pagePictureThumbnailSrc(shownSrc) : shownSrc;
   if (!effectiveCrop || (isIdentityCrop(effectiveCrop) && !frameApart && !recolorApart && !fillApart)) {
     const whole = (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={(emptySlot === "fill" ? smartArtPictureOutputSrc : smartArtPictureDisplaySrc)(block.src, (block as { smartArtSlotFill?: unknown }).smartArtSlotFill)}
+        src={pictureSrc}
         alt={alt}
         draggable={false}
         // An uncropped picture fills its frame as a cropped one does: the
@@ -1699,7 +1729,7 @@ function CroppedImageDrawing({
       <OfficeAdjustSvgFilter id={recolorFilterId} steps={recolorSteps} />
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={(emptySlot === "fill" ? smartArtPictureOutputSrc : smartArtPictureDisplaySrc)(block.src, (block as { smartArtSlotFill?: unknown }).smartArtSlotFill)}
+        src={pictureSrc}
         alt={alt}
         draggable={false}
         // `maxWidth: none` defeats the stylesheet's `.presentation-present__image

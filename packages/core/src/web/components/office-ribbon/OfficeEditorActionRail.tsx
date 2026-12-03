@@ -8,6 +8,7 @@
 import {
   forwardRef,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -18,7 +19,6 @@ import {
 import {
   AlertTriangle,
   Check,
-  CirclePause,
   Loader2,
   Shield,
   ShieldAlert,
@@ -41,6 +41,7 @@ import {
 import { saveTouchMode, useTouchMode } from "../../lib/touch-mode";
 import { useCompactEditorChrome } from "../../lib/narrow-window";
 import { OfficeSemanticIcon } from "./icons/OfficeSemanticIcon";
+import { OfficeToolbarMessageBar, type OfficeMessageBarAction, type OfficeMessageBarIntent } from "./OfficeMessageBar";
 import styles from "./OfficeEditorActionRail.module.css";
 
 export interface OfficeRailAction {
@@ -83,12 +84,18 @@ export interface OfficeRailVerification {
  * A quiet fact about how the page came to be, beside the save face: e.g. the
  * AI task that wrote it stopped after section N and handed it over.
  */
+/** A message about the file beside the save face, shown as the editor's
+ * Message Bar under its ribbon (OfficeMessageBar), never in the rail's row. */
 export interface OfficeRailNote {
   label: string;
   detail?: string;
   testId?: string;
+  /** Its Message Bar intent; a warning unless said. */
+  intent?: OfficeMessageBarIntent;
   /** A way into what the note is about (a deck's recoverable copy). */
-  action?: { label: string; onClick: () => void; testId?: string };
+  action?: OfficeMessageBarAction;
+  /** Another way out, after the first. */
+  secondaryAction?: OfficeMessageBarAction;
 }
 
 export interface OfficeRailSave {
@@ -341,30 +348,20 @@ export function OfficeRailStatus({
 }
 
 /** How the page came to be, in the same quiet pill as the readback verdict. */
+
+
+
+
 function RailNote({ note }: { note: OfficeRailNote }) {
   return (
-    <span
-      className={styles.verification}
-      data-status="note"
-      role="note"
-      title={note.detail ?? note.label}
-      aria-label={note.detail}
-      data-testid={note.testId}
-    >
-      <CirclePause size={14} aria-hidden="true" />
-      <span className={styles.verificationLabel}>{note.label}</span>
-      {note.action ? (
-        <button
-          type="button"
-          className={styles.noteAction}
-          data-testid={note.action.testId}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={note.action.onClick}
-        >
-          {note.action.label}
-        </button>
-      ) : null}
-    </span>
+    <OfficeToolbarMessageBar
+      intent={note.intent ?? "warning"}
+      message={note.label}
+      detail={note.detail && note.detail !== note.label ? note.detail : undefined}
+      action={note.action}
+      secondaryAction={note.secondaryAction}
+      testId={note.testId}
+    />
   );
 }
 
@@ -560,9 +557,12 @@ function RailSave({ save }: { save: OfficeRailSave }) {
         );
         return announcedAt && typeof document !== "undefined" ? createPortal(toast, document.body) : toast;
       })() : null}
-      {failureReason ? (
+      {failureReason && !save.note ? (
         // The reason the save did not land, in the readback verdict's pill;
-        // the whole sentence is its tooltip.
+        // the whole sentence is its tooltip. Not while the save's note stands:
+        // the Message Bar under the ribbon says it whole, with its way out,
+        // and a second copy cut to half a sentence pushed the row off a
+        
         <span
           className={`${styles.verification} ${styles.saveFailure}`}
           data-status="failed"
@@ -576,6 +576,53 @@ function RailSave({ save }: { save: OfficeRailSave }) {
       ) : null}
     </span>
   );
+}
+
+/** The nearest box around ``element`` that clips what spills out of it (the title row, the window). */
+function clippingBox(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+    const { overflowX } = window.getComputedStyle(node);
+    if (overflowX !== "visible") return node;
+  }
+  return null;
+}
+
+
+
+
+
+
+
+function useCrowdedRail(): [(node: HTMLElement | null) => void, boolean] {
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  const [crowded, setCrowded] = useState(false);
+  const needed = useRef(0);
+  useLayoutEffect(() => {
+    if (!node || typeof ResizeObserver === "undefined") return undefined;
+    const box = clippingBox(node);
+    if (!box) return undefined;
+    const check = () => {
+      const room = box.getBoundingClientRect();
+      if (needed.current) {
+        if (room.width >= needed.current) {
+          needed.current = 0;
+          setCrowded(false);
+        }
+        return;
+      }
+      const spill = Math.max(node.getBoundingClientRect().right - room.right, node.scrollWidth - node.clientWidth);
+      if (spill > 1) {
+        needed.current = room.width + spill + 8;
+        setCrowded(true);
+      }
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(box);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+  return [setNode, crowded];
 }
 
 /** The five editors provide commands and authority, never header geometry. */
@@ -599,8 +646,9 @@ export function OfficeEditorActionRail({
   const touchModeOn = useTouchMode();
   // The compact chrome (a phone, an embedded mobile editor): the row keeps
   // Undo, Redo and Save; every other command of the rail moves behind More,
-  // worded there, so nothing is lost to a narrow row.
-  const compact = useCompactEditorChrome();
+  // worded there, so nothing is lost to a narrow row -- and the same on a row too narrow for the rail.
+  const [measure, crowded] = useCrowdedRail();
+  const compact = useCompactEditorChrome() || crowded;
   const primaryIcon =
     primary?.kind === "comments" ? (
       <OfficeSemanticIcon semanticId="review.comment" size={18} />
@@ -657,7 +705,6 @@ export function OfficeEditorActionRail({
         </div>
       ) : null}
       {save?.verification ? <RailVerification verification={save.verification} /> : null}
-      {save?.note ? <RailNote note={save.note} /> : null}
       {searchAction}
       {touchModeAction}
       {aiAction}
@@ -689,7 +736,7 @@ export function OfficeEditorActionRail({
     </div>
   );
   if (compact) {
-    return (
+    const strip = (
       <OfficeRibbonQuickStrip
         alwaysOverflow
         className={styles.rail}
@@ -700,14 +747,27 @@ export function OfficeEditorActionRail({
         tail={utilities}
         testIds={testIds}
       >
-        <div className={styles.core} data-office-editor-action-rail="true" data-compact-rail="true">
+        <div ref={crowded ? measure : undefined} className={styles.core} data-office-editor-action-rail="true" data-compact-rail="true" data-crowded-rail={crowded || undefined}>
           {history}
           {save ? <RailSave save={save} /> : null}
         </div>
       </OfficeRibbonQuickStrip>
     );
+    // The save face's note (a refused save's reason and its way out) is never
+    
+    // note and no way out). It is the Message Bar under the ribbon, out of
+    // the row, so it neither pushes Save off a phone's screen nor turns the
+    // rail wide and compact again.
+    if (!save?.note) return strip;
+    return (
+      <>
+        {strip}
+        <RailNote note={save.note} />
+      </>
+    );
   }
   return (
+    <>
     <OfficeRibbonQuickStrip
       alwaysOverflow
       className={styles.rail}
@@ -718,7 +778,7 @@ export function OfficeEditorActionRail({
       tail={hasOverflow ? utilities : undefined}
       testIds={testIds}
     >
-      <div className={styles.core} data-office-editor-action-rail="true">
+      <div ref={measure} className={styles.core} data-office-editor-action-rail="true">
         {leading ? (
           <>
             <div className={styles.leading} data-office-editor-action-rail-leading="true">
@@ -737,7 +797,6 @@ export function OfficeEditorActionRail({
         {save?.verification ? (
           <RailVerification verification={save.verification} />
         ) : null}
-        {save?.note ? <RailNote note={save.note} /> : null}
         {primary ? (
           <span className={styles.divider} aria-hidden="true" />
         ) : null}
@@ -746,5 +805,7 @@ export function OfficeEditorActionRail({
         {trailing}
       </div>
     </OfficeRibbonQuickStrip>
+    {save?.note ? <RailNote note={save.note} /> : null}
+    </>
   );
 }

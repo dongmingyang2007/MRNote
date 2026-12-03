@@ -21,7 +21,7 @@ import {
   opaqueObjectDictionary,
   signatureMutationImpact,
 } from "./signature-detect";
-import { loadPdfForInspection } from "./encrypted-guard";
+import { loadPdfForInspection } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 import { readPdfNativeReceiptReplayPolicy, type PdfNativeReceiptReplayPolicy } from "./native-receipt-journal";
 import { PDF_EDITABLE_MAX_BYTES } from "@mrnote/core/web/lib/document-size-limits.ts";
 import { inspectPdfRiskProfileOffThread, warmPdfSourceRiskWorker } from "./source-risk-offthread";

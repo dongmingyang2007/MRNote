@@ -55,7 +55,7 @@ import {
   effectRecipeSettledStyle,
   withRecipeTextColors,
 } from "@mrnote/core/web/lib/presentation-effect-recipes.ts";
-import { effectTextUnitStepMs } from "@mrnote/core/web/lib/presentation-anim-effect-settings.ts";
+import { EFFECT_SOUND_STOP_PREVIOUS, effectTextUnitStepMs, type EffectSound } from "@mrnote/core/web/lib/presentation-anim-effect-settings.ts";
 import {
   BASIC_TRANSITION_DURATION_MS,
   clampTransitionDuration,
@@ -135,13 +135,20 @@ import {
   resolveRandomEffectSteps,
   slideRandomEffectSeed,
 } from "../../../../lib/presentation/random-effects";
-import { PresentationPageIdContext } from "./PresentationMediaContent";
+import { PresentationPageIdContext, PresentationShowSoundsContext } from "./PresentationMediaContent";
 
 /** One media call of the steps, due in the playing group. */
 interface SlideMediaCall {
   readonly key: string;
   readonly blockId: string;
   readonly command: string;
+  readonly delayMs: number;
+}
+
+/** An effect's sound (Effect Options > Sound, GAP 1), due at the effect's start. */
+interface SlideEffectSound {
+  readonly key: string;
+  readonly sound: EffectSound;
   readonly delayMs: number;
 }
 
@@ -595,14 +602,16 @@ export function PresentationSlideView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the slide's size, not the object
     [showAnimations, staticMedia, slide.blocks, bounds.width, bounds.height],
   );
-  const { blockPlay, motionPathCss, mediaCalls } = useMemo<{
+  const { blockPlay, motionPathCss, mediaCalls, effectSounds } = useMemo<{
     blockPlay: Map<string, BlockPlayState>;
     motionPathCss: string;
     /** The media calls (Play / Pause on a clip) starting in the playing group. */
     mediaCalls: readonly SlideMediaCall[];
+    effectSounds: readonly SlideEffectSound[];
   }>(() => {
     const map = new Map<string, BlockPlayState>();
     const mediaCalls: SlideMediaCall[] = [];
+    const effectSounds: SlideEffectSound[] = [];
     // A step on a whole group plays on every member (row 1074); Random
     // Effects plays the basic entrance this showing picked (row 1041).
     const sequence = resolveRandomEffectSteps(
@@ -616,7 +625,7 @@ export function PresentationSlideView({
       revealedGroups === undefined ||
       sequence.length === 0
     ) {
-      return { blockPlay: map, motionPathCss: "", mediaCalls };
+      return { blockPlay: map, motionPathCss: "", mediaCalls, effectSounds };
     }
     const states = resolveStepPlayStates(
       sequence,
@@ -701,6 +710,16 @@ export function PresentationSlideView({
             }
           : shiftedState;
       if (!state) continue;
+      // The effect's sound starts with the effect (an Appear shown at its
+      // end included: the sound is the effect's start, not the object's).
+      const effectSound = shiftedState?.animate ? step.effectSettings?.sound : undefined;
+      if (effectSound !== undefined && shiftedState) {
+        effectSounds.push({
+          key: `${slide.id}:${i}:${playKeyOf(step.blockId) ?? ""}:${revealedGroups}`,
+          sound: effectSound,
+          delayMs: shiftedState.delayMs,
+        });
+      }
       // A chart built element by element (row 1080): the background step
       // (gridlines and legend) brings the chart itself; each series,
       // category or point comes in (or goes) with its own step, drawn where
@@ -1149,6 +1168,7 @@ export function PresentationSlideView({
       blockPlay: map,
       motionPathCss: [...keyframeByName.values()].join("\n"),
       mediaCalls,
+      effectSounds,
     };
   }, [
     revealedGroups,
@@ -1158,6 +1178,7 @@ export function PresentationSlideView({
     firedTriggers,
     triggerReplays,
     showAnimations,
+    slide.id,
     slide.animationSequence,
     slide.blocks,
     bounds.width,
@@ -1197,6 +1218,57 @@ export function PresentationSlideView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the calls
   }, [mediaCallsKey]);
+  // Effect sounds (GAP 1): each once, at its effect's start, played by the
+  // show (it plays on past this slide); one not yet due when the group
+  // changes is dropped with it, as a media call is. A start is named by the
+  // effect's instance: the slide, the effect's place in the sequence, the
+  // build step that plays it -- and which occurrence of that step it is, so
+  // stepping back and playing the step again sounds again, as PowerPoint does,
+  // while the presenter view's second drawing of the same start does not
+  // (the show starts each name once).
+  const showSounds = useContext(PresentationShowSoundsContext);
+  const effectSoundsIssuedRef = useRef(new Set<string>());
+  const effectSoundOccurrencesRef = useRef<{ present: Set<string>; counts: Map<string, number> }>({
+    present: new Set(),
+    counts: new Map(),
+  });
+  const effectSoundsKey = effectSounds.map((entry) => entry.key).join("|");
+  useEffect(() => {
+    // A step no longer playing (stepped back past it) plays a new occurrence when it comes back.
+    const occurrences = effectSoundOccurrencesRef.current;
+    const current = new Set(effectSounds.map((entry) => entry.key));
+    for (const base of [...occurrences.present]) {
+      if (!current.has(base)) occurrences.present.delete(base);
+    }
+    for (const base of current) {
+      if (occurrences.present.has(base)) continue;
+      occurrences.present.add(base);
+      occurrences.counts.set(base, (occurrences.counts.get(base) ?? 0) + 1);
+    }
+    if (!showSounds || effectSounds.length === 0) return;
+    const issued = effectSoundsIssuedRef.current;
+    const pending = new Map<string, number>();
+    for (const entry of effectSounds) {
+      const key = `${entry.key}#${occurrences.counts.get(entry.key) ?? 1}`;
+      if (issued.has(key)) continue;
+      issued.add(key);
+      pending.set(
+        key,
+        window.setTimeout(() => {
+          pending.delete(key);
+          if (entry.sound === EFFECT_SOUND_STOP_PREVIOUS) showSounds.stopAll(key);
+          else showSounds.play(key, entry.sound);
+        }, Math.max(0, entry.delayMs)),
+      );
+    }
+    return () => {
+      for (const [key, timer] of pending) {
+        window.clearTimeout(timer);
+        issued.delete(key);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the sounds
+  }, [effectSoundsKey, showSounds]);
   return (
     <PresentationChartThemeAccentsContext.Provider value={slideChartAccents}>
     <PresentationChartThemeFontContext.Provider value={slideChartFont}>

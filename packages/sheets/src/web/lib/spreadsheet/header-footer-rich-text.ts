@@ -19,6 +19,7 @@
  * Pure (no React, no DOM) so the rules are unit-testable on their own.
  */
 import type { CSSProperties } from "react";
+import { spreadsheetFileFaceName } from "@mrnote/core/web/lib/spreadsheet/file-face-name.ts";
 
 import { editedRunsKeepingFormat } from "@mrnote/core/web/lib/spreadsheet/cell-rich-text.ts";
 import {
@@ -325,7 +326,7 @@ export function headerFooterRunCss(
   if (run.strikethrough) decorations.push("line-through");
   const basePointSize = run.fontSize ?? options.defaultPoints ?? 11;
   const scriptScale = run.superscript || run.subscript ? 0.75 : 1;
-  const safeFamily = run.fontFamily?.replace(/["'\\;{}()]/g, "").trim();
+  const safeFamily = typeof run.fontFamily === "string" ? spreadsheetFileFaceName(run.fontFamily, Infinity) : undefined;
   return {
     fontWeight: run.bold ? 700 : undefined,
     fontStyle: run.italic ? "italic" : undefined,

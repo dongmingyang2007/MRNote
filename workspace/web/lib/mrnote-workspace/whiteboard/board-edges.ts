@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useSyncExternalStore } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 
@@ -26,7 +30,7 @@ export interface BoardEdge {
   /** Where its ends stand (world): a pin end is drawn there, over the things it is stuck in (BoardPins). */
   startAt?: { x: number; y: number };
   endAt?: { x: number; y: number };
-
+   
   segments?: { index: number; at: { x: number; y: number }; axis: "x" | "y"; value: number }[];
   controls?: { at: { x: number; y: number }; value: { x: number; y: number } }[];
   route?: "straight" | "elbow" | "curve";

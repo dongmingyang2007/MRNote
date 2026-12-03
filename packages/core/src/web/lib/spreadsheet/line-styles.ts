@@ -47,6 +47,33 @@ import { cellMapChangesSince } from "./cell-map-lineage";
 export type LineStyle = Record<string, unknown>;
 export type LineStyleMap = Record<string, LineStyle>;
 
+
+
+
+
+
+export type LineProtection = { locked?: false; formulaHidden?: true };
+
+export function lineProtectionOf(line: LineStyle): LineProtection {
+  const protection: LineProtection = {};
+  if (line.locked === false) protection.locked = false;
+  if (line.formulaHidden === true) protection.formulaHidden = true;
+  return protection;
+}
+
+/** A line format's look: the format without its protection ({@link lineProtectionOf}), a fresh object. */
+export function lineLookOf(line: LineStyle): LineStyle {
+  const look: LineStyle = {};
+  for (const key in line) if (key !== "locked" && key !== "formulaHidden") look[key] = line[key];
+  return look;
+}
+
+/** Whether a cell's own protection is the one its line format opens with. */
+export function sameLineProtection(cell: object, line: LineStyle): boolean {
+  const own = cell as { locked?: unknown; formulaHidden?: unknown };
+  return (own.locked === false) === (line.locked === false) && (own.formulaHidden === true) === (line.formulaHidden === true);
+}
+
 /** Row formats a sheet keeps, one entry a row (Excel keeps a format on every
  * row it states). It was 10,000, the old grid's rows: formatting 20,000 rows
  * left the rows past the 10,000th unformatted, unsaid. As the row sizes
@@ -175,7 +202,12 @@ export function styledColumnEdge(sheet: object): number {
   for (const key in lines) {
     const style = lines[key];
     const col = Number(key);
-    if (style && typeof style === "object" && Object.keys(style).length && Number.isInteger(col) && col >= 0 && col < MAX_COLUMN_LINE_STYLES) styled.set(col, style);
+    // A style stating only the default bottom alignment is no format of the
+    // column's own (LibreOffice's xf 0 laid over L:AMJ, R516-X36; the server's
+    // styled_column_edge).
+    const ownFormat = style && typeof style === "object"
+      && Object.entries(style).some(([name, value]) => !(name === "verticalAlign" && value === "bottom"));
+    if (ownFormat && Number.isInteger(col) && col >= 0 && col < MAX_COLUMN_LINE_STYLES) styled.set(col, style);
   }
   const { columnWidths, columnWidthRuns } = sheet as { columnWidths?: unknown; columnWidthRuns?: unknown };
   const widths = new Map<number, unknown>();
@@ -329,6 +361,32 @@ export function lineStyleAt(
   return rowStyles?.[String(row)] ?? columnStyles?.[String(col)] ?? (columnStyles ? expandLineStyleRuns(columnStyles)?.[String(col)] : undefined);
 }
 
+/** What a sheet states of its default format's (xf 0's) protection. */
+export interface DefaultProtectionSheet {
+  rowStyles?: LineStyleMap;
+  columnStyles?: LineStyleMap;
+  /** xf 0 unlocked (`locked: false`) or hiding formulas (`formulaHidden: true`),
+   *  read by the importer (reading row 1199 `xlsxDefaultCellProtection`). */
+  defaultProtection?: unknown;
+}
+
+
+
+
+
+
+
+
+
+
+export function defaultCellProtectionAt(sheet: DefaultProtectionSheet, row: number, col: number): LineProtection {
+  const stated = sheet.defaultProtection;
+  if (!stated || typeof stated !== "object" || Array.isArray(stated)) return {};
+  const line = lineStyleAt(sheet.rowStyles, sheet.columnStyles, row, col);
+  if (line && Object.keys(line).length > 0) return {};
+  return lineProtectionOf(stated as LineStyle);
+}
+
 function cloneStyle(style: LineStyle): LineStyle {
   return JSON.parse(JSON.stringify(style)) as LineStyle;
 }
@@ -360,26 +418,25 @@ export function materializeLineStyles<S extends LineStyledSheet>(
   // One style object per line format, as cells of one format share theirs
   // (lib/spreadsheet/cell-style-table): a clone per blank cost 270 ms of an
   // open of 100,000 cells.
-  const blanks = new Map<LineStyle, { style: LineStyle; locked: boolean }>();
+  const blanks = new Map<LineStyle, { style: LineStyle; protection: LineProtection }>();
   const put = (row: number, col: number, style: LineStyle): boolean => {
     const key = `${row}:${col}`;
     if (sheet.cells[key] !== undefined) return true;
     if (cells && cells[key] !== undefined) return true;
     if (made >= budget) return false;
     cells ??= { ...sheet.cells };
-    // A line's default protection (an unlocked column of a template) is the
-    // cell's own lock, not a style key (B501).
+    // A line's default protection (an unlocked column of a template, a row
+    // hiding formulas) is the cell's own, not a style key (B501, row 1198).
     let blank = blanks.get(style);
     if (!blank) {
-      const { locked, ...visual } = style;
-      blank = { style: cloneStyle(visual), locked: locked === false };
+      blank = { style: cloneStyle(lineLookOf(style)), protection: lineProtectionOf(style) };
       blanks.set(style, blank);
     }
     const written: LineStyledCell = {
       value: "",
       kind: "text",
       style: blank.style,
-      ...(blank.locked ? { locked: false } : {}),
+      ...blank.protection,
     };
     materializedLineStyleBlanks.add(written);
     cells[key] = written;
@@ -444,8 +501,7 @@ const lineBlankOfStyle = new WeakMap<LineStyle, LineStyledCell>();
 function lineBlankOf(style: LineStyle): LineStyledCell {
   let blank = lineBlankOfStyle.get(style);
   if (!blank) {
-    const { locked, ...visual } = style;
-    blank = { value: "", kind: "text", style: visual, ...(locked === false ? { locked: false } : {}) };
+    blank = { value: "", kind: "text", style: lineLookOf(style), ...lineProtectionOf(style) };
     materializedLineStyleBlanks.add(blank);
     lineBlankOfStyle.set(style, blank);
   }
@@ -759,8 +815,13 @@ const DERIVABLE_CELL_KEYS = new Set(["value", "kind", "style"]);
 
 function derivableBlankKey(cell: LineStyledCell, field: string): boolean {
   if (DERIVABLE_CELL_KEYS.has(field)) return true;
-  const own = cell as { locked?: unknown };
-  return field === "display" || field === "chartValueCache" || (field === "locked" && own.locked === false);
+  const own = cell as { locked?: unknown; formulaHidden?: unknown };
+  return (
+    field === "display" ||
+    field === "chartValueCache" ||
+    (field === "locked" && own.locked === false) ||
+    (field === "formulaHidden" && own.formulaHidden === true)
+  );
 }
 
 /**
@@ -779,7 +840,7 @@ export function compactLineStyleCells<S extends LineStyledSheet>(sheet: S): S {
   // times. Splitting and comparing per blank was most of a line edit's host
   
   // changed during the walk, so a style compared once compares the same.
-  const lines = new Map<LineStyle, { locked: boolean; visual: LineStyle; style: unknown; same: boolean }>();
+  const lines = new Map<LineStyle, { line: LineStyle; visual: LineStyle; style: unknown; same: boolean }>();
   let dropped: Uint8Array | null = null;
   let droppedCount = 0;
   for (let index = 0; index < keys.length; index += 1) {
@@ -800,11 +861,11 @@ export function compactLineStyleCells<S extends LineStyledSheet>(sheet: S): S {
       // key (materializeLineStyles): read as a style, the unlocked rows of a
       // template never folded back (73,000 blanks on ONS CPI's Table 37, and
       
-      const { locked: lineLocked, ...lineVisual } = line as LineStyle & { locked?: unknown };
-      held = { locked: lineLocked === false, visual: lineVisual, style: undefined, same: false };
+      // Its formulas hidden likewise (reading row 1198).
+      held = { line, visual: lineLookOf(line), style: undefined, same: false };
       lines.set(line, held);
     }
-    if ((cell.locked === false) !== held.locked) continue;
+    if (!sameLineProtection(cell, held.line)) continue;
     const style = cell.style ?? NO_STYLE;
     if (style !== held.style) {
       held.style = style;

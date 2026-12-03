@@ -11,7 +11,8 @@ import {
 export {
   MRAI_NATIVE_VECTOR_SELECTION_EDIT_SCHEMA_VERSION,
 };
-import { PDFDict, PDFDocument, PDFName, PDFRef } from "pdf-lib";
+import { PDFDict, PDFName, PDFRef } from "pdf-lib";
+import { loadPdfRefusingEncrypted } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 import {
   MRAI_NATIVE_SOURCE_CONSOLIDATION_ACTION,
   MRAI_NATIVE_SOURCE_CONSOLIDATION_KIND,
@@ -75,7 +76,6 @@ import {
 import type { PdfNativeListTextReplayAuthority } from "./engine/native/list-text-command-lifecycle";
 import type { PdfNativeVectorSelectionRoute } from "./semantic-appearance-inspection";
 import type { PdfVectorPageGeometry } from "./vector-capability-reconciliation";
-import { pdfLibParseSpeed } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
 
 
 
@@ -768,8 +768,7 @@ export async function readPdfNativeSourcePageGeometries(
     return cached;
   }
   const loading = (async () => {
-    const document = await PDFDocument.load(Uint8Array.from(sourceBytes), {
-      parseSpeed: pdfLibParseSpeed(),
+    const document = await loadPdfRefusingEncrypted(Uint8Array.from(sourceBytes), {
       updateMetadata: false,
     });
     return Object.freeze(
@@ -3166,7 +3165,7 @@ async function planGroupedVectorReorder(
   const reject = () => { plan.prepared.candidateBytes.fill(0); return null; };
   if (invoked.length !== 1) return reject();
   try {
-    const document = await PDFDocument.load(Uint8Array.from(input.sourceBytes), { parseSpeed: pdfLibParseSpeed(), updateMetadata: false, ignoreEncryption: false });
+    const document = await loadPdfRefusingEncrypted(Uint8Array.from(input.sourceBytes), { updateMetadata: false });
     const page = document.getPage(selection.pageNumber - 1);
     const xobjects = page.node.Resources()?.lookupMaybe(PDFName.of("XObject"), PDFDict);
     const ref = xobjects?.get(PDFName.of(invoked[0][1]));

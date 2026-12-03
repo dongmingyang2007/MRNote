@@ -31,6 +31,7 @@ import {
   MAX_CALCULATION_EXTERNAL_DATA,
   MAX_EXTERNAL_TEXT,
   MAX_IMPORT_RANGE_CELLS,
+  notePageReference,
   parseExternalDataKey,
   type CalculationExternalDatum,
   type ExternalCellWire,
@@ -40,6 +41,7 @@ import {
 export const SPREADSHEET_WEB_SERVICE_PATH = "/api/v1/office/sheets/web-services";
 export const SPREADSHEET_WEB_SERVICE_HOSTS_PATH = "/api/v1/office/sheets/web-services/hosts";
 export const SPREADSHEET_IMPORT_RANGE_PATH = "/api/v1/office/sheets/import-range";
+export const SPREADSHEET_PAGE_RANGE_PATH = "/api/v1/office/sheets/page-range";
 
 type Fetcher = (key: string, pageId: string | null) => Promise<ExternalDatumWire>;
 
@@ -66,7 +68,7 @@ let answers = 0;
 const scopeOf = (pageId: string | null) => pageId ?? "";
 /** WEBSERVICE answers serve every page; IMPORTRANGE ones the page they were read for. */
 function entryKey(key: string, pageId: string | null): string {
-  return parseExternalDataKey(key)?.kind === "importrange" ? `${scopeOf(pageId)}\u0001${key}` : `\u0001${key}`;
+  return parseExternalDataKey(key)?.kind === "webservice" ? `\u0001${key}` : `${scopeOf(pageId)}\u0001${key}`;
 }
 
 function notify(): void {
@@ -119,6 +121,16 @@ async function fetchFromServer(key: string, pageId: string | null): Promise<Exte
     }
   }
   if (!pageId) return { error: "#REF!" };
+  if (call.kind === "pagerange") {
+    
+    try {
+      const response = await apiPost<{ grid?: unknown; source_page_id?: unknown }>(SPREADSHEET_PAGE_RANGE_PATH, { page_id: pageId, source_page_name: call.name, range: call.range });
+      if (typeof response.source_page_id === "string") notePageReference(pageId, call.name, response.source_page_id);
+      return checkedGrid(response.grid) ?? { error: "#REF!" };
+    } catch (error) {
+      return { error: errorCode(error) === "#VALUE!" ? "#VALUE!" : "#REF!" };
+    }
+  }
   try {
     const response = await apiPost<{ grid?: unknown }>(SPREADSHEET_IMPORT_RANGE_PATH, {
       page_id: pageId,
@@ -147,7 +159,7 @@ function start(key: string, pageId: string | null, previous?: ExternalDatumWire)
     notify();
     return JSON.stringify(data) !== JSON.stringify(previous);
   };
-  return fetcher(key, pageId).then(settle, () => settle({ error: parseExternalDataKey(key)?.kind === "importrange" ? "#REF!" : "#VALUE!" }));
+  return fetcher(key, pageId).then(settle, () => settle({ error: parseExternalDataKey(key)?.kind === "webservice" ? "#VALUE!" : "#REF!" }));
 }
 
 /**
@@ -316,7 +328,7 @@ export function answerSpreadsheetExternalDataFrom(answers: Readonly<Record<strin
   notify();
   fetcher = async (key) => {
     const answer = Object.prototype.hasOwnProperty.call(answers, key) ? answers[key] : undefined;
-    const fallback: ExternalDatumWire = { error: parseExternalDataKey(key)?.kind === "importrange" ? "#REF!" : "#BLOCKED!" };
+    const fallback: ExternalDatumWire = { error: parseExternalDataKey(key)?.kind === "webservice" ? "#BLOCKED!" : "#REF!" };
     if (typeof answer !== "object" || answer === null) return fallback;
     const record = answer as Record<string, unknown>;
     if (typeof record.text === "string" && record.text.length <= MAX_EXTERNAL_TEXT) return { text: record.text };

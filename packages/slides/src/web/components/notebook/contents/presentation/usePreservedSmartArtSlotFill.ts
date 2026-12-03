@@ -44,6 +44,9 @@ export function usePreservedSmartArtSlotFill(block: { source?: unknown }): Reado
   if (!slot || !key || answer?.key !== key) return null;
   const url = smartArtPictureSrc(answer.media?.[slot.embed]);
   if (!url) return null;
+  // A texture: the picture tiled at its own size (`a:tile`, row 1184), as the
+  // slide draws a shape's own tiled picture fill.
+  if (slot.tile) return { url, fit: "tile", tile: slot.tile };
   // A picture placeholder is filled as Windows PowerPoint lays it out on
   // open: cropped to fill, centred (`officeCropToFillRect`); until its size is
   // read, the centred cover it comes to.

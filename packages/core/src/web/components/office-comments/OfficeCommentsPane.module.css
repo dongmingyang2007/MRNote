@@ -475,6 +475,50 @@
   background: var(--office-dialog-surface, #ffffff);
 }
 
+ 
+.paneToolbar[data-has-filter="true"] {
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.paneFilter {
+  min-width: 0;
+  max-width: 60%;
+  min-height: 32px;
+  flex: 0 1 auto;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--office-dialog-control-border, #d1d1d1);
+  border-radius: 4px;
+  background-color: var(--office-dialog-surface, #ffffff);
+  color: var(--office-dialog-ink, #242424);
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.paneFilter:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--office-comments-accent) 70%, transparent);
+  outline-offset: 1px;
+}
+
+/* The New command is the row's primary action once it shares the row. */
+.paneToolbar[data-has-filter="true"] .paneNewButton {
+  margin-left: auto;
+  border-color: var(--office-comments-accent);
+  background: var(--office-comments-accent);
+  color: #ffffff;
+}
+
+.paneToolbar[data-has-filter="true"] .paneNewButton svg {
+  color: currentColor;
+}
+
+.paneToolbar[data-has-filter="true"] .paneNewButton:hover:not(:disabled),
+.paneToolbar[data-has-filter="true"] .paneNewButton:focus-visible {
+  border-color: color-mix(in srgb, var(--office-comments-accent) 86%, #000000);
+  background: color-mix(in srgb, var(--office-comments-accent) 86%, #000000);
+}
+
 .paneNewButton {
   display: inline-flex;
   min-height: 32px;
@@ -510,6 +554,18 @@
   color: var(--office-dialog-muted, #616161);
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* An empty list in one line, how to add a comment here under it. */
+.paneEmpty > p {
+  margin: 0;
+  color: var(--office-dialog-ink, #242424);
+}
+
+.paneEmpty > small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
 }
 
 .paneBody {
@@ -676,4 +732,43 @@
 
 :global(:is([data-theme-mode="dark"], [data-theme-mode="high-contrast"])) .paneCard {
   box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+}
+
+ 
+.standaloneComposer {
+  display: grid;
+  gap: 7px;
+}
+
+.standaloneComposer textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  max-height: 120px;
+  padding: 10px 11px;
+  resize: vertical;
+  border: 1px solid var(--office-dialog-control-border, #8a8a8a);
+  border-radius: 3px;
+  outline: none;
+  background: var(--office-dialog-surface, var(--bg-surface, #ffffff));
+  color: var(--office-dialog-ink, var(--console-text-primary, #292929));
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  transition: min-height 160ms ease;
+}
+
+.standaloneComposer:focus-within textarea {
+  min-height: 62px;
+}
+
+.standaloneComposer textarea:focus-visible {
+  border-color: #5b5fc7;
+  box-shadow: 0 0 0 2px rgb(91 95 199 / 18%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .standaloneComposer textarea {
+    transition: none;
+  }
 }

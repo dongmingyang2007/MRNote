@@ -271,8 +271,11 @@ export async function readPresentationEmbeddedFontsAnswer(
 ): Promise<unknown> {
   const started = Date.now();
   for (let attempt = 0; ; attempt += 1) {
+    // Through the browser's own cache (L3): the answer is the page's immutable original's, kept an hour and then
+    // asked for with its entity tag, which the server answers 304 without reading the faces again.
     const body = await apiGet<unknown>(
       `/api/v1/pages/${encodeURIComponent(pageId)}/presentation-embedded-fonts`,
+      { cache: "default" },
     );
     if ((body as { pending?: unknown } | null)?.pending !== true) return body;
     const delay = PENDING_RETRY_MS[Math.min(attempt, PENDING_RETRY_MS.length - 1)];

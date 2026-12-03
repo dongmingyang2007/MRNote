@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 export const MR_ADDRESS_SCHEME = "mr:";
 export const MR_ADDRESS_VERSION = 1;
 
@@ -13,11 +16,11 @@ export type ObjectEditorKind =
   | "code"
   | "ink"
   | "database"
-
+   
   | "canvas"
-
+  /** An AI window (CONTRACTS 17): its definition is a code page, the object is a running window of it. */
   | "window"
-
+   
   | "agent";
 
 export type ObjectAnchor =
@@ -40,7 +43,7 @@ export type ObjectAnchor =
   | { kind: "database.record"; recordId: string }
   /** A frame of the notebook's canvas: `mr://<notebook>/canvas#cf:<frame>`. */
   | { kind: "canvas.frame"; frameId: string }
-
+  /** An AI window of the code page (CONTRACTS 17): `win:<instance id>`, or `win:own` -- the reader's own window of it. */
   | { kind: "window.instance"; instanceId: string }
   /**
    * A custom agent embedded in a page (B43): `mr://<notebook>/agents#ag:<agent>` -- each reader's own conversation
@@ -331,6 +334,12 @@ export function objectKindOf(address: ObjectAddress): ObjectKind {
   return address.anchor ? address.anchor.kind : "page";
 }
 
+/**
+ * Places that are not pages (CONTRACTS 1, v1.4): the page part of an address
+ * is a page id, or one of these words for an object of the notebook itself.
+ * Page ids are UUIDs, so a word never meets one. The API's twin is
+ * `workspace_objects.VIRTUAL_PLACES`.
+ */
 export const VIRTUAL_PLACES: Readonly<Record<string, ObjectEditorKind>> = { canvas: "canvas", agents: "agent" };
 
 /** Whether the address names a place of the notebook that is not a page (its canvas). */

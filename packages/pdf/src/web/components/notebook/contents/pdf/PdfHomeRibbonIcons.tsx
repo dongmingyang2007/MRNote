@@ -8,6 +8,7 @@ import type { CSSProperties, SVGProps } from "react";
 import { OfficeIconGlyph } from "@mrnote/core/web/components/office-ribbon/icons/officeIconGlyphs.tsx";
 import type { OfficeSemanticIconId } from "@mrnote/core/web/components/office-ribbon/icons/officeIconRegistry.ts";
 import officeIconStyles from "@mrnote/core/web/components/office-ribbon/icons/officeSemanticIcon.module.css";
+import { OFFICE_COMMAND_GLYPHS, type OfficeCommandGlyphId } from "@mrnote/core/web/components/office-ribbon/icons/officeCommandIcons.tsx";
 
 export const PDF_HOME_RIBBON_ICON_NAMES = [
   "hand",
@@ -869,6 +870,19 @@ function glyph(name: PdfHomeRibbonIconName) {
 
   const exhaustiveName: never = name;
   return exhaustiveName;
+}
+
+
+
+
+
+
+
+
+
+export function pdfHomeRedrawnGlyph(name: PdfHomeRibbonIconName): OfficeCommandGlyphId | null {
+  const id = `pdf.${name}`;
+  return Object.prototype.hasOwnProperty.call(OFFICE_COMMAND_GLYPHS, id) ? (id as OfficeCommandGlyphId) : null;
 }
 
 /** PDF-owned, two-tone Home ribbon glyphs on the shared 24px Office grid. */

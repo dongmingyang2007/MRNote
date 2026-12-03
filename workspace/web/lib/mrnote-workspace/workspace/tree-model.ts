@@ -1,6 +1,13 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { treeOrder, type DropPlace, type PageMove, type TreePage } from "@/lib/workspace-objects/page-tree";
+
+
+
+
 
 export const TREE_ROW_PX = 50;
 export const TREE_ROW_START_PX = 14;
@@ -29,6 +36,7 @@ export function treeDropTarget<P extends TreePage>(
   const ratio = height > 0 ? offsetY / height : 0.5;
   const place: DropPlace = ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
   if (place !== "after") return { targetId: row.page.id, place, depth: place === "inside" ? row.depth + 1 : row.depth };
+  
   const wanted = Math.max(0, Math.min(row.depth, Math.floor(offsetX / TREE_INDENT_PX)));
   let target: P = row.page;
   let depth = row.depth;
@@ -83,6 +91,8 @@ export function inverseMoves(pages: readonly TreePage[], moves: readonly PageMov
     .map((page) => ({ id: page.id, parent_page_id: page.parent_page_id ?? null, sort_order: page.sort_order ?? 0 }));
 }
 
+
+ 
 export function subtreeIds(pages: readonly TreePage[], rootId: string): Set<string> {
   const under = new Map<string, string[]>();
   for (const page of pages) {

@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useSyncExternalStore } from "react";
 
 import { apiGet, apiPut } from "@/lib/api";
@@ -7,6 +11,7 @@ import { afterFirstScreen } from "@/lib/mrnote-workspace/after-first-screen";
 export interface PageCover {
   readonly kind: "gallery" | "attachment";
   readonly id: string;
+   
   readonly position: number;
 }
 
@@ -209,6 +214,7 @@ export function pagePictureUrl(attachmentId: string): Promise<string> {
 export const PAGE_PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"] as const;
 export const ICON_PICTURE_MAX_MB = 5;
 export const COVER_PICTURE_MAX_MB = 10;
+
 
 
 const HIDDEN_KEY = "mrai:mrnote-workspace:hidden-covers";

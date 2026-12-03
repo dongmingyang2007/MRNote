@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { BoardElement, BoardOp } from "./model";
 import type { BoardStore } from "./store";
 import { keyBetween } from "./z-key";
@@ -200,9 +203,11 @@ export function layoutChildTree(
   return out;
 }
 
+
 // A sub-page card is a `card` element of the shared board (address mr://<notebook>/<page>, data.page_view "card" |
 // "embed", data.expanded_from the page it was expanded from), so every device and every member sees the same map,
 // through the board's ops, undo and room. This adapter gives the layer the same face PageMapStore had.
+
 
 function pageOfCard(element: BoardElement | undefined, notebookId: string): string | null {
   if (!element || element.kind !== "card" || (element.data.page_view !== "card" && element.data.page_view !== "embed")) return null;

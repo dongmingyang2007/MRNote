@@ -11,7 +11,7 @@ import { SpreadsheetPdfViewError, assertSpreadsheetPdfViewBudget, type Spreadshe
 
 import { apiFetchRaw, isApiRequestError } from "./api";
 import { cachedDocsLayoutReceipt } from "./docs-layout-receipt-cache";
-import { CONTENT_LOCALE_QUERY, requestContentLocale } from "./i18n/content-locale";
+import { CONTENT_LOCALE_QUERY, pageInterfaceLocale, requestContentLocale } from "./i18n/content-locale";
 import { downloadBlobFile, downloadUrlFile, startDownloadWhenAllowed } from "./download-file";
 import { beginTransfer, readResponseWithProgress } from "./transfer-store";
 import { fetchPrivateFile } from "./private-file-transfer";
@@ -65,6 +65,29 @@ export type PageExportFormat =
  */
 export const PDF_LAYOUT_FALLBACK_EVENT = "mrai:pdf-layout-fallback";
 
+/**
+ * An export of a deck whose file is still being uploaded (its page made from
+ * the first slides, ``409 source_uploading``) waits for the upload and goes
+ * on by itself: this event says the wait started (``waiting``, with how to
+ * cancel it) and ended. components/console/SourceUploadExportNotice shows it.
+ */
+export const EXPORT_WAITS_FOR_UPLOAD_EVENT = "mrai:export-waits-for-upload";
+export interface ExportWaitsForUploadDetail {
+  readonly id: number;
+  readonly state: "waiting" | "ended";
+  readonly cancel?: () => void;
+}
+const SOURCE_UPLOADING_CODE = "source_uploading";
+const SOURCE_UPLOADING_POLL_MS = 3000;
+/** The server gives such an upload up after 30 minutes. */
+const SOURCE_UPLOADING_MAX_WAIT_MS = 35 * 60 * 1000;
+let exportWaitIds = 0;
+
+function sayExportWait(detail: ExportWaitsForUploadDetail): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<ExportWaitsForUploadDetail>(EXPORT_WAITS_FOR_UPLOAD_EVENT, { detail }));
+}
+
 export interface PdfLayoutFallbackDetail {
   readonly pageId: string;
   /** Short reason codes (`print_failed`, `browser_unavailable`, ...). */
@@ -112,7 +135,21 @@ export type PageExportMarkupView =
   | "all"
   | "insertions"
   | "deletions"
-  | "formatting";
+  | "formatting"
+  // Show Markup's two check boxes under All Markup: Insertions and Deletions
+  // without Formatting, and neither (the API names them since 6a2459f4649).
+  | "insertionsAndDeletions"
+  | "markupTypesOff";
+/**
+ * Show Markup's session choices a document PDF showing markup is printed
+ * with: the reviewers Specific People hides and whether Comments is cleared.
+ * The view of the person exporting, not the page's: it goes in this one
+ * request's body and is stored nowhere.
+ */
+export interface PageExportReviewDisplay {
+  readonly hiddenReviewers: readonly string[];
+  readonly commentsHidden: boolean;
+}
 export type PdfEditableProjectionTarget =
   | "document"
   | "spreadsheet"
@@ -134,6 +171,10 @@ export interface PageExportRequest {
   /** A document PDF with `revisionPolicy: "preserve"` (Word's "Document
    * showing markup"): the review display its markup prints in. */
   markupView?: PageExportMarkupView;
+  /** With `markupView`: the reviewers hidden and the Comments choice the
+   * screen shows now (Word prints only the reviewers shown). Left out, or
+   * with nothing hidden: every reviewer and the comments. */
+  reviewDisplay?: PageExportReviewDisplay;
   /** Exact persisted page generation the caller authorized for this export. */
   expectedContentVersion?: number;
   /** Ephemeral source-row view; never replaces persisted cells. PDF only. */
@@ -159,6 +200,9 @@ export interface PageExportRequest {
    * Slides is on by default in PowerPoint). PDF only.
    */
   hiddenSlides?: "include" | "exclude";
+  /** A deck PDF's Save as PDF > Options (`pdf_options`, GAP 16): "markup=0,frame=1,properties=0", each option at
+   * PowerPoint's default left out. */
+  pdfOptions?: string;
   /** Explicit user consent for a server-declared lossy retry of this format. */
   lossyConsent?: boolean;
   /** Cancels request setup/fetch without becoming part of the export URL. */
@@ -676,6 +720,16 @@ async function collectPageExportJob(
 /** The receipt's bound a stored page holds it to (the API refuses more). */
 const LAYOUT_RECEIPT_MAX_BYTES = 2 * 1024 * 1024;
 
+/** Show Markup's choices as the export body carries them: the hidden
+ * reviewers' names once each, in order, within the API's bounds; null when
+ * nothing is hidden (the request is then the one with no such choice). */
+function exportableReviewDisplay(display: PageExportReviewDisplay | undefined): PageExportReviewDisplay | null {
+  if (!display) return null;
+  const hiddenReviewers = Array.from(new Set(display.hiddenReviewers.filter((name) => typeof name === "string" && name.length <= 255))).sort().slice(0, 200);
+  const commentsHidden = display.commentsHidden === true;
+  return hiddenReviewers.length > 0 || commentsHidden ? { hiddenReviewers, commentsHidden } : null;
+}
+
 /** A kept layout receipt as the export body carries it: its four parts, within the API's bound. */
 export function exportableLayoutReceipt(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object") return null;
@@ -688,6 +742,9 @@ export function exportableLayoutReceipt(value: unknown): Record<string, unknown>
     return null;
   }
 }
+
+/** The formats written from the document's own Word export (its lowering reads the embeds' boxes). */
+const WORD_FILE_FORMATS: ReadonlySet<PageExportFormat> = new Set<PageExportFormat>(["docx", "doc", "rtf", "dotx", "odt", "wordxml"]);
 
 /** The export's URL and request (query, body, headers) as every caller sends it. */
 function pageExportRequest(
@@ -735,12 +792,15 @@ function pageExportRequest(
   if (request.printRoute === true && request.format === "pdf") {
     query.set("print_route", "true");
   }
+  if (request.pdfOptions && request.format === "pdf") {
+    query.set("pdf_options", request.pdfOptions);
+  }
   if (request.hiddenSlides && request.format === "pdf") {
     query.set("hidden_slides", request.hiddenSlides);
   }
   if (delivery === "bytes") query.set("delivery", "bytes");
   // The caller's word that this file is encrypted before it is saved.
-  if (request.openPassword && (request.format === "docx" || request.format === "xlsx")) {
+  if (request.openPassword && (request.format === "docx" || request.format === "xlsx" || request.format === "pptx")) {
     query.set("client_encrypts", "true");
   }
   // The words the export writes into the file (an empty deck's "Untitled",
@@ -756,21 +816,56 @@ function pageExportRequest(
     assertSpreadsheetPdfViewBudget(request.spreadsheetView);
     requestInit.headers = { "Content-Type": "application/json" };
     requestInit.body = JSON.stringify({ spreadsheetView: request.spreadsheetView });
+  } else if (WORD_FILE_FORMATS.has(request.format)) {
+    
+    // the file's pages break where MR's do (lib/workspace-objects/measure-embeds). No embed laid out: no body.
+    // With them, the interface language: MR's own words a stand-in draws (a database view's New row) are the app's.
+    const embedBoxes = false;
+    if (embedBoxes) {
+      const uiLocale = pageInterfaceLocale();
+      requestInit.headers = { "Content-Type": "application/json" };
+      requestInit.body = JSON.stringify({ embedBoxes, ...(uiLocale ? { uiLocale } : {}) });
+    }
   } else if (request.format === "pdf") {
     // A document's pages as this editor laid them out: the print restores
     // them onto the content they name instead of laying a long book out again
     // in the server's browser (minutes for a 271-page book).
     const documentLayoutReceipt = exportableLayoutReceipt(cachedDocsLayoutReceipt(pageId));
-    if (documentLayoutReceipt) {
+    
+    const embedBoxes = false;
+    const uiLocale = embedBoxes ? pageInterfaceLocale() : null;
+    // A PDF showing markup prints only the reviewers the screen shows: the
+    // person's own Show Markup choices, in the body (names never in the URL).
+    const reviewDisplay = layout?.startsWith("markup-") ? exportableReviewDisplay(request.reviewDisplay) : null;
+    if (documentLayoutReceipt || embedBoxes || reviewDisplay) {
       requestInit.headers = { "Content-Type": "application/json" };
-      requestInit.body = JSON.stringify({ documentLayoutReceipt });
+      requestInit.body = JSON.stringify({ ...(documentLayoutReceipt ? { documentLayoutReceipt } : {}), ...(embedBoxes ? { embedBoxes } : {}), ...(uiLocale ? { uiLocale } : {}), ...(reviewDisplay ? { reviewDisplay } : {}) });
     }
   }
   if (request.signal) requestInit.signal = request.signal;
   return { path, init: requestInit };
 }
 
+
+
+async function withDrawnEmbedPictures(init: RequestInit, request: PageExportRequest): Promise<void> {
+  if ((!WORD_FILE_FORMATS.has(request.format) && request.format !== "pdf") || typeof init.body !== "string") return;
+  try {
+    const body = JSON.parse(init.body) as Record<string, unknown>;
+    if (!body.embedBoxes) return;
+    const embedPictures = await false;
+    if (embedPictures) init.body = JSON.stringify({ ...body, embedPictures });
+  } catch {
+    // the export goes as it was built
+  }
+}
+
 /** POST the export and check the spreadsheet view receipt; the caller reads the body. */
+/** Kill switch (on): a document's export refused because a save landed meanwhile is asked again (twice at most). */
+const DOCUMENT_EXPORT_RETRIES_A_SAVE_RACE = true;
+const PAGE_EXPORT_SAVE_RACE_RETRIES = 2;
+const PAGE_EXPORT_SAVE_RACE_WAIT_MS = 600;
+
 async function requestPageExport(
   request: PageExportRequest,
   /**
@@ -783,7 +878,14 @@ async function requestPageExport(
    */
   delivery: "link" | "bytes",
 ): Promise<Response> {
-  const { path, init: requestInit } = pageExportRequest(request, delivery);
+  let { path, init: requestInit } = pageExportRequest(request, delivery);
+  await withDrawnEmbedPictures(requestInit, request);
+  const pinnedAgain = async (asked: PageExportRequest, version: number, how: "link" | "bytes") => {
+    const again = pageExportRequest({ ...asked, expectedContentVersion: version }, how);
+    await withDrawnEmbedPictures(again.init, asked);
+    again.init.headers = { ...(again.init.headers as Record<string, string> | undefined), Prefer: `respond-async, wait=${PAGE_EXPORT_JOB_WAIT_SECONDS}` };
+    return again;
+  };
   const pageId = request.pageId.trim();
   // A long export (a book's Word file) outlasts the edge's response timeout:
   // the server answers 202 with a job instead, and the export's own response
@@ -794,6 +896,8 @@ async function requestPageExport(
     Prefer: `respond-async, wait=${PAGE_EXPORT_JOB_WAIT_SECONDS}`,
   };
   let response: Response;
+  // While the deck's file is still going up: the wait, cancellable.
+  let uploadWait: { readonly id: number; readonly controller: AbortController; readonly since: number } | null = null;
   try {
     for (let retries = 0; ; retries += 1) {
       try {
@@ -803,12 +907,42 @@ async function requestPageExport(
         }
         break;
       } catch (error) {
+        if (isApiRequestError(error) && error.code === SOURCE_UPLOADING_CODE && !request.signal?.aborted) {
+          if (!uploadWait) {
+            const controller = new AbortController();
+            request.signal?.addEventListener("abort", () => controller.abort(request.signal?.reason), { once: true });
+            uploadWait = { id: (exportWaitIds += 1), controller, since: Date.now() };
+            sayExportWait({ id: uploadWait.id, state: "waiting", cancel: () => controller.abort() });
+          }
+          if (Date.now() - uploadWait.since > SOURCE_UPLOADING_MAX_WAIT_MS) throw error;
+          await waitForPoll(SOURCE_UPLOADING_POLL_MS, uploadWait.controller.signal);
+          retries -= 1;
+          continue;
+        }
+        // A save that landed while the server wrote the file (an edit just made, an embed just put in: the page
+        // saves a moment later) is a moment's race, not a refusal: the export is asked again on the newer version
+        
+        // its own answer (SpreadsheetPdfViewError below).
+        if (
+          DOCUMENT_EXPORT_RETRIES_A_SAVE_RACE && !request.spreadsheetView && isApiRequestError(error) &&
+          error.code === "page_version_conflict" && retries < PAGE_EXPORT_SAVE_RACE_RETRIES && !request.signal?.aborted
+        ) {
+          await waitForPoll(PAGE_EXPORT_SAVE_RACE_WAIT_MS * (retries + 1), request.signal);
+          // an export pinned to a version is asked again for the newer one the server names (the page as now shown)
+          const newer = pageExportNewerContentVersion(error);
+          if (request.expectedContentVersion !== undefined) {
+            if (newer === null) throw error;
+            ({ path, init: requestInit } = await pinnedAgain(request, newer, delivery));
+          }
+          continue;
+        }
         const retryMs = packageStillWritingRetryMs(error);
         if (retryMs === null || retries >= PAGE_EXPORT_PACKAGE_MAX_RETRIES || request.signal?.aborted) throw error;
         await waitForPoll(retryMs, request.signal);
       }
     }
   } catch (error) {
+    if (uploadWait) sayExportWait({ id: uploadWait.id, state: "ended" });
     if (request.spreadsheetView && isApiRequestError(error) && ["page_version_conflict", "spreadsheet_export_view_invalid"].includes(error.code ?? "")) {
       throw new SpreadsheetPdfViewError("source_changed", pageExportNewerContentVersion(error) ?? undefined);
     }
@@ -820,6 +954,7 @@ async function requestPageExport(
     if (lossConfirmation) throw lossConfirmation;
     throw error;
   }
+  if (uploadWait) sayExportWait({ id: uploadWait.id, state: "ended" });
   if (request.spreadsheetView && !hasSpreadsheetPdfViewReceipt(response.headers.get("content-type"))) throw new SpreadsheetPdfViewError("view_unavailable");
   // Every PDF export or print (download, print preview, archive) says when
   // the file was not printed by the editor.
@@ -905,7 +1040,9 @@ async function withExportPassword<T>(
 
 async function encryptedExportBlob(blob: Blob, request: PageExportRequest): Promise<Blob> {
   if (!request.openPassword) return blob;
-  const { encryptWordPackage } = await import("./office/office-encryption");
+  const { encryptPdfFile, encryptWordPackage } = await import("./office/office-encryption");
+  // A deck PDF with Encrypt the document with a password (GAP 16): the PDF printed as ever, then encrypted.
+  if (request.format === "pdf") return encryptPdfFile(blob, request.openPassword, request.signal);
   return encryptWordPackage(blob, request.openPassword, request.signal);
 }
 

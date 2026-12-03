@@ -6,11 +6,10 @@
 import {
   PDFArray,
   PDFDict,
-  PDFDocument,
   PDFName,
   PDFRef,
 } from "pdf-lib";
-import { pdfLibParseSpeed } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
+import { loadPdfStructureOnly } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 
 export type OcVisibilityPolicy = "AnyOn" | "AllOn" | "AnyOff" | "AllOff";
 
@@ -33,9 +32,7 @@ export async function readAnnotationOptionalContent(
 ): Promise<Map<string, AnnotationOcMembership>> {
   const memberships = new Map<string, AnnotationOcMembership>();
   try {
-    const doc = await PDFDocument.load(bytes, {
-      parseSpeed: pdfLibParseSpeed(),
-      ignoreEncryption: true,
+    const doc = await loadPdfStructureOnly(bytes, {
       updateMetadata: false,
       throwOnInvalidObject: false,
     });

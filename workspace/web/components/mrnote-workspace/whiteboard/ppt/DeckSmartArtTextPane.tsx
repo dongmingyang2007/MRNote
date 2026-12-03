@@ -1,5 +1,10 @@
 "use client";
 
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 /**
  * The Text Pane of a deck SmartArt on the canvas (CANVAS-PPT-PORT P2): PowerPoint's pane (the shared
  * OfficeSmartArtTextPane, as the deck, the sheet and the PDF host it) beside the graphic, its rows the graphic's

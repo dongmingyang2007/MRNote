@@ -32,8 +32,10 @@ import { relocateSortedCell } from "./sort";
 import { createCellStyleInterner } from "@mrnote/core/web/lib/spreadsheet/cell-style-table.ts";
 import type { SpreadsheetCell } from "@mrnote/core/web/lib/spreadsheet/cell-buttons.ts";
 import type { TiledWorkbookOpening } from "./tiled-workbook";
-import { lineStyleAt, type LineStyleMap } from "@mrnote/core/web/lib/spreadsheet/line-styles.ts";
+import { lineStyleAt, sameLineProtection, type LineStyleMap } from "@mrnote/core/web/lib/spreadsheet/line-styles.ts";
 import { matchAllBehind } from "@mrnote/core/web/lib/regexp-behind.ts";
+import { progressiveImportOf, tileSetIdOf, type ProgressiveImport } from "./progressive-import";
+import { serverLineMovesOf, type ServerMove } from "./tiled-line-edit";
 
 /** The tile manifest's sheet entry as a structured workbook uses it. */
 export interface TiledSheetEntry {
@@ -70,6 +72,21 @@ const CACHE_FIELDS = new Set(["display", "chartValueCache"]);
 const TILES_PER_READ = 32;
 /** Cells one save sends (the server's `MAX_EDITS_PER_SAVE`). */
 const EDITS_PER_SAVE = 50_000;
+/** Sorts one cell save names (`row_sorts`, the server's ROW_SORTS_PER_SAVE). */
+const ROW_SORTS_PER_SAVE = 16;
+/** Refusals of one part of a sort's save over another member's typing
+ * (`workbook_sort_range_written`) the window answers itself, moving those
+ * cells and sending the part again at once. Another member typing on in the
+ * range could refuse every try: the next one asks the server to move them
+ * under its lock (`merge_range_writes`), and the sort lands. Refused even so
+ * (a moved formula, whose references only the window moves), the save fails
+ * as a passing failure: the notice says why, and the retries (1/2/5/10 s,
+ * SpreadsheetSaveResilience) start this count again. */
+const SORT_RANGE_REFUSALS = 3;
+/** A poll that left tiles unread for a sort made meanwhile is made again this
+ * soon (`TiledSheets.pollSoon`), this many times in a row at most. */
+export const POLL_SOON_MS = 500;
+const FAST_REPOLLS = 5;
 /** Tiles kept beyond the ones around the viewport, most recent first. */
 const SPARE_TILES = 8;
 /** Cells the tiles kept in memory may hold before far ones are let go. */
@@ -119,6 +136,12 @@ interface SheetLike {
   cells: CellMap;
   [key: string]: unknown;
 }
+
+/** A sort saved cell by cell, named by its save (`row_sorts`). */
+interface SortNote { sheet: string; r1: number; c1: number; c2: number; order: number[] }
+
+/** Rows `r1..r2`, columns `c1..c2` a save writes as a sort (`sort_ranges`). */
+interface SortedRange { sheet: string; r1: number; r2: number; c1: number; c2: number }
 
 export interface TiledCellEdit {
   sheet: string;
@@ -217,6 +240,8 @@ interface ChangesAnswer {
   revision: number;
   tiles: [string, number, number][];
   reload?: boolean;
+  /** Line edits after the revision asked about (another member's). */
+  line_edits?: unknown;
 }
 
 function base(pageId: string): string {
@@ -278,13 +303,13 @@ function inputOf(cell: SpreadsheetCell | undefined): string {
 function isLineFormatBlank(sheet: SheetLike, key: string, cell: SpreadsheetCell | undefined): boolean {
   if (!cell || cell.value !== "" || cell.formula !== undefined) return false;
   for (const field of Object.keys(cell)) {
-    if (field !== "value" && field !== "kind" && field !== "style" && field !== "locked") return false;
+    if (field !== "value" && field !== "kind" && field !== "style" && field !== "locked" && field !== "formulaHidden") return false;
   }
   if (cell.kind !== undefined && cell.kind !== "text") return false;
   const [row, col] = parseKey(key);
   const line = lineStyleAt(sheet.rowStyles as LineStyleMap | undefined, sheet.columnStyles as LineStyleMap | undefined, row, col);
   if (!line) return false;
-  if ((cell.locked === false) !== (line.locked === false)) return false;
+  if (!sameLineProtection(cell, line)) return false;
   return styleIsLineLook(cell.style, line);
 }
 
@@ -293,7 +318,7 @@ function isLineFormatBlank(sheet: SheetLike, key: string, cell: SpreadsheetCell 
 const lineLooks = new WeakMap<object, WeakMap<object, boolean>>();
 
 function styleIsLineLook(style: SpreadsheetCell["style"], line: NonNullable<ReturnType<typeof lineStyleAt>>): boolean {
-  const lineLook = () => JSON.stringify({ ...line, locked: undefined });
+  const lineLook = () => JSON.stringify({ ...line, locked: undefined, formulaHidden: undefined });
   if (!style) return lineLook() === "{}";
   let known = lineLooks.get(line);
   if (!known) lineLooks.set(line, known = new WeakMap());
@@ -410,6 +435,16 @@ export class TiledSheets {
   private readonly collected = new WeakMap<object, { sheetId: string; tileState: number; rowStyles: unknown; columnStyles: unknown }>();
   private inFlight: Promise<boolean> | null = null;
   private readonly ownRevisions = new Set<number>();
+  /** Another member's line edits this window has not followed yet (a poll
+   * named them, or a save was refused for them): its cells typed since name
+   * positions from before them, so nothing more is sent or read until the
+   * window has moved them (`takeLinesMoved`, `takePendingOf`). */
+  private movedLines: ServerMove[] | null = null;
+  /** This window's cells name positions after the moves up to this revision:
+   * its own sort, written over another member's save it has not read yet (its
+   * revision stays behind until it has, and a save from there was refused for
+   * its own sort). Sent with a save while ahead of the revision. */
+  private movesSeen = 0;
   /** Tiles this window saved into while another member's save landed between
    * its revision and the answer's: read again at the next poll, whatever
    * revision they now carry (the answer's revision is this window's own, and
@@ -427,9 +462,17 @@ export class TiledSheets {
   private readonly unanswered = new Map<string, Map<string, string>>();
   private readonly answered = new Map<string, Map<string, { formula: string | null; value: unknown }>>();
 
+  /** What of the workbook is still being read (lib/spreadsheet/progressive-import):
+   * the first part's manifest says so, the whole read's does not. */
+  progressive: ProgressiveImport | null;
+  /** The tile set the revisions count in (the manifest's `tileSetId`). */
+  tileSetId: string | null;
+
   constructor(opening: StructuredTiledOpening) {
     this.pageId = opening.page_id;
     this.revision = opening.manifest.revision ?? 0;
+    this.progressive = progressiveImportOf(opening.manifest);
+    this.tileSetId = tileSetIdOf(opening.manifest);
     for (const entry of opening.manifest.sheets as unknown as TiledSheetEntry[]) {
       this.sheets.set(entry.id, { entry, tiles: new Map(), bodyKeys: new Set(), loose: new Map() });
     }
@@ -453,6 +496,39 @@ export class TiledSheets {
     return this.sheets.get(sheetId)?.entry;
   }
 
+  /** Whether the page body holds this cell (a sheet the tiles do not hold
+   * is all body). */
+  bodyOwns(sheetId: string, key: string): boolean {
+    const state = this.sheets.get(sheetId);
+    return !state || state.bodyKeys.has(key);
+  }
+
+  /** Whether `cell` written at `key` would be saved with the page body rather
+   * than to the tiles: a position the body holds, or a cell carrying more than
+   * a tile keeps (a comment's, a link's: `collect` hands it to the body). */
+  editGoesToBody(sheetId: string, key: string, cell: SpreadsheetCell | undefined): boolean {
+    const state = this.sheets.get(sheetId);
+    if (!state || state.bodyKeys.has(key)) return true;
+    if (cell === undefined) return false;
+    const tile = state.tiles.get(Math.floor(parseKey(key)[0] / Math.max(1, state.entry.tileRows)));
+    const read = tile ? (tile.shown ?? tile.baseline).get(key) : state.loose.get(key);
+    return !tileOwnable(cell, read);
+  }
+
+  /**
+   * The whole read of a workbook opened from its first rows has taken the
+   * first part's place (lib/spreadsheet/progressive-import): another tile
+   * set, whose revisions are counted afresh. The manifest and the tiles held
+   * are read from it as after a server move; no revision of the first part
+   * is compared with it. Throws as `rereadAfterServerMove` does.
+   */
+  async rereadWholeWorkbook(signal?: AbortSignal): Promise<void> {
+    await this.rereadAfterServerMove(signal);
+    this.ownRevisions.clear();
+    this.sortSave = null;
+    this.rereadOwnTiles.clear();
+  }
+
   get saveFailure(): string | null {
     return this.failure;
   }
@@ -473,6 +549,58 @@ export class TiledSheets {
   /** A save of the pending edits is on its way. */
   get saving(): boolean {
     return this.inFlight !== null;
+  }
+
+  /** Another member's line edits waiting to be followed (null: none). */
+  get linesMoved(): readonly ServerMove[] | null {
+    return this.movedLines;
+  }
+
+  /** Taken by the window that follows them: saves and polls go on after. */
+  takeLinesMoved(): ServerMove[] {
+    const moved = this.movedLines ?? [];
+    this.movedLines = null;
+    return moved;
+  }
+
+  private noteLinesMoved(moves: readonly ServerMove[]): void {
+    const known = new Map((this.movedLines ?? []).map((move) => [move.revision, move]));
+    for (const move of moves) known.set(move.revision, move);
+    this.movedLines = [...known.values()].sort((a, b) => a.revision - b.revision);
+    this.emit();
+  }
+
+  /** Until no save is on its way. */
+  async settle(): Promise<void> {
+    while (this.inFlight) await this.inFlight.catch(() => false);
+  }
+
+  /**
+   * The edits waiting to be saved of `sheetIds` (tile cells and body cells
+   * alike), taken out: the caller moves them as another member's line edits
+   * moved their lines and enters them again. Editor cells, null cleared,
+   * keyed `row:col`, by sheet. Call once no save is on its way (`settle`).
+   */
+  takePendingOf(sheetIds: ReadonlySet<string>): Map<string, Map<string, Record<string, unknown> | null>> {
+    const out = new Map<string, Map<string, Record<string, unknown> | null>>();
+    const take = (edits: TiledCellEdit[]) => edits.filter((edit) => {
+      if (!sheetIds.has(edit.sheet)) return true;
+      if (!out.has(edit.sheet)) out.set(edit.sheet, new Map());
+      out.get(edit.sheet)!.set(`${edit.row}:${edit.col}`, edit.cell);
+      return false;
+    });
+    this.touched = take(this.touched);
+    // Tile edits after body ones: a position both name was a tile's last.
+    this.pending = take(this.pending);
+    // A sort those cells were saving: they come back moved (or are handed
+    // back), no longer at the rows its order names.
+    if (out.size) this.sortNotes = this.sortNotes.filter((note) => !out.has(note.sheet));
+    if (out.size && this.sortSave) {
+      this.sortSave.ranges = this.sortSave.ranges.filter((range) => !out.has(range.sheet));
+      if (!this.sortSave.ranges.length) this.sortSave = null;
+    }
+    if (out.size) this.emit();
+    return out;
   }
 
   get hasPendingEdits(): boolean {
@@ -673,12 +801,16 @@ export class TiledSheets {
   /** Whether the sheet is read whole when shown (`WHOLE_SHEET_CELLS`). */
   readsWhole(sheetId: string): boolean {
     const entry = this.sheets.get(sheetId)?.entry;
+    // A sheet still being imported is never whole here: its manifest counts
+    // the rows read so far only (lib/spreadsheet/progressive-import).
+    if (this.progressive?.sheets[sheetId]) return false;
     return entry !== undefined && (entry.cells <= (askedWholeCells() ?? WHOLE_SHEET_CELLS) || this.wholeOnRequest.has(sheetId));
   }
 
   /** A command needs all of this sheet: it is read whole from now on, rather
    * than around the screen. False when it is past what a tab holds. */
   askWhole(sheetId: string): boolean {
+    if (this.progressive?.sheets[sheetId]) return false;
     const entry = this.sheets.get(sheetId)?.entry;
     if (!entry || entry.cells > WHOLE_ON_REQUEST_CELLS) return false;
     this.wholeOnRequest.add(sheetId);
@@ -687,6 +819,7 @@ export class TiledSheets {
 
   /** Whether the whole workbook is read and kept (`WHOLE_WORKBOOK_CELLS`). */
   readsWholeWorkbook(): boolean {
+    if (this.progressive) return false;
     let cells = 0;
     for (const state of this.sheets.values()) cells += Math.max(0, Number(state.entry.cells) || 0);
     return cells <= (askedWholeCells() ?? WHOLE_WORKBOOK_CELLS);
@@ -759,6 +892,7 @@ export class TiledSheets {
   isWhollyResident(sheetId: string): boolean {
     const state = this.sheets.get(sheetId);
     if (!state) return true;
+    if (this.progressive?.sheets[sheetId]) return false;
     const last = Math.floor(Math.max(0, state.entry.rows - 1) / state.entry.tileRows);
     for (let tile = 0; tile <= last; tile += 1) {
       const resident = state.tiles.get(tile);
@@ -938,6 +1072,8 @@ export class TiledSheets {
     this.generation += 1;
     this.tileState += 1;
     this.revision = opening.manifest.revision ?? this.revision;
+    this.progressive = progressiveImportOf(opening.manifest);
+    this.tileSetId = tileSetIdOf(opening.manifest) ?? this.tileSetId;
     for (const sheetId of [...this.sheets.keys()]) {
       if (!next.has(sheetId)) this.sheets.delete(sheetId);
     }
@@ -1091,6 +1227,18 @@ export class TiledSheets {
           state.loose.delete(key);
         }
       }
+      // Another member's cells a sort's save was refused over, with their
+      // records now (`mergeSortRangeWrites`).
+      const merged = this.sortMerged.get(sheet.id);
+      if (merged) {
+        this.sortMerged.delete(sheet.id);
+        cells ??= { ...sheet.cells };
+        for (const [key, cell] of merged) {
+          if (cell === null) delete cells[key];
+          else cells[key] = cell;
+          changedKeys.push(key);
+        }
+      }
       if (!cells) return sheet;
       // A cell the model held in those tiles that a tile no longer has (another
       // member cleared it) goes, unless it is the model's own edit. One pass
@@ -1127,6 +1275,41 @@ export class TiledSheets {
     });
     if (!changed) return sheets as S[];
     for (const sheet of out) this.seen.set(sheet.cells, this.generation);
+    return out;
+  }
+
+  /**
+   * `sheets` made again from a body (`acceptBody`, `reapply`, `apply`) with
+   * this window's tile cells not yet saved (collected and waiting, or on
+   * their way) as `live` shows them: `apply` keeps the made model's cell
+   * there, which is the body's or nothing, never what was typed. A cell
+   * typed and not yet saved is never taken off the screen by a load.
+   */
+  keepUnsaved<S extends SheetLike>(sheets: readonly S[], live: readonly SheetLike[]): S[] {
+    let changed = false;
+    const out = sheets.map((sheet) => {
+      if (!this.sheets.has(sheet.id)) return sheet;
+      const keys = this.dirtyKeys(sheet.id);
+      if (!keys.size) return sheet;
+      const shown = live.find((candidate) => candidate.id === sheet.id)?.cells;
+      if (!shown) return sheet;
+      let cells: CellMap | null = null;
+      const changedKeys: string[] = [];
+      for (const key of keys) {
+        const cell = shown[key];
+        if (sheet.cells[key] === cell) continue;
+        cells ??= { ...sheet.cells };
+        if (cell === undefined) delete cells[key];
+        else cells[key] = cell as CellMap[string];
+        changedKeys.push(key);
+      }
+      if (!cells) return sheet;
+      changed = true;
+      recordCellMapEdit(sheet.cells, cells, changedKeys);
+      return { ...sheet, cells };
+    });
+    if (!changed) return sheets as S[];
+    for (const sheet of out) if (this.sheets.has(sheet.id)) this.seen.set(sheet.cells, this.generation);
     return out;
   }
 
@@ -1343,12 +1526,20 @@ export class TiledSheets {
         continue;
       }
       for (const key of Object.keys(cells)) visit(key);
-      // Cells the tiles had that the model cleared.
+      // Cells the tiles had that the model cleared. Read whole, a model with
+      // no record of its edits says nothing of why a cell is missing: one
+      // whose edit is still waiting to be saved is a hole a load left (the
+      // sheets made again from the body), never the author's clear, and the
+      
+      // were written away as cleared). A clear the model records (its
+      // lineage, above) is taken as ever.
+      const waiting = new Set<string>();
+      for (const edit of this.pending) if (edit.sheet === sheet.id && edit.cell !== null) waiting.add(`${edit.row}:${edit.col}`);
       for (const tile of state.tiles.values()) {
         const synced = tile.applied ? tile.baseline : tile.shown;
         if (!synced) continue;
         for (const key of [...synced.keys()]) {
-          if (cells[key] !== undefined) continue;
+          if (cells[key] !== undefined || waiting.has(key)) continue;
           cleared(key);
           synced.delete(key);
           tile.baseline.delete(key);
@@ -1391,6 +1582,166 @@ export class TiledSheets {
   /** Sorts waiting to be saved as their order, sent before any cell edit. */
   private rowSorts: QueuedRowSort[] = [];
 
+  /** Sorts saved cell by cell (their order refused, or not sendable when
+   * they were made): each goes with the next cell save, which the server
+   * logs as the sort (`row_sorts`). Without it nothing said the cells were a
+   * sort, and another member's cells typed at row numbers from before it
+   * were written where they came, on other records (sheet-reload5). */
+  private sortNotes: SortNote[] = [];
+
+  /** The save that writes noted sorts cell by cell (in one part or several):
+   * the ranges it writes, sent with each part (`sort_ranges`), and the
+   * revision up to which another member's cells written there have been
+   * moved with their records (`writes_seen`). The server refuses a part over
+   * such cells it has not seen (`workbook_sort_range_written`): written as
+   * they came, the sort's cells, read before, replaced that typing
+   * (sheet-reload7). Ends when the save's last part lands. */
+  private sortSave: { ranges: SortedRange[]; seen: number; notes: WeakSet<object> } | null = null;
+  /** The server refused `sort_ranges` (an API older than this page). */
+  private sortRangesUnknown = false;
+
+  /** Model cells another member wrote in a noted sort's range, moved with
+   * their records (`mergeSortRangeWrites`): `apply` puts them in the model. */
+  private readonly sortMerged = new Map<string, Map<string, SpreadsheetCell | null>>();
+
+  /** A refused part of a noted sort's save (`workbook_sort_range_written`):
+   * each cell another member wrote in the range since the window read it
+   * (`raw`, positions and revisions; this window's own skipped) is read and
+   * moved with its record through the sorts the part carries (`notes`, none
+   * for a later part: the sorts are logged, and the cells were written at
+   * positions after them), to the position the sort gave that record: the
+   * edit waiting there takes it, and the position the record left keeps what
+   * the sort put there. False when they cannot be read (the save fails, and
+   * is tried again). */
+  private async mergeSortRangeWrites(raw: unknown, notes: readonly SortNote[]): Promise<boolean> {
+    if (!Array.isArray(raw)) return false;
+    const writes = (raw as { sheet?: unknown; row?: unknown; col?: unknown; revision?: unknown }[]).filter(
+      (write): write is { sheet: string; row: number; col: number; revision: number } =>
+        Boolean(write) && typeof write.sheet === "string" && Number.isInteger(write.row) && Number.isInteger(write.col) &&
+        typeof write.revision === "number" && !this.ownRevisions.has(write.revision),
+    );
+    const inverses = new Map<SortNote, Map<number, number>>();
+    const through = (sheet: string, row: number, col: number): number => {
+      for (const note of notes) {
+        if (note.sheet !== sheet || col < note.c1 || col > note.c2 || row < note.r1 || row > note.r1 + note.order.length - 1) continue;
+        let inverse = inverses.get(note);
+        if (!inverse) {
+          inverse = new Map();
+          for (let offset = 0; offset < note.order.length; offset += 1) inverse.set(note.order[offset], note.r1 + offset);
+          inverses.set(note, inverse);
+        }
+        row = inverse.get(row) ?? row;
+      }
+      return row;
+    };
+    const bySheet = new Map<string, typeof writes>();
+    for (const write of writes) {
+      if (!bySheet.has(write.sheet)) bySheet.set(write.sheet, []);
+      bySheet.get(write.sheet)!.push(write);
+    }
+    const pending = [...this.pending];
+    const index = new Map<string, number>();
+    pending.forEach((edit, at) => index.set(`${edit.sheet}\u0000${edit.row}:${edit.col}`, at));
+    const put = (edit: TiledCellEdit): void => {
+      const key = `${edit.sheet}\u0000${edit.row}:${edit.col}`;
+      const at = index.get(key);
+      if (at === undefined) {
+        index.set(key, pending.length);
+        pending.push(edit);
+      } else pending[at] = edit;
+    };
+    for (const [sheetId, list] of bySheet) {
+      const state = this.sheets.get(sheetId);
+      if (!state) return false;
+      const rows = state.entry.tileRows;
+      // The cells as stored now, read without taking the tiles' place: the
+      // tiles hold what this window's edits make of them.
+      const wanted = new Set(list.map((write) => `${write.row}:${write.col}`));
+      const now = new Map<string, SpreadsheetCell>();
+      const tiles = [...new Set(list.map((write) => Math.floor(write.row / rows)))];
+      for (let start = 0; start < tiles.length; start += TILES_PER_READ) {
+        const answer = await apiGet<EditorTilesAnswer>(
+          `${base(this.pageId)}/tiles?sheet=${encodeURIComponent(sheetId)}&tiles=${tiles.slice(start, start + TILES_PER_READ).join(",")}&format=editor`,
+        );
+        const styles = answer.styles.map((style) => this.intern(style));
+        for (const tile of answer.tiles) {
+          for (const [key, raw] of Object.entries(tile.cells)) if (wanted.has(key)) now.set(key, answerCell(raw, styles, answer.runs));
+        }
+      }
+      const merged = this.sortMerged.get(sheetId) ?? new Map<string, SpreadsheetCell | null>();
+      const destinations = new Set<string>();
+      for (const write of list) {
+        const source = `${write.row}:${write.col}`;
+        const row = through(sheetId, write.row, write.col);
+        const key = `${row}:${write.col}`;
+        const stored = now.get(source);
+        const cell = stored === undefined ? null : row === write.row ? stored : relocateSortedCell(stored, row - write.row, 0);
+        put({ sheet: sheetId, row, col: write.col, cell: cell === null ? null : tilePayload(cell) });
+        const tile = state.tiles.get(Math.floor(row / rows));
+        if (cell === null) tile?.baseline.delete(key);
+        else tile?.baseline.set(key, cell);
+        merged.set(key, cell);
+        destinations.add(key);
+      }
+      // The position a record left holds what the sort put there (the tile
+      // reads as the model, `compareCell`): written over the other member's cell.
+      for (const write of list) {
+        const source = `${write.row}:${write.col}`;
+        if (destinations.has(source) || index.has(`${sheetId}\u0000${source}`)) continue;
+        const tile = state.tiles.get(Math.floor(write.row / rows));
+        if (!tile) continue;
+        const was = tile.baseline.get(source);
+        put({ sheet: sheetId, row: write.row, col: write.col, cell: was === undefined ? null : tilePayload(was) });
+      }
+      if (merged.size) this.sortMerged.set(sheetId, merged);
+    }
+    this.pending = pending;
+    this.emit();
+    return true;
+  }
+
+  /** `first`: a sort made before every note waiting (a queued order the
+   * server refused, `unsort`: a note is only made while it waits). */
+  private noteSortSavedByCells(sheet: string, r1: number, c1: number, c2: number, order: readonly number[], first = false): void {
+    if (order.length < 2) return;
+    const note = { sheet, r1, c1, c2, order: [...order] };
+    if (first) this.sortNotes.unshift(note);
+    else this.sortNotes.push(note);
+  }
+
+  /** Whether every cell of rows `r1..r2` of a tiled sheet is in the model as
+   * its tile holds it: each tile there read and in the model, past the
+   * sheet's extent too (a record typed below it). A sort of rows the window
+   * has not all read cannot be saved as its order, and saved cell by cell it
+   * would move the cells it holds over the ones it has not read: the window
+   * refuses it and reads them (`readRows`). True for a sheet not tiled. */
+  rowsRead(sheetId: string, r1: number, r2: number): boolean {
+    const state = this.sheets.get(sheetId);
+    if (!state) return true;
+    if (this.progressive?.sheets[sheetId]) return false;
+    const rows = state.entry.tileRows;
+    for (let tile = Math.floor(Math.max(0, r1) / rows); tile <= Math.floor(Math.max(r1, r2) / rows); tile += 1) {
+      if (!state.tiles.get(tile)?.applied) return false;
+    }
+    return true;
+  }
+
+  /** The tiles of rows `r1..r2`, read (past the extent too: a tile the
+   * server has no cells in reads empty). Put in the model by `apply`. */
+  async readRows(sheetId: string, r1: number, r2: number): Promise<void> {
+    await this.ensure(sheetId, this.tilesFor(sheetId, r1, r2));
+  }
+
+  /** Rows a sort was refused for (`rowsRead`), read and put in the model at
+   * once by `applyModel` (a transform of the window's sheets, applied now:
+   * one held for the keys left the rows unread when this answered, and the
+   * window never said it could sort). True when they can be sorted now. */
+  async readRowsForSort<S extends SheetLike>(sheetId: string, r1: number, r2: number, applyModel: (transform: (previous: S[]) => S[]) => void): Promise<boolean> {
+    await this.readRows(sheetId, r1, r2);
+    applyModel((previous) => this.apply(previous));
+    return this.rowsRead(sheetId, r1, r2);
+  }
+
   /** A sort recorded for `sheet`'s cells (`recordCellMapRowPermutation`, on
    * them or an earlier map of their lineage), taken as the order to save: the
    * tiles' cells of the range are moved as the server moves them, and the
@@ -1416,7 +1767,10 @@ export class TiledSheets {
     }
     if (this.takenSorts.has(after)) return null;
     this.takenSorts.add(after);
-    if (this.inFlight || this.rowSorts.length) return null;
+    {
+      const { dataR1, sourceOrder } = record.permutation;
+      this.sortsMade = [...this.sortsMade.slice(-31), { sheet: sheet.id, r1: dataR1, r2: dataR1 + sourceOrder.length - 1, serial: ++this.sortsTaken }];
+    }
     const { dataR1: r1, c1, c2, sourceOrder: order } = record.permutation;
     const before = record.before as CellMap;
     const r2 = r1 + order.length - 1;
@@ -1425,13 +1779,34 @@ export class TiledSheets {
       const [row, col] = parseKey(key);
       return row >= r1 && row <= r2 && col >= c1 && col <= c2;
     };
-    for (let tile = Math.floor(r1 / rows); tile <= Math.floor(r2 / rows); tile += 1) {
-      if (!state.tiles.get(tile)?.applied) return null;
+    // A range not all read: the window refuses such a sort (`rowsRead`) and
+    // reads it first. Should one come here, its cells are still saved as the
+    // sort they are, never as plain cells (another member's cells typed
+    // before it would land on other records, sheet-reload6).
+    if (!this.rowsRead(sheet.id, r1, r2)) {
+      console.warn("[tiled] a sort of rows not all read, saved cell by cell", { sheet: sheet.id, r1, r2 });
+      this.noteSortSavedByCells(sheet.id, r1, c1, c2, order);
+      return null;
     }
-    for (const key of state.loose.keys()) if (inRange(key)) return null;
+    // Every tile of the range is read and in the model: a cell kept outside
+    // them (typed before its tile was read) is its tile's now, and compared
+    // as the tile holds it.
+    for (const key of [...state.loose.keys()]) if (inRange(key)) state.loose.delete(key);
+    // Every tile of the range read: the cell-by-cell save that takes the
+    // sort's place writes all of it, and says it is the sort. A sort noted
+    // and not yet saved goes first: this one follows it the same way, in the
+    // order they were made (an order sent ahead of the note's cells would be
+    // logged before it).
+    if (this.inFlight || this.rowSorts.length || this.sortNotes.length) {
+      this.noteSortSavedByCells(sheet.id, r1, c1, c2, order);
+      return null;
+    }
     // An edit waiting there: the tile already reads as it, the server does not.
     for (const edit of [...this.pending, ...this.touched]) {
-      if (edit.sheet === sheet.id && edit.row >= r1 && edit.row <= r2 && edit.col >= c1 && edit.col <= c2) return null;
+      if (edit.sheet === sheet.id && edit.row >= r1 && edit.row <= r2 && edit.col >= c1 && edit.col <= c2) {
+        this.noteSortSavedByCells(sheet.id, r1, c1, c2, order);
+        return null;
+      }
     }
     // The tiles' cells of the range, by source row, taken out.
     const previous = new Map<string, SpreadsheetCell>();
@@ -1500,6 +1875,19 @@ export class TiledSheets {
 
   /** Cell maps whose sort was taken (or refused): never taken twice. */
   private readonly takenSorts = new WeakSet<object>();
+  /** Sorts taken so far (`takeRowSort`): a poll whose reads straddle one
+   * drops them (`poll`). */
+  private sortsTaken = 0;
+  private sortsMade: { sheet: string; r1: number; r2: number; serial: number }[] = [];
+  /** Polls in a row that left tiles unread for a sort made meanwhile. */
+  private droppedPolls = 0;
+  /** A poll left tiles unread for a sort made while they were on their way:
+   * the window polls again soon (`POLL_SOON_MS`), not at its next 5 s tick,
+   * `FAST_REPOLLS` times in a row at most; then at its own pace. Nothing
+   * waits on them meanwhile: a cell another member wrote in the sorted rows
+   * reaches this window's save, which is refused over it and moves it with
+   * its record (`mergeSortRangeWrites`), and the poll after the save reads it. */
+  pollSoon = false;
 
   /** The server refused a sort's order: the tiles hold what they held before
    * it again, and every position of the range is compared (saved cell by
@@ -1507,6 +1895,8 @@ export class TiledSheets {
   private unsort(sort: QueuedRowSort): void {
     const state = this.sheets.get(sort.sheet.id);
     if (!state) return;
+    // Before any note waiting: those sorts were made while this order waited.
+    this.noteSortSavedByCells(sort.sheet.id, sort.r1, sort.c1, sort.c2, sort.order, true);
     state.bodyKeys = sort.previousBodyKeys;
     const { r1, c1, c2 } = sort;
     const r2 = r1 + sort.order.length - 1;
@@ -1818,6 +2208,8 @@ export class TiledSheets {
   async flush(): Promise<boolean> {
     while (this.inFlight) await this.inFlight;
     if (!this.pending.length && !this.touched.length && !this.rowSorts.length) return true;
+    // Positions from before another member's line edit: kept until moved.
+    if (this.movedLines) return false;
     const send = async (): Promise<boolean> => {
       // A sort goes first, as its order: the edits after it are of the
       // positions it made. Refused, the range is saved cell by cell.
@@ -1835,6 +2227,8 @@ export class TiledSheets {
           this.rowSorts.shift();
           const sentTouched = new Set<TiledCellEdit>(touched);
           this.touched = this.touched.filter((edit) => !sentTouched.has(edit));
+          // The sort's own revision (its calculation may write one after it).
+          this.movesSeen = Math.max(this.movesSeen, answer.revisions?.[0] ?? answer.revision);
           this.acceptAnswer(answer);
           this.failure = null;
           this.failureStatus = null;
@@ -1866,6 +2260,7 @@ export class TiledSheets {
       // 730,000-cell sheet: 0.3-0.5 s of encoding between each of its parts,
       
       let prepared: { count: number; bytes: Uint8Array<ArrayBuffer> } | null = null;
+      let sortRangeRefusals = 0;
       while (this.pending.length || this.touched.length) {
         const batch = this.pending.slice(0, EDITS_PER_SAVE);
         // The body cells go with the last part: the calculation reads them,
@@ -1876,16 +2271,41 @@ export class TiledSheets {
         // only overwritten by the next.
         const more = !touched.length && this.pending.length > batch.length;
         const areas = more || this.partsWritten.size === 0 ? undefined : [...this.partsWritten].map(([sheet, area]) => ({ sheet, ...area }));
+        // Every sort these cells save, in the order made (the server logs each).
+        const sortNotes = this.sortNotes.slice(0, ROW_SORTS_PER_SAVE);
+        if (sortNotes.length) {
+          const save = (this.sortSave ??= { ranges: [], seen: 0, notes: new WeakSet() });
+          for (const note of sortNotes) {
+            if (save.notes.has(note)) continue;
+            save.notes.add(note);
+            // New rows to check since the window's revision.
+            save.seen = 0;
+            const range = { sheet: note.sheet, r1: note.r1, r2: note.r1 + note.order.length - 1, c1: note.c1, c2: note.c2 };
+            if (!save.ranges.some((known) => known.sheet === range.sheet && known.r1 === range.r1 && known.r2 === range.r2 && known.c1 === range.c1 && known.c2 === range.c2)) {
+              save.ranges.push(range);
+            }
+          }
+        }
+        const sortSave = this.sortRangesUnknown ? null : this.sortSave;
         try {
           const rest = {
             format: "editor",
             touched,
             base_revision: this.revision,
+            ...(this.movesSeen > this.revision ? { moves_seen: this.movesSeen } : {}),
             ...(more ? { more } : {}),
             ...(areas ? { saved_areas: areas } : {}),
             // The values the save calculates are stamped on the tiles held
             // here only: the rest are read from the tiles when they are.
             ...(more ? {} : { resident: this.residentTiles() }),
+            // The sorts saved by these cells: logged as the sorts (the first part of their save).
+            // Two sorts merged into one save named only the first: cells typed before the
+            // second followed the first alone (sheet-reload6).
+            ...(sortNotes.length ? { row_sorts: sortNotes } : {}),
+            // The sorted ranges this save writes over: another member's cells
+            // written there since refuse it, not written over (sheet-reload7).
+            ...(sortSave ? { sort_ranges: sortSave.ranges.slice(-ROW_SORTS_PER_SAVE), ...(sortSave.seen > this.revision ? { writes_seen: sortSave.seen } : {}) } : {}),
+            ...(sortSave && sortRangeRefusals >= SORT_RANGE_REFUSALS ? { merge_range_writes: true } : {}),
           };
           const body = { ...rest, edits: batch };
           if (more || prepared) {
@@ -1919,6 +2339,13 @@ export class TiledSheets {
           const sentTouched = new Set<TiledCellEdit>(touched);
           this.pending = this.pending.filter((edit) => !sent.has(edit));
           this.touched = this.touched.filter((edit) => !sentTouched.has(edit));
+          if (sortNotes.length) this.sortNotes = this.sortNotes.filter((note) => !sortNotes.includes(note));
+          if (this.sortSave) {
+            // Checked up to this part: a later one is refused only over what came after it.
+            this.sortSave.seen = Math.max(this.sortSave.seen, answer.revision);
+            if (!more && !this.sortNotes.length) this.sortSave = null;
+          }
+          sortRangeRefusals = 0;
           if (more) this.notePartWritten(batch);
           else this.partsWritten.clear();
           // Only a save's last part is calculated.
@@ -1927,6 +2354,43 @@ export class TiledSheets {
           this.failureStatus = null;
           this.failureCode = null;
         } catch (error) {
+          // A server that does not take the sort's note (an API older than
+          // this page, during a release): the cells are saved without it at
+          // once, never left unsaved for it.
+          if (sortNotes.length && this.sortNotes[0] === sortNotes[0] && isApiRequestError(error) && (error.status === 422 || error.status === 400)) {
+            this.sortNotes = this.sortNotes.filter((note) => !sortNotes.includes(note));
+            prepared = null;
+            continue;
+          }
+          if (sortSave && !sortNotes.length && isApiRequestError(error) && (error.status === 422 || error.status === 400)) {
+            this.sortRangesUnknown = true;
+            prepared = null;
+            continue;
+          }
+          // Another member wrote cells of the sorted range since this window
+          // read them: refused before anything was written. Those cells move
+          // with their records into the edits, and the part goes again.
+          if (sortSave && isApiRequestError(error) && error.code === "workbook_sort_range_written" && sortRangeRefusals < SORT_RANGE_REFUSALS) {
+            sortRangeRefusals += 1;
+            const details = error.details as { writes?: unknown; revision?: unknown } | undefined;
+            const merged = await this.mergeSortRangeWrites(details?.writes, sortNotes).catch(() => false);
+            if (merged && typeof details?.revision === "number") {
+              sortSave.seen = Math.max(sortSave.seen, details.revision);
+              prepared = null;
+              continue;
+            }
+          }
+          // Another member's line edit since this window's revision: the
+          // cells stay pending, refused before anything was written, until
+          // the window moves them (no failure of the save: nothing is lost).
+          const moved = isApiRequestError(error) && error.code === "workbook_lines_moved"
+            ? serverLineMovesOf((error.details as Record<string, unknown> | undefined)?.line_edits)
+              .filter((move) => !this.ownRevisions.has(move.revision))
+            : [];
+          if (moved.length) {
+            this.noteLinesMoved(moved);
+            return false;
+          }
           // What landed stays landed (each part is one save); the rest stays
           // pending for the next flush.
           this.failure = error instanceof Error ? error.message : String(error);
@@ -1954,8 +2418,23 @@ export class TiledSheets {
    * own unsaved edits stay). False when too much changed to say (reload).
    */
   async poll(signal?: AbortSignal): Promise<boolean> {
-    if (this.inFlight || this.pending.length || this.rowSorts.length) return true;
+    if (this.movedLines || this.inFlight || this.pending.length || this.rowSorts.length) return true;
+    // The sorts taken so far, counted before the changes are asked for: a sort
+    // made while they are on their way straddles this poll as much as one made
+    // while its tiles are (sheet-reload8 busyformula2: the changes took 1.9 s
+    // under load, the sort was taken meanwhile and counted as before the poll,
+    // and the tiles, at the rows from before it, were taken: T5 and T6 on the
+    // records now at their old rows, written back there by the sort's merge).
+    const sorts = this.sortsTaken;
     const answer = await apiGet<ChangesAnswer>(`${base(this.pageId)}/changes?since=${this.revision}`, { signal });
+    // Another member moved lines: the tiles are read again with the page, by
+    // the window that moves what it holds with them (read here, its unsaved
+    // cells and its view stayed at the positions from before the edit).
+    const moved = serverLineMovesOf(answer.line_edits).filter((move) => move.revision > this.revision && !this.ownRevisions.has(move.revision));
+    if (moved.length) {
+      this.noteLinesMoved(moved);
+      return true;
+    }
     const stale = new Map<string, number[]>();
     if (answer.reload) {
       // Too much changed to list (a version restored): every resident tile
@@ -1976,20 +2455,57 @@ export class TiledSheets {
       if (!stale.has(sheetId)) stale.set(sheetId, []);
       stale.get(sheetId)!.push(tileIndex);
     }
-    try {
-      for (const [sheetId, tiles] of stale) {
-        for (let start = 0; start < tiles.length; start += TILES_PER_READ) {
-          await this.read(sheetId, tiles.slice(start, start + TILES_PER_READ), signal, true);
-        }
-      }
-    } catch (error) {
-      // Not read: asked again at the next poll.
+    const askAgain = () => {
       for (const [sheetId, tiles] of reread) {
         if (!this.rereadOwnTiles.has(sheetId)) this.rereadOwnTiles.set(sheetId, new Set());
         for (const tileIndex of tiles) this.rereadOwnTiles.get(sheetId)!.add(tileIndex);
       }
+    };
+    // Every tile read before any is taken: a sort made while they were on
+    // their way holds the model's records at other rows than these tiles name.
+    // Taken then (and the revision with them), another member's cell typed
+    // before the sort landed on the record now at its old row, and the sort's
+    // save, from that revision, was not refused over it (sheet-reload7,
+    // mergegreen1: T5 on K00007, typed on K03018). They are read again at the
+    // next poll, after the sort's save, which is refused over them and moves
+    // them with their records.
+    const answers: [string, EditorTilesAnswer][] = [];
+    try {
+      for (const [sheetId, tiles] of stale) {
+        for (let start = 0; start < tiles.length; start += TILES_PER_READ) {
+          answers.push([sheetId, await apiGet<EditorTilesAnswer>(
+            `${base(this.pageId)}/tiles?sheet=${encodeURIComponent(sheetId)}&tiles=${tiles.slice(start, start + TILES_PER_READ).join(",")}&format=editor`,
+            { signal },
+            this.readsBeforeMountKnown ? { beforeMountKnown: true } : undefined,
+          )]);
+        }
+      }
+    } catch (error) {
+      // Not read: asked again at the next poll.
+      askAgain();
       throw error;
     }
+    // The tiles of a sort's rows made meanwhile are left; the rest are taken.
+    const sortedMeanwhile = this.sortsMade.filter((made) => made.serial > sorts);
+    let left = false;
+    for (const [sheetId, read] of answers) {
+      const rows = this.sheets.get(sheetId)?.entry.tileRows ?? 1;
+      const hit = sortedMeanwhile.filter((made) => made.sheet === sheetId);
+      const kept = hit.length
+        ? read.tiles.filter((tile) => !hit.some((made) => tile.tile >= Math.floor(made.r1 / rows) && tile.tile <= Math.floor(made.r2 / rows)))
+        : read.tiles;
+      if (kept.length !== read.tiles.length) left = true;
+      if (kept.length) this.accept(sheetId, kept === read.tiles ? read : { ...read, tiles: kept }, true);
+    }
+    if (left) {
+      // The revision stays: the next poll lists them again.
+      askAgain();
+      this.droppedPolls += 1;
+      this.pollSoon = this.droppedPolls <= FAST_REPOLLS;
+      return true;
+    }
+    this.droppedPolls = 0;
+    this.pollSoon = false;
     this.revision = Math.max(this.revision, answer.revision);
     return true;
   }

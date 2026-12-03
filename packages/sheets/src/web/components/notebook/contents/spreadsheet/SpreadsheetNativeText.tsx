@@ -9,7 +9,7 @@ import { nativeTextAdvances, nativeTypographyGeneration, subscribeNativeTypograp
 import { officePrimaryFontFamily } from "@mrnote/core/web/components/office-ribbon/officeTypographyCatalog.ts";
 import { sheetZoomedFontSize } from "@mrnote/core/web/lib/css-zoom.ts";
 import { spreadsheetTextEngineEpoch } from "@mrnote/core/web/lib/spreadsheet/spreadsheet-text-engine.ts";
-import { nativeTextFontLead, resolveRelativePartFontSizes, type NativeTextPart } from "../../../../lib/spreadsheet/native-text-layout";
+import { nativeItalicRunGap, nativeTextFontLead, resolveRelativePartFontSizes, type NativeTextPart } from "../../../../lib/spreadsheet/native-text-layout";
 import { nativeTextPrinterDpi } from "@mrnote/core/web/lib/spreadsheet/native-typography.ts";
 import { OFFICE_ARABIC_STRETCH_FAMILY, officeArabicNaturalWidth, officeArabicStretchPieces, officeArabicStretchScale } from "../../../../lib/spreadsheet/office-arabic-stretch";
 
@@ -213,11 +213,13 @@ export function SpreadsheetNativeTextParts({parts:givenParts,style,dpi,scale=1}:
     const part=parts[index];
     const resolved=resolveSpreadsheetTextStyle({...style,...part.style},nativeTextFontLead(part),dpi);
     const start=offset;
+    // Windows Excel sets the next run a little after an italic one (nativeItalicRunGap).
+    const gap=nativeItalicRunGap(parts,index,resolved);
     if(index<parts.length-1){
       const advances=nativeTextAdvances(part.text,spreadsheetNativeFontCss(resolved),dpi,scale,"paint",start);
-      offset=advances.some(run=>run.advance===undefined)?0:offset+advances.reduce((total,run)=>total+(run.advance??0),0);
+      offset=advances.some(run=>run.advance===undefined)?0:offset+advances.reduce((total,run)=>total+(run.advance??0),0)+gap;
     }
-    children.push(<SpreadsheetNativeText key={index} text={part.text} style={resolved} dpi={dpi} scale={scale} advanceOffset={start} fontLeadingText={nativeTextFontLead(part)} partStyle={part.style}/>);
+    children.push(<SpreadsheetNativeText key={index} text={part.text} style={resolved} dpi={dpi} scale={scale} advanceOffset={start} fontLeadingText={nativeTextFontLead(part)} partStyle={gap>0?{...part.style,marginRight:gap*scale}:part.style}/>);
   }
   return <>{children}</>;
 }

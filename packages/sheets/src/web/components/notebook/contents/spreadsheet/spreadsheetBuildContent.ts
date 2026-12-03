@@ -95,8 +95,11 @@ function sheetInItsLoadedSpelling<S extends object>(out: S, live: SheetModel | u
   const morePivots = live.morePivots?.map(asLoadedSpelling);
   const conditionalFormats = asLoadedSpelling(live.conditionalFormats);
   const sortState = asLoadedSpelling(live.sortState);
+  const validations = asLoadedSpelling(live.validations);
   return {
     ...out,
+    ...(validations !== live.validations && (out as { validations?: unknown }).validations === live.validations
+      ? { validations } : {}),
     ...(pivot !== live.pivot ? { pivot } : {}),
     ...(morePivots?.some((item, index) => item !== live.morePivots?.[index]) ? { morePivots } : {}),
     ...(conditionalFormats !== live.conditionalFormats ? { conditionalFormats } : {}),

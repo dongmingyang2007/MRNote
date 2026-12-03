@@ -380,6 +380,10 @@ export function overlayPivotInput(
 ): WorkbookSheetInput {
   if (readyPlans.length === 0) return input;
   const getRawCell = input.getRawCell;
+  // A report's cells are the overlay's, not the sheet's: no stored extent
+  // bounds them (display-cache states one for the sheet's own cells).
+  const ownOptions = { ...(input.options ?? {}) };
+  delete ownOptions.storedExtent;
   return {
     ...input,
     getRawCell(row, col) {
@@ -397,7 +401,7 @@ export function overlayPivotInput(
       return getRawCell(row, col);
     },
     options: {
-      ...(input.options ?? {}),
+      ...ownOptions,
       resolvePivotData: readyPlans[0].plan.resolvePivotData,
     },
   };

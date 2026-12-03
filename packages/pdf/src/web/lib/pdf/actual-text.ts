@@ -323,7 +323,7 @@ export async function readActualTextFromBytes(
 ): Promise<Map<number, Map<number, string>>> {
   const out = new Map<number, Map<number, string>>();
   try {
-    const { loadPdfForInspection } = await import("./encrypted-guard");
+    const { loadPdfForInspection } = await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts");
     const doc = await loadPdfForInspection(bytes, { updateMetadata: false });
     if (!doc) return out;
     const count = doc.getPageCount();

@@ -7,7 +7,7 @@
  */
 import { useSyncExternalStore } from "react";
 
-import { productSurfaceOfHost, SURFACE_OVERRIDE_KEY, type ProductSurface } from "./product-surface";
+import { LOOPBACK_DEFAULT_SURFACE, productSurfaceOfHost, SURFACE_OVERRIDE_KEY, type ProductSurface } from "./product-surface";
 
 const subscribe = () => () => {};
 
@@ -24,9 +24,11 @@ export function readProductSurface(): ProductSurface {
   if (productSurfaceOfHost(host) === "office") return "office";
   if (!LOOPBACK_HOSTS.includes(host)) return "note";
   try {
-    return localStorage.getItem(SURFACE_OVERRIDE_KEY) === "office" ? "office" : "note";
+    const chosen = localStorage.getItem(SURFACE_OVERRIDE_KEY);
+    if (chosen === "office" || chosen === "note") return chosen;
+    return LOOPBACK_DEFAULT_SURFACE;
   } catch {
-    return "note";
+    return LOOPBACK_DEFAULT_SURFACE;
   }
 }
 

@@ -1,5 +1,27 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 
@@ -23,6 +45,7 @@ export interface AutomationTrigger {
   readonly type: string;
   readonly property_id?: string;
   readonly to?: unknown;
+   
   readonly op?: string;
   readonly value?: unknown;
   readonly every?: string;
@@ -39,6 +62,7 @@ export interface AutomationTrigger {
   readonly conditions?: FilterCondition[];
 }
 
+
 export interface Automation {
   readonly id: string;
   readonly kind: "automation" | "button";
@@ -51,7 +75,7 @@ export interface Automation {
   readonly last_error: string | null;
   readonly last_run_at: string | null;
   readonly scope_view_id?: string | null;
-
+   
   readonly attention?: { readonly option_gone: readonly OptionGone[] } | null;
 }
 
@@ -104,6 +128,7 @@ export function draftOf(automation: Automation | null): Draft {
   };
 }
 
+/** The trigger the server keeps (CONTRACTS 13 `/automations`): one trigger alone, or `any` / `all` of several. */
 /** The editor's marks: each action naming a gone option, what to tell the person there (until it is saved again). */
 function attentionOf(automation: Automation | null, t: T): Record<number, string> {
   const out: Record<number, string> = {};
@@ -162,7 +187,7 @@ export function describe(automation: Automation, t: T, viewName?: string | null)
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 
 function weekdayName(index: number, locale?: string): string {
-  // 2024-01-01 was a Monday (the server's weekday 0)
+  
   return new Date(Date.UTC(2024, 0, 1 + index)).toLocaleDateString(locale, { weekday: "long", timeZone: "UTC" });
 }
 
@@ -193,8 +218,8 @@ function TriggerEditor({ trigger, onChange, properties, people, t, locale, alone
             onChange={(event) => onChange({ type: "property_edited", property_id: event.target.value })}>
             {properties.map((prop) => <option key={prop.id} value={prop.id}>{prop.name}</option>)}
           </Select>
-          {/* kinds of "Property edited": any change, set to, empty, not empty, contains, starts with, and a
-              multi-valued property's value added or removed */}
+          {
+}
           <Select className={styles.input} aria-label={t("mrnoteWorkspace.workspace.auto.editKind")} data-testid="automation-trigger-kind"
             value={trigger.op ?? ("to" in trigger ? "set_to" : "any")}
             onChange={(event) => {
@@ -237,6 +262,7 @@ function TriggerEditor({ trigger, onChange, properties, people, t, locale, alone
         </div>
       ) : null}
       {trigger.type === "schedule" ? (
+        
         <div className={styles.row} data-testid="automation-schedule-bounds">
           <label className={styles.row}>
             <span>{t("mrnoteWorkspace.workspace.auto.startDate")}</span>
@@ -266,6 +292,8 @@ export interface AutomationsPanelProps {
   readonly locale?: string;
   /** Open an agent's own window (the host's window manager); absent, agents are listed without a way to open. */
   readonly onOpenAgent?: (agent: Agent) => void;
+  
+
 
   readonly properties?: readonly DatabaseProperty[] | null;
 }

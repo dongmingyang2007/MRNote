@@ -82,6 +82,10 @@ export function showFontNeeds(slides: readonly unknown[], extraStacks: readonly 
     let italic = false;
     for (const [key, value] of Object.entries(record)) {
       if (key === "fontFamily" || key === "symbolFont" || key === "eastAsianFontFamily") addFamilies(value, families);
+      else if (key === "scriptFaces" && value && typeof value === "object" && !Array.isArray(value)) {
+        // A run's (reading row 1053) or a table cell's (row 833) script faces.
+        for (const face of Object.values(value as Record<string, unknown>)) addFamilies(face, families);
+      }
       else if (key === "text" && typeof value === "string" && codePoints.size < MAX_CHARS) {
         for (const char of value) {
           const code = char.codePointAt(0)!;

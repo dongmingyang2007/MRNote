@@ -78,7 +78,7 @@ export function pasteDocumentChartWorksheet<Series extends WorksheetSeries>(
           continue;
         }
         const number = Number(value);
-        if (!Number.isFinite(number) || Math.abs(number) > 1e15) return null;
+        if (!Number.isFinite(number)) return null;
         nextSeries[column - 1].values[row - 1] = number;
       }
     }

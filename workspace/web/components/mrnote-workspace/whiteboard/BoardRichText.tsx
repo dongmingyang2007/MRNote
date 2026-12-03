@@ -1,5 +1,25 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 
 import { reconcileTextRunsAfterEdit, textEditDelta, textRunSlice } from "@/lib/presentation-point-runs";
@@ -133,11 +153,18 @@ export function BoardRichText(props: {
   const writingSession = useRef(0);
   const { onNeedHeight } = props;
 
-  // the runs from outside (the room, an undo, the ribbon) drawn, the caret kept where it was
+  // the runs from outside (the room, an undo, the ribbon) drawn, the caret kept where it was. Outside words are those
+  // that changed there: the board drawn again hands the same stored words in a new array, and taking them for news
+  
+  // input method's letters (they are drawn when the board next is, its composition over).
+  const stored = useRef<string | null>(null);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
     const next = mergeRuns(props.runs);
+    const key = JSON.stringify(next);
+    if (props.editing && (stored.current === key || composing.current)) return;
+    stored.current = key;
     // (being written: what the browser already shows is these runs -- nothing to draw)
     if (props.editing && JSON.stringify(next) === JSON.stringify(runsRef.current) && node.childNodes.length === next.length && presentationPreviewPlainText(node) === textRef.current) return;
     runsRef.current = next;

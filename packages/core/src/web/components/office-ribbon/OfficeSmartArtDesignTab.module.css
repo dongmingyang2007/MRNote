@@ -9,16 +9,19 @@
  */
 
 .createGroup {
-  min-width: 380px;
+  min-width: 0;
 }
 
 .createRow {
+  align-items: center;
   column-gap: 4px;
   display: grid;
-  /* Add Shape, Text Pane, Promote / Demote / Right to Left, Move Up / Down:
-     Office's Create Graphic order. */
-  grid-template-columns: 72px 72px minmax(112px, 1fr) minmax(88px, auto);
-  min-width: 360px;
+  /* Add Shape, Text Pane, Promote / Demote / Right to Left, Layout, Add
+     Bullet / Move Up / Move Down, Add Picture: Office's Create Graphic order.
+     One column each, as wide as what it holds, however many the layout has
+     (four fixed columns drew the fifth over the fourth). */
+  grid-auto-columns: minmax(72px, max-content);
+  grid-auto-flow: column;
 }
 
 .createHierarchyLane {

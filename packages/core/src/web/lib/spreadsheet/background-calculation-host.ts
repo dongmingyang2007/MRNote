@@ -121,8 +121,9 @@ function prepare(binding: BackgroundCalculationHostBinding): PreparedBinding | B
   if (resolverContext.options !== options) return { ok: false, reason: "missing-context" };
   // spillAnchors and isSpillTargetOccupied need no data of their own: the
   // worker derives both from the cells it holds and the covered cells the
-  // context names.
-  const supported = new Set(["usedRange", "resolveName", "resolveTableRef", "isRowHiddenByFilter", "isRowManuallyHidden", "isTextCell", "cellPicture", "cellPhonetic", "keptFormulaResult", "keptFormulaInputs", "isFormulaHidden", "legacyArrayExtent", "spillAnchors", "isSpillTargetOccupied", "whatIfTables", "columnWidth", "columnWidthIsDefault"]);
+  // context names. storedExtent neither: the runtime states it again from the
+  // snapshot's own cells.
+  const supported = new Set(["usedRange", "storedExtent", "resolveName", "resolveTableRef", "isRowHiddenByFilter", "isRowManuallyHidden", "isTextCell", "cellPicture", "cellPhonetic", "keptFormulaResult", "keptFormulaInputs", "isFormulaHidden", "legacyArrayExtent", "spillAnchors", "isSpillTargetOccupied", "whatIfTables", "columnWidth", "columnWidthIsDefault"]);
   if (Object.keys(options ?? {}).some((key) => !supported.has(key))) return { ok: false, reason: "unsupported-resolver" };
   const pairs = [
     [options?.resolveName, context.namedRanges], [options?.resolveTableRef, context.tables],

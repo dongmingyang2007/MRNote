@@ -71,28 +71,34 @@ let lastTypedAt = Number.NEGATIVE_INFINITY;
 let typingListening = false;
 /** The regions waiting for the typing to pause: woken by a shortcut. */
 const typingWaiters = new Set<() => void>();
+
+
+
+
+
+
+function noteTyping(event: Event): void {
+  if (event.type === "keydown") {
+    const keyboard = event as KeyboardEvent;
+    const key = keyboard.key;
+    // A shortcut (Cmd+B, Ctrl+I, Cmd+]) changes what the Ribbon shows:
+    // the regions waiting for the typing to pause are drawn now.
+    if ((keyboard.metaKey || keyboard.ctrlKey || keyboard.altKey) && key.length >= 1 && !["Meta", "Control", "Alt", "Shift"].includes(key)) {
+      lastTypedAt = Number.NEGATIVE_INFINITY;
+      for (const wake of [...typingWaiters]) wake();
+      return;
+    }
+    const typed = key.length === 1 || key === "Backspace" || key === "Delete" || key === "Enter" || key === "Process";
+    if (!typed) return;
+  }
+  lastTypedAt = performance.now();
+}
 function listenForTyping(): void {
   if (typingListening || typeof window === "undefined") return;
   typingListening = true;
-  const note = (event: Event) => {
-    if (event.type === "keydown") {
-      const keyboard = event as KeyboardEvent;
-      const key = keyboard.key;
-      // A shortcut (Cmd+B, Ctrl+I, Cmd+]) changes what the Ribbon shows:
-      // the regions waiting for the typing to pause are drawn now.
-      if ((keyboard.metaKey || keyboard.ctrlKey || keyboard.altKey) && key.length >= 1 && !["Meta", "Control", "Alt", "Shift"].includes(key)) {
-        lastTypedAt = Number.NEGATIVE_INFINITY;
-        for (const wake of [...typingWaiters]) wake();
-        return;
-      }
-      const typed = key.length === 1 || key === "Backspace" || key === "Delete" || key === "Enter" || key === "Process";
-      if (!typed) return;
-    }
-    lastTypedAt = performance.now();
-  };
-  window.addEventListener("keydown", note, true);
-  window.addEventListener("beforeinput", note, true);
-  window.addEventListener("compositionupdate", note, true);
+  window.addEventListener("keydown", noteTyping, true);
+  window.addEventListener("beforeinput", noteTyping, true);
+  window.addEventListener("compositionupdate", noteTyping, true);
 }
 /** How long until the typing has paused (0 when it has). */
 function typingQuietIn(): number {

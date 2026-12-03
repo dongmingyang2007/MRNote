@@ -472,6 +472,26 @@ img.ProseMirror-separator {
   vertical-align: top;
 }
 
+/* A picture the document names by a web address (lib/document-web-pictures):
+   the box Word draws for a picture it cannot show, as the export writes it --
+   a light grey border and, at its top left, a small picture crossed out, at
+   their own size in any frame (the picture itself is plain white). */
+.note-editor-image-resizable[data-web-picture] > img {
+  outline: 1px solid #bfbfbf;
+  outline-offset: -1px;
+  background: #fff;
+}
+.note-editor-image-resizable[data-web-picture]::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  background: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Crect x='0.5' y='0.5' width='15' height='15' fill='%23fff' stroke='%23808080'/%3E%3Cpath d='M4 4 12 12M12 4 4 12' stroke='%23c00' stroke-width='2'/%3E%3C/svg%3E") no-repeat;
+}
+
  
 .note-editor-image-resizable[data-picture-layout-room]:not([data-float]) {
   margin: calc(var(--picture-room-top, 0px) + var(--picture-line-extra, 0px))
@@ -567,6 +587,12 @@ img.ProseMirror-separator {
    12px below the picture. Word has no such distance. */
 .note-editor-content .note-editor-image-resizable[data-inline-picture="true"] > img {
   margin: 0;
+}
+
+ 
+.note-editor-content .note-editor-image-resizable[data-picture-float-css] > img {
+  margin: 0;
+  border-radius: 0;
 }
 
 /* An In Line with Text picture on an EXACT line: Word sets the line at its
@@ -1388,7 +1414,7 @@ body.note-editor-object-moving * {
    paragraph it joins in the views that hide deletions (sectionMarkParagraph.ts,
    corpus R380-D02). One literal label the line engine measures as it does a
    list marker's. */
-.ProseMirror:is([data-track-changes-markup-filter="none"], [data-track-changes-markup-filter="simple"], [data-track-changes-markup-filter="insertions"]) [data-tc-final-join-lead]::before {
+.ProseMirror:is([data-track-changes-markup-filter="none"], [data-track-changes-markup-filter="simple"], [data-track-changes-markup-filter="insertions"], [data-track-changes-markup-filter="markupTypesOff"], [data-track-changes-markup-filter="formatting"]) [data-tc-final-join-lead]::before {
   content: var(--tc-join-lead, "");
   display: inline-block;
   white-space: pre;
@@ -1402,7 +1428,9 @@ body.note-editor-object-moving * {
    views that hide deletions: nothing of it is left (sectionMarkParagraph.ts). */
 .ProseMirror[data-track-changes-markup-filter="none"] [data-tc-final-gone="true"],
 .ProseMirror[data-track-changes-markup-filter="simple"] [data-tc-final-gone="true"],
-.ProseMirror[data-track-changes-markup-filter="insertions"] [data-tc-final-gone="true"] {
+.ProseMirror[data-track-changes-markup-filter="insertions"] [data-tc-final-gone="true"],
+.ProseMirror[data-track-changes-markup-filter="markupTypesOff"] [data-tc-final-gone="true"],
+.ProseMirror[data-track-changes-markup-filter="formatting"] [data-tc-final-gone="true"] {
   height: 0 !important;
   min-height: 0 !important;
   margin-top: 0 !important;
@@ -1420,7 +1448,7 @@ body.note-editor-object-moving * {
    "Control/use of income" row stood 22.5 pt tall, its last row went to the
    next page). Collapsed, not removed: the row keeps its box (a 0 px row the
    pages measure) and the table its columns. */
-.ProseMirror:is([data-track-changes-markup-filter="none"], [data-track-changes-markup-filter="simple"], [data-track-changes-markup-filter="insertions"]) tr[data-track-row-deletion="true"] {
+.ProseMirror:is([data-track-changes-markup-filter="none"], [data-track-changes-markup-filter="simple"], [data-track-changes-markup-filter="insertions"], [data-track-changes-markup-filter="markupTypesOff"], [data-track-changes-markup-filter="formatting"]) tr[data-track-row-deletion="true"] {
   visibility: collapse;
 }
 
@@ -1914,6 +1942,24 @@ body.note-editor-object-moving * {
 .ProseMirror [data-contextual-spacing-after-suppressed="true"] {
   margin-bottom: 0 !important;
 }
+/* Word's zero line (w:line="0" with the auto rule, reading 445): the
+   paragraph's lines take no height, every run's line box included, and its
+   text is drawn only where the paragraph has space before or after (Windows
+   Word 16, rr/synth/zeroline; corpus R533-D55). */
+.ProseMirror :is(p, h1, h2, h3, h4, h5, h6)[data-line-height="0"],
+.ProseMirror :is(p, h1, h2, h3, h4, h5, h6)[data-line-height="0"] * {
+  line-height: 0 !important;
+}
+/* Every box at the line's top: zero-height boxes of different faces and
+   sizes left on the baseline each stand at their own face's middle, and the
+   line spanning them was 12.75 pt (R533-D55's 30 pt words beside the 11 pt
+   paragraph mark). */
+.ProseMirror :is(p, h1, h2, h3, h4, h5, h6)[data-line-height="0"] * {
+  vertical-align: top !important;
+}
+.ProseMirror :is(p, h1, h2, h3, h4, h5, h6)[data-line-zero-unpainted="true"] {
+  visibility: hidden;
+}
 .paged-edit-seam__number {
   position: absolute;
   inset-inline: 0;
@@ -2090,6 +2136,19 @@ body.note-editor-object-moving * {
 .note-editor-content-columns[data-editor-initial-settling="true"]:not([data-editor-settle-shown]) > .sheet-footnote-overlay,
 .note-editor-content-columns[data-editor-initial-settling="true"]:not([data-editor-settle-shown]) > .sheet-band-edit-layer {
   visibility: hidden;
+}
+/* An import's editable first pages stay shown while they settle: the author
+   types in them at once (pageLedgerExtension pagesHiddenForInitialSettle; the
+   layer is marked only with importEditableFirstPagesEnabled). */
+.local-file-preview-layer[data-first-pages-editable] .note-editor-content:not(.sheet-band-story)[data-pagination-initial-settling="true"]:not([data-pagination-settle-shown]) > *,
+.local-file-preview-layer[data-first-pages-editable] .note-editor-content-columns[data-editor-initial-settling="true"]:not([data-editor-settle-shown]) > .sheet-band-overlay,
+.local-file-preview-layer[data-first-pages-editable] .note-editor-content-columns[data-editor-initial-settling="true"]:not([data-editor-settle-shown]) > .sheet-paper-underlay,
+.local-file-preview-layer[data-first-pages-editable] .note-editor-content-columns[data-editor-initial-settling="true"]:not([data-editor-settle-shown]) > .sheet-footnote-overlay,
+.local-file-preview-layer[data-first-pages-editable] .note-editor-content-columns[data-editor-initial-settling="true"]:not([data-editor-settle-shown]) > .sheet-band-edit-layer {
+  visibility: visible;
+}
+.local-file-preview-layer[data-first-pages-editable] .note-editor-content:not(.sheet-band-story)[data-pagination-initial-settling="true"]::before {
+  display: none;
 }
 .note-editor-content:not(.sheet-band-story)[data-pagination-initial-settling="true"]::before {
   content: "";
@@ -5572,6 +5631,52 @@ br[data-docx-break-run-marks] {
   -webkit-mask: none;
   mask: none;
 }
+/* WebKit, the caret at the end of a paragraph that ends in spaces: its mark
+   is drawn after the spaces (formattingMarksExtension withPilcrowCaretHang),
+   out of the flow so the line and the page stay as with the mark before
+   them. An absolute box stands at the top of its line, not on its baseline,
+   so the glyph is set on a line of the paragraph's own height inside it:
+   its baseline then falls where the baseline of a line of the paragraph's
+   font does, as the widget in the flow puts it. A paragraph whose leaves own
+   the line height (data-document-auto-intermediates) gives every other span
+   line height 0; there the glyph takes the paragraph's Word line height.
+   The bent arrow is drawn after an empty run of that line (the glyph would
+   be the arrow's font form), its foot 0.15em above the baseline as below.
+   The separator image ProseMirror adds after a trailing widget stays out of
+   the flow with it. */
+.note-editor-content [data-document-auto-intermediates="true"] > .mrnote-formatting-mark--caret-hang::before {
+  line-height: var(--document-auto-line-height, normal);
+}
+.note-editor-content .mrnote-formatting-mark--caret-hang[data-mark-glyph="\21B5"]::before {
+  content: "\200B";
+  position: static;
+  width: auto;
+  height: auto;
+  background: none;
+  -webkit-mask: none;
+  mask: none;
+}
+.note-editor-content .mrnote-formatting-mark--caret-hang[data-mark-glyph="\21B5"]::after {
+  content: "";
+  display: inline-block;
+  width: 0.575em;
+  height: 0.5em;
+  vertical-align: 0.15em;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 50'%3E%3Cpath d='M55.25 0V28H6M24.5 8L4.4 28L24.5 48' fill='none' stroke='%23000' stroke-width='5.5'/%3E%3C/svg%3E")
+    no-repeat 0 0 / 100% 100%;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 50'%3E%3Cpath d='M55.25 0V28H6M24.5 8L4.4 28L24.5 48' fill='none' stroke='%23000' stroke-width='5.5'/%3E%3C/svg%3E")
+    no-repeat 0 0 / 100% 100%;
+}
+.note-editor-content .mrnote-formatting-mark--caret-hang ~ img.ProseMirror-separator {
+  position: absolute !important;
+}
+@media print {
+  .note-editor-content .mrnote-formatting-mark--caret-hang::after {
+    display: none !important;
+    content: none !important;
+  }
+}
 /* Tab / space inline decorations: overlay the glyph centered over the character
    with an absolutely-positioned pseudo-element so the line metrics never shift. */
 .note-editor-content .mrnote-formatting-mark--tab,
@@ -6094,9 +6199,17 @@ br[data-docx-break-run-marks] {
 /* DOCX pictures carry exact layout geometry.  Generic note-image decoration
    (24px vertical margin + rounded corners) is not present in Word and compounds
    into page-count drift in image-heavy documents.  The marker is additive, so
-   pasted/user-created images keep the existing responsive decorated style. */
+   pasted/user-created images keep the existing responsive decorated style,
+   unless docs-word-pictures (lib/text-engine/flags) is on: then every
+   picture of a paged document stands on its line at its size, as Word sets
+   it. Only the block margins: an aligned picture keeps its side margins, and
+   a picture made here keeps its rounded corners (a design of the templates;
+   the export is to state them, not the page to drop them). */
+.note-editor-content img[data-office-image="true"],
+[data-docs-word-pictures="true"] .note-editor-content > article[data-page-sheet] img:not(.ProseMirror-separator) {
+  margin-block: 0;
+}
 .note-editor-content img[data-office-image="true"] {
-  margin: 0;
   border-radius: 0;
 }
 
@@ -6830,6 +6943,14 @@ br[data-docx-break-run-marks] {
   margin-block: calc(-1 * max(0px, var(--doc-grid-pitch, 0px) * 1000 - var(--word-math-grid-past-one) * 1000));
   height: calc(var(--word-math-ascent) + var(--word-math-descent));
   vertical-align: baseline;
+}
+
+/* An Equation 3.x / MathType object read as math (docx reading 479): Word's
+   box for the object's preview, its width too (wordMathMetrics
+   OLE_MATH_BOX_ATTR); the formula stands centred in it. */
+.inline-math-preview[data-ole-math-box] {
+  width: var(--ole-math-width);
+  justify-content: center;
 }
 
 .inline-math-preview[data-word-math-box]::before {
@@ -8657,8 +8778,7 @@ a.ai-panel-source-pill:focus-visible {
   overflow-y: auto;
 }
 
-/*
-   the selection action menu. */
+ 
 .ai-selection-custom {
   display: flex;
   align-items: center;
@@ -10735,6 +10855,76 @@ body[data-copilot-stack-front="true"] .code-inline-copilot:has([data-copilot-dra
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* Word's Reviewing pane summary: the visible revisions and comments, by kind. */
+.track-changes-panel-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 6px;
+  font-size: 12px;
+  color: var(--office-dialog-ink, #1a1a2e);
+}
+.track-changes-panel-summary-total {
+  font-weight: 600;
+}
+.track-changes-panel-summary-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--office-dialog-muted, #4b5563);
+}
+.track-changes-panel-summary-kinds > div {
+  display: inline-flex;
+  gap: 4px;
+}
+.track-changes-panel-summary-kinds dt,
+.track-changes-panel-summary-kinds dd {
+  margin: 0;
+}
+.track-changes-panel-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.track-changes-panel-group {
+  list-style: none;
+}
+.track-changes-panel-group-header {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--office-dialog-ink, #1a1a2e);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.track-changes-panel-group-header[aria-expanded="false"] {
+  color: var(--office-dialog-muted, #4b5563);
+}
+
+/* The shared reviewer filter (Show Markup > Specific People), first in the row. */
+.track-changes-panel-reviewers {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  border: 1px solid var(--office-dialog-divider, #e2e8f0);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--office-dialog-ink, #1a1a2e);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
 .track-changes-panel-body {
   flex: 1;
   overflow-y: auto;
@@ -12469,6 +12659,23 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
   :is(td, th)[data-table-style-bg]:not([data-cell-bg]) {
   background-color: var(--document-table-style-bg);
 }
+/* A table's own shading (`w:tblPr/w:shd`) is painted on the table only when
+   it has cell spacing, and Word shows it only in that spacing ([MS-OE376]
+   2.4.34): a cell with no fill of its own or from its style stays the page. */
+.note-editor-content
+  table[data-table-shading][data-table-cell-spacing-px]
+  :is(td, th):not([data-cell-bg]):not([data-table-style-bg]),
+.paged-fragment
+  table[data-table-shading][data-table-cell-spacing-px]
+  :is(td, th):not([data-cell-bg]):not([data-table-style-bg]),
+.paged-fragment__inner
+  table[data-table-shading][data-table-cell-spacing-px]
+  :is(td, th):not([data-cell-bg]):not([data-table-style-bg]),
+.paged-measured-flow
+  table[data-table-shading][data-table-cell-spacing-px]
+  :is(td, th):not([data-cell-bg]):not([data-table-style-bg]) {
+  background-color: var(--doc-page-background, #ffffff);
+}
 /* The same style layer's run properties (`w:rPr/w:color`, `w:b`): the cell
    text inherits them; a run's own colour or weight still wins. Measured flows
    carry them too, since weight changes line breaks. */
@@ -12779,15 +12986,17 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 }
 
 /* From template: TOC 2 and 3 step in by two and four characters (Word's
-   `w:leftChars="200"` / "400"); deeper levels keep stepping. */
-.note-editor-content .note-editor-toc__item--level-2 { padding-left: 2em; }
-.note-editor-content .note-editor-toc__item--level-3 { padding-left: 4em; }
-.note-editor-content .note-editor-toc__item--level-4 { padding-left: 6em; }
-.note-editor-content .note-editor-toc__item--level-5 { padding-left: 8em; }
-.note-editor-content .note-editor-toc__item--level-6 { padding-left: 10em; }
-.note-editor-content .note-editor-toc__item--level-7 { padding-left: 12em; }
-.note-editor-content .note-editor-toc__item--level-8 { padding-left: 14em; }
-.note-editor-content .note-editor-toc__item--level-9 { padding-left: 16em; }
+   `w:leftChars="200"` / "400"); deeper levels keep stepping. Every format's
+   level indent is on the row's start side: Word's w:left is the right of a
+   right-to-left (w:bidi) row (R297-D05). */
+.note-editor-content .note-editor-toc__item--level-2 { padding-inline-start: 2em; }
+.note-editor-content .note-editor-toc__item--level-3 { padding-inline-start: 4em; }
+.note-editor-content .note-editor-toc__item--level-4 { padding-inline-start: 6em; }
+.note-editor-content .note-editor-toc__item--level-5 { padding-inline-start: 8em; }
+.note-editor-content .note-editor-toc__item--level-6 { padding-inline-start: 10em; }
+.note-editor-content .note-editor-toc__item--level-7 { padding-inline-start: 12em; }
+.note-editor-content .note-editor-toc__item--level-8 { padding-inline-start: 14em; }
+.note-editor-content .note-editor-toc__item--level-9 { padding-inline-start: 16em; }
 
 /* The entry flows as a paragraph's words do: it wraps at the margins (no
    hanging indent, Word's TOC paragraph has none) and ends in the right tab,
@@ -12853,9 +13062,17 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
   white-space: nowrap;
 }
 
-/* The tab and the page number never part across a line. */
+/* The tab and the page number never part across a line. They are also a
+   direction run of their own, as Word's tab is a segment separator (UAX #9
+   S): Arabic words in a left-to-right row otherwise took the leader and the
+   number into their right-to-left run (the number after an Arabic letter is
+   an Arabic number, the leader between them a neutral), the run drew the
+   words last, and the leader's width moved the words it is measured from --
+   every layoutTocLeaders pass flipped the row between one line and two
+   (565 / 615 px), and a reopened page kept whichever pass came last. */
 .note-editor-content .note-editor-toc__tail {
   white-space: nowrap;
+  unicode-bidi: isolate;
 }
 
 /* Web Layout has no pages: Word's \z (every table this editor writes, and
@@ -12937,43 +13154,43 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 .note-editor-content .note-editor-toc[data-toc-format="classic"] .note-editor-toc__item--level-2 {
   margin-top: 12pt;
   margin-bottom: 0;
-  padding-left: 0;
+  padding-inline-start: 0;
   font-size: 10pt;
   font-weight: 700;
 }
 .note-editor-content .note-editor-toc[data-toc-format="classic"] .note-editor-toc__item--level-3 {
   margin-bottom: 0;
-  padding-left: 11pt;
+  padding-inline-start: 11pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="classic"] .note-editor-toc__item--level-4 {
   margin-bottom: 0;
-  padding-left: 22pt;
+  padding-inline-start: 22pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="classic"] .note-editor-toc__item--level-5 {
   margin-bottom: 0;
-  padding-left: 33pt;
+  padding-inline-start: 33pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="classic"] .note-editor-toc__item--level-6 {
   margin-bottom: 0;
-  padding-left: 44pt;
+  padding-inline-start: 44pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="classic"] .note-editor-toc__item--level-7 {
   margin-bottom: 0;
-  padding-left: 55pt;
+  padding-inline-start: 55pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="classic"] .note-editor-toc__item--level-8 {
   margin-bottom: 0;
-  padding-left: 66pt;
+  padding-inline-start: 66pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="classic"] .note-editor-toc__item--level-9 {
   margin-bottom: 0;
-  padding-left: 77pt;
+  padding-inline-start: 77pt;
   font-size: 10pt;
 }
 
@@ -12989,42 +13206,42 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 .note-editor-content .note-editor-toc[data-toc-format="distinctive"] .note-editor-toc__item--level-2 {
   margin-top: 6pt;
   margin-bottom: 0;
-  padding-left: 11pt;
+  padding-inline-start: 11pt;
   font-weight: 700;
 }
 .note-editor-content .note-editor-toc[data-toc-format="distinctive"] .note-editor-toc__item--level-3 {
   margin-bottom: 0;
-  padding-left: 22pt;
+  padding-inline-start: 22pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="distinctive"] .note-editor-toc__item--level-4 {
   margin-bottom: 0;
-  padding-left: 33pt;
+  padding-inline-start: 33pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="distinctive"] .note-editor-toc__item--level-5 {
   margin-bottom: 0;
-  padding-left: 44pt;
+  padding-inline-start: 44pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="distinctive"] .note-editor-toc__item--level-6 {
   margin-bottom: 0;
-  padding-left: 55pt;
+  padding-inline-start: 55pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="distinctive"] .note-editor-toc__item--level-7 {
   margin-bottom: 0;
-  padding-left: 66pt;
+  padding-inline-start: 66pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="distinctive"] .note-editor-toc__item--level-8 {
   margin-bottom: 0;
-  padding-left: 77pt;
+  padding-inline-start: 77pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="distinctive"] .note-editor-toc__item--level-9 {
   margin-bottom: 0;
-  padding-left: 88pt;
+  padding-inline-start: 88pt;
   font-size: 10pt;
 }
 
@@ -13039,38 +13256,38 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 }
 .note-editor-content .note-editor-toc[data-toc-format="fancy"] .note-editor-toc__item--level-2 {
   margin-bottom: 0;
-  padding-left: 0;
+  padding-inline-start: 0;
   font-weight: 700;
   font-variant-caps: small-caps;
 }
 .note-editor-content .note-editor-toc[data-toc-format="fancy"] .note-editor-toc__item--level-3 {
   margin-bottom: 0;
-  padding-left: 0;
+  padding-inline-start: 0;
   font-variant-caps: small-caps;
 }
 .note-editor-content .note-editor-toc[data-toc-format="fancy"] .note-editor-toc__item--level-4 {
   margin-bottom: 0;
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 .note-editor-content .note-editor-toc[data-toc-format="fancy"] .note-editor-toc__item--level-5 {
   margin-bottom: 0;
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 .note-editor-content .note-editor-toc[data-toc-format="fancy"] .note-editor-toc__item--level-6 {
   margin-bottom: 0;
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 .note-editor-content .note-editor-toc[data-toc-format="fancy"] .note-editor-toc__item--level-7 {
   margin-bottom: 0;
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 .note-editor-content .note-editor-toc[data-toc-format="fancy"] .note-editor-toc__item--level-8 {
   margin-bottom: 0;
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 .note-editor-content .note-editor-toc[data-toc-format="fancy"] .note-editor-toc__item--level-9 {
   margin-bottom: 0;
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 
 /* Modern: every entry centred, 6pt above and below, a double rule between
@@ -13086,50 +13303,50 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 .note-editor-content .note-editor-toc[data-toc-format="modern"] .note-editor-toc__item--level-2 {
   margin-top: 6pt;
   margin-bottom: 6pt;
-  padding-left: 0;
+  padding-inline-start: 0;
   font-size: 10pt;
   font-style: italic;
 }
 .note-editor-content .note-editor-toc[data-toc-format="modern"] .note-editor-toc__item--level-3 {
   margin-top: 6pt;
   margin-bottom: 6pt;
-  padding-left: 11pt;
+  padding-inline-start: 11pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="modern"] .note-editor-toc__item--level-4 {
   margin-top: 6pt;
   margin-bottom: 6pt;
-  padding-left: 22pt;
+  padding-inline-start: 22pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="modern"] .note-editor-toc__item--level-5 {
   margin-top: 6pt;
   margin-bottom: 6pt;
-  padding-left: 33pt;
+  padding-inline-start: 33pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="modern"] .note-editor-toc__item--level-6 {
   margin-top: 6pt;
   margin-bottom: 6pt;
-  padding-left: 44pt;
+  padding-inline-start: 44pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="modern"] .note-editor-toc__item--level-7 {
   margin-top: 6pt;
   margin-bottom: 6pt;
-  padding-left: 55pt;
+  padding-inline-start: 55pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="modern"] .note-editor-toc__item--level-8 {
   margin-top: 6pt;
   margin-bottom: 6pt;
-  padding-left: 66pt;
+  padding-inline-start: 66pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="modern"] .note-editor-toc__item--level-9 {
   margin-top: 6pt;
   margin-bottom: 6pt;
-  padding-left: 77pt;
+  padding-inline-start: 77pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="modern"] .note-editor-toc__item + .note-editor-toc__item {
@@ -13150,44 +13367,44 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 }
 .note-editor-content .note-editor-toc[data-toc-format="formal"] .note-editor-toc__item--level-2 {
   margin-bottom: 0;
-  padding-left: 11pt;
+  padding-inline-start: 11pt;
   font-size: 10pt;
   font-variant-caps: small-caps;
 }
 .note-editor-content .note-editor-toc[data-toc-format="formal"] .note-editor-toc__item--level-3 {
   margin-bottom: 0;
-  padding-left: 22pt;
+  padding-inline-start: 22pt;
   font-size: 10pt;
   font-style: italic;
 }
 .note-editor-content .note-editor-toc[data-toc-format="formal"] .note-editor-toc__item--level-4 {
   margin-bottom: 0;
-  padding-left: 33pt;
+  padding-inline-start: 33pt;
   font-size: 9pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="formal"] .note-editor-toc__item--level-5 {
   margin-bottom: 0;
-  padding-left: 44pt;
+  padding-inline-start: 44pt;
   font-size: 9pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="formal"] .note-editor-toc__item--level-6 {
   margin-bottom: 0;
-  padding-left: 55pt;
+  padding-inline-start: 55pt;
   font-size: 9pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="formal"] .note-editor-toc__item--level-7 {
   margin-bottom: 0;
-  padding-left: 66pt;
+  padding-inline-start: 66pt;
   font-size: 9pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="formal"] .note-editor-toc__item--level-8 {
   margin-bottom: 0;
-  padding-left: 77pt;
+  padding-inline-start: 77pt;
   font-size: 9pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="formal"] .note-editor-toc__item--level-9 {
   margin-bottom: 0;
-  padding-left: 88pt;
+  padding-inline-start: 88pt;
   font-size: 9pt;
 }
 
@@ -13202,43 +13419,43 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 .note-editor-content .note-editor-toc[data-toc-format="simple"] .note-editor-toc__item--level-2 {
   margin-top: 6pt;
   margin-bottom: 0;
-  padding-left: 11pt;
+  padding-inline-start: 11pt;
   font-size: 10pt;
   font-style: italic;
 }
 .note-editor-content .note-editor-toc[data-toc-format="simple"] .note-editor-toc__item--level-3 {
   margin-bottom: 0;
-  padding-left: 22pt;
+  padding-inline-start: 22pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="simple"] .note-editor-toc__item--level-4 {
   margin-bottom: 0;
-  padding-left: 33pt;
+  padding-inline-start: 33pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="simple"] .note-editor-toc__item--level-5 {
   margin-bottom: 0;
-  padding-left: 44pt;
+  padding-inline-start: 44pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="simple"] .note-editor-toc__item--level-6 {
   margin-bottom: 0;
-  padding-left: 55pt;
+  padding-inline-start: 55pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="simple"] .note-editor-toc__item--level-7 {
   margin-bottom: 0;
-  padding-left: 66pt;
+  padding-inline-start: 66pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="simple"] .note-editor-toc__item--level-8 {
   margin-bottom: 0;
-  padding-left: 77pt;
+  padding-inline-start: 77pt;
   font-size: 10pt;
 }
 .note-editor-content .note-editor-toc[data-toc-format="simple"] .note-editor-toc__item--level-9 {
   margin-bottom: 0;
-  padding-left: 88pt;
+  padding-inline-start: 88pt;
   font-size: 10pt;
 }
 
@@ -13259,16 +13476,16 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
   line-height: 1.17;
 }
 .note-editor-content .note-editor-toc[data-toc-format="gallery"] .note-editor-toc__item--level-1 {
-  padding-left: 0;
+  padding-inline-start: 0;
   font-size: 12pt;
   font-weight: 700;
 }
 .note-editor-content .note-editor-toc[data-toc-format="gallery"] .note-editor-toc__item--level-2 {
-  padding-left: 10.8pt;
+  padding-inline-start: 10.8pt;
   font-style: italic;
 }
 .note-editor-content .note-editor-toc[data-toc-format="gallery"] .note-editor-toc__item--level-3 {
-  padding-left: 22.3pt;
+  padding-inline-start: 22.3pt;
 }
 
 /* ============================================================
@@ -13406,6 +13623,10 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 .note-editor-content[data-track-changes-markup-filter="simple"]
   .mrnote-tc-object-deletion,
 .note-editor-content[data-track-changes-markup-filter="none"]
+  .mrnote-tc-object-deletion,
+.note-editor-content[data-track-changes-markup-filter="markupTypesOff"]
+  .mrnote-tc-deletion,
+.note-editor-content[data-track-changes-markup-filter="markupTypesOff"]
   .mrnote-tc-object-deletion {
   display: none;
 }
@@ -13423,6 +13644,10 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 .note-editor-content[data-track-changes-markup-filter="none"]
   .mrnote-tc-object-insertion,
 .note-editor-content[data-track-changes-markup-filter="formatting"]
+  .mrnote-tc-object-insertion,
+.note-editor-content[data-track-changes-markup-filter="markupTypesOff"]
+  .mrnote-tc-insertion,
+.note-editor-content[data-track-changes-markup-filter="markupTypesOff"]
   .mrnote-tc-object-insertion {
   color: inherit;
   text-decoration: none;
@@ -13435,6 +13660,8 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 .note-editor-content[data-track-changes-markup-filter="none"]
   .mrnote-tc-object-insertion::after,
 .note-editor-content[data-track-changes-markup-filter="formatting"]
+  .mrnote-tc-object-insertion::after,
+.note-editor-content[data-track-changes-markup-filter="markupTypesOff"]
   .mrnote-tc-object-insertion::after {
   content: none;
 }
@@ -13454,7 +13681,9 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 .note-editor-content[data-track-changes-markup-filter="simple"]
   [data-track-paragraph-formatting],
 .note-editor-content[data-track-changes-markup-filter="none"]
-  [data-track-paragraph-formatting] {
+  [data-track-paragraph-formatting],
+.note-editor-content:is([data-track-changes-markup-filter="insertionsAndDeletions"], [data-track-changes-markup-filter="markupTypesOff"])
+  :is(.mrnote-tc-formatting, [data-track-paragraph-formatting]) {
   background: transparent;
   box-shadow: none;
 }
@@ -14882,6 +15111,21 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
 .note-editor-content .mrnote-content-control-checkbox-glyph {
   font-size: 0;
   color: transparent;
+}
+
+/* The box's line is its character's, as Word lays it: the cached character
+   keeps its own size (unpainted) and so its run's line box, and the widget
+   is drawn over it, taking no room of its own. Drawn as an inline-block of
+   its own height on the baseline, the widget stood below the line and every
+   check-box line grew (Windows Word 16, rr/synth/gothbox: 10 pt Arial with
+   an MS Gothic box 12.99 pt a line, 15.25 pt here; corpus R535-D56's
+   dissemination list, a page later than Word). `data-docs-checkbox-overlay-off`
+   on the root (A/B): the older layout. */
+:root:not([data-docs-checkbox-overlay-off]) .note-editor-content .mrnote-content-control-checkbox {
+  position: absolute;
+}
+:root:not([data-docs-checkbox-overlay-off]) .note-editor-content .mrnote-content-control-checkbox-glyph {
+  font-size: inherit;
 }
 
 .note-editor-content .mrnote-content-control-checkbox:hover:not(:disabled) {
@@ -17359,7 +17603,8 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
   .note-editor-content
   > article[data-page-sheet][data-page-number-visible="true"]::after {
   content: attr(data-page-number-last-label);
-  font-weight: 600;
+  /* Regular, as Word's PAGE field in the footer and the export's: shared with
+     the footer's words since 9ffd2c3bf14, a semibold number set them bold too. */
   color: #111827;
 }
 /* The page number is its own centred line under the footer's text, as the
@@ -17368,6 +17613,34 @@ mark[data-highlight-color]:not([data-highlight-shading="true"]) :is([data-char-s
   .note-editor-content
   > article[data-page-sheet][data-page-number-visible="true"]::after {
   content: var(--sheet-footer-text, "") "\a"
+    attr(data-page-number-last-label);
+}
+/* Different First Page (Word's w:titlePg) on the plain bands: the first sheet
+   shows the first-page header and footer (empty by default, Word's bare title
+   page under a cover or a masthead picture) instead of the document's; its
+   page number keeps the sheet's own visibility (data-page-number-visible).
+   The surface sets the attribute only for plain bands (plainFirstPageBandVars),
+   so rich and per-section bands, and every document without the option, are
+   untouched. A copy's first sheet that is not the document's first page (a
+   part printed alone, the sheets Chromium prints for the PDF writer) says so
+   (data-page-not-first): it is printed with the document's bands. */
+[data-different-first-page="true"][data-sheet-header="true"]
+  .note-editor-content
+  > article[data-page-sheet]:first-of-type:not([data-page-not-first])::before {
+  content: var(--sheet-first-header-text, "");
+}
+[data-different-first-page="true"][data-sheet-footer="true"]
+  .note-editor-content
+  > article[data-page-sheet]:first-of-type:not([data-page-not-first])::after {
+  content: var(--sheet-first-footer-text, "");
+}
+[data-different-first-page="true"]:is(
+    [data-sheet-footer="true"],
+    [data-show-page-numbers="true"]
+  )
+  .note-editor-content
+  > article[data-page-sheet][data-page-number-visible="true"]:first-of-type:not([data-page-not-first])::after {
+  content: var(--sheet-first-footer-lead, "")
     attr(data-page-number-last-label);
 }
 /* Web Layout is a desktop, session-only projection of the same structural
@@ -18219,6 +18492,26 @@ span.document-auto-linebox .document-auto-line-fraction,
   > * {
   position: absolute !important;
   box-sizing: border-box;
+}
+
+/* The paragraph a wrapped picture is placed from, on a sheet of projected
+   columns: its lines wrap around the picture's box (its wrap distances
+   included), which the projector writes as an exclusion in the paragraph's
+   own content coordinates (`--track-wrap-*`). A float before its first line,
+   cut to the part below the picture's top (shape-outside), so the lines above
+   the picture keep the full width; the absolute paragraph holds it whole. */
+.note-editor-content-columns
+  .note-editor-content
+  > article[data-page-sheet][data-page-unequal-column-flow="true"]
+  > [data-track-wrap]::before {
+  content: "";
+  display: block;
+  float: var(--track-wrap-side, left);
+  width: var(--track-wrap-width, 0);
+  height: var(--track-wrap-height, 0);
+  margin: var(--track-wrap-top, 0) var(--track-wrap-right, 0) 0 var(--track-wrap-left, 0);
+  shape-outside: inset(var(--track-wrap-top, 0) 0 0 0);
+  pointer-events: none;
 }
 
 /* Word keeps a picture at its size inside a newspaper column: wider than the
@@ -25744,4 +26037,242 @@ button.office-ribbon-group-launcher.office-ribbon-group-launcher[aria-pressed="t
 [data-tab-measure-unjustified] {
   text-align: start !important;
   text-align-last: start !important;
+}
+
+ 
+.note-editor-wrapper[data-mr-reading="columns"] .note-editor-toolbar-stack {
+  display: none;
+}
+.note-editor-wrapper[data-mr-reading="columns"] {
+  position: relative;
+}
+.note-editor-wrapper[data-mr-reading="columns"] .note-editor-body-main--sheeted[data-document-view-mode="web"] {
+  padding: 20px clamp(24px, 5vw, 72px) 0;
+  overflow: hidden;
+  background: var(--bg-surface, #ffffff);
+}
+.note-editor-wrapper[data-mr-reading="columns"]
+  .note-editor-body-main--sheeted[data-document-view-mode="web"]
+  .note-editor-content:not(.sheet-band-story) {
+  height: var(--mr-reading-height, 70vh);
+  column-width: 30em;
+  column-gap: 64px;
+  column-fill: auto;
+  column-rule: 1px solid var(--console-border, #e2e8f0);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  zoom: var(--mr-reading-scale, 1.15);
+  caret-color: transparent;
+}
+.note-editor-wrapper[data-mr-reading="columns"]
+  .note-editor-body-main--sheeted[data-document-view-mode="web"]
+  .note-editor-content:not(.sheet-band-story)::-webkit-scrollbar {
+  display: none;
+}
+.note-editor-wrapper[data-mr-reading="columns"]
+  .note-editor-body-main--sheeted[data-document-view-mode="web"]
+  .note-editor-content
+  > article[data-page-sheet] {
+  display: block;
+  break-inside: auto;
+}
+.note-editor-wrapper[data-mr-reading="columns"] .note-editor-content :is(img, table, figure, pre, .mr-object) {
+  max-width: 100%;
+  break-inside: avoid;
+}
+.mr-reading-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  pointer-events: none;
+  font: 12px/1.2 var(--font-sans, system-ui, sans-serif);
+  color: var(--text-secondary, #475569);
+}
+.mr-reading-bar > * {
+  pointer-events: auto;
+}
+.mr-reading-bar__turn,
+.mr-reading-bar__exit {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--console-border, #e2e8f0);
+  border-radius: 6px;
+  background: var(--bg-surface, #ffffff);
+  color: inherit;
+  cursor: pointer;
+}
+.mr-reading-bar__turn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.mr-reading-bar__exit {
+  margin-inline-start: 12px;
+}
+.mr-reading-bar__count {
+  min-width: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+ 
+.note-editor-wrapper[data-mr-lab-views] .note-editor-body-main--sheeted:is([data-document-view-mode="draft"], [data-document-view-mode="outline"]) .note-editor-content > article[data-page-sheet] {
+  contain: none;
+}
+
+ 
+.note-editor-wrapper[data-mr-lab-views] .note-editor-body-main--sheeted[data-document-view-mode="draft"] .note-editor-content :is(
+    .note-editor-image-resizable[data-float-mode],
+    .note-editor-image-resizable[data-float][data-float-anchor],
+    [data-chart-float][data-float-mode],
+    div[data-text-box][data-float-anchor],
+    .mrnote-text-box[data-float-anchor],
+    figure[data-document-shape][data-float-mode],
+    [data-float-shadow]
+  ) {
+  display: none !important;
+}
+.note-editor-wrapper[data-mr-lab-views] .note-editor-body-main--sheeted[data-document-view-mode="draft"] .note-editor-content > article[data-page-sheet] :is(.note-editor-page-break, [data-type="page-break"], .note-editor-section-break, [data-type="section-break"]) {
+  display: block !important;
+  position: relative;
+  height: 0 !important;
+  margin: 0.9rem 0 !important;
+  border: 0 !important;
+  border-top: 1px dotted var(--console-text-secondary, #94a3b8) !important;
+  user-select: none;
+}
+.note-editor-wrapper[data-mr-lab-views] .note-editor-body-main--sheeted[data-document-view-mode="draft"] .note-editor-content > article[data-page-sheet] :is(.note-editor-section-break, [data-type="section-break"]) {
+  height: 3px !important;
+  border-bottom: 1px dotted var(--console-text-secondary, #94a3b8) !important;
+}
+.note-editor-wrapper[data-mr-lab-views] .note-editor-body-main--sheeted[data-document-view-mode="draft"] .note-editor-content > article[data-page-sheet] :is(.note-editor-page-break, [data-type="page-break"], .note-editor-section-break, [data-type="section-break"])::after {
+  content: var(--mr-break-page, "") !important;
+  display: block !important;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: auto !important;
+  height: auto !important;
+  padding: 0 8px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: var(--bg-surface, #ffffff);
+  color: var(--console-text-secondary, #94a3b8);
+  font: 400 0.7rem/1 var(--font-sans, system-ui, sans-serif);
+  white-space: nowrap;
+}
+.note-editor-wrapper[data-mr-lab-views] .note-editor-body-main--sheeted[data-document-view-mode="draft"] .note-editor-content > article[data-page-sheet] :is(.note-editor-section-break, [data-type="section-break"])::after {
+  content: var(--mr-break-section, "") !important;
+}
+.note-editor-wrapper[data-mr-lab-views] .note-editor-body-main--sheeted[data-document-view-mode="draft"] .note-editor-content > article[data-page-sheet] :is(.note-editor-section-break.is-continuous)::after {
+  content: var(--mr-break-section-continuous, "") !important;
+}
+
+ 
+.note-editor-wrapper[data-mr-lab-views][data-mr-outline-first-line]
+  .note-editor-body-main--sheeted[data-document-view-mode="outline"]
+  .note-editor-content
+  > article[data-page-sheet]
+  > p:not([data-toc-outline-level]) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
+.note-editor-wrapper[data-mr-lab-views][data-mr-outline-plain]
+  .note-editor-body-main--sheeted[data-document-view-mode="outline"]
+  .note-editor-content
+  > article[data-page-sheet]
+  :is(h1, h2, h3, h4, h5, h6, p, li, td, th, span, strong, em, u, s, mark, a, code) {
+  font-family: var(--font-sans, system-ui, sans-serif) !important;
+  font-size: 1rem !important;
+  font-weight: 400 !important;
+  font-style: normal !important;
+  text-decoration: none !important;
+  color: var(--console-text-primary, #1a1a2e) !important;
+  background: transparent !important;
+  letter-spacing: normal !important;
+}
+.note-editor-wrapper[data-mr-lab-views] > .mr-outline-bar {
+  position: sticky;
+  /* top: the ribbon stack's height, set by views/outlineView.ts */
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--console-border, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  font: 12px/1.2 var(--font-sans, system-ui, sans-serif);
+  color: var(--console-text-primary, #1a1a2e);
+}
+.note-editor-wrapper[data-mr-lab-views] > .mr-outline-bar :is(.mr-outline-bar__button, .mr-outline-bar__close, .mr-outline-bar__levels) {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--console-border, #e2e8f0);
+  border-radius: 5px;
+  background: var(--bg-surface, #ffffff);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.note-editor-wrapper[data-mr-lab-views] > .mr-outline-bar .mr-outline-bar__caption {
+  margin-inline-start: 10px;
+  color: var(--console-text-secondary, #64748b);
+}
+.note-editor-wrapper[data-mr-lab-views] > .mr-outline-bar .mr-outline-bar__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 6px;
+  cursor: pointer;
+}
+.note-editor-wrapper[data-mr-lab-views] > .mr-outline-bar .mr-outline-bar__close {
+  margin-inline-start: auto;
+}
+
+ 
+.mr-doc-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-end: 10px;
+}
+.mr-doc-view-switch__button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.mr-doc-view-switch__button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.mr-doc-view-switch__button[aria-pressed="true"] {
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}
+.mr-doc-view-switch__button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.mr-doc-view-switch__button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
 }

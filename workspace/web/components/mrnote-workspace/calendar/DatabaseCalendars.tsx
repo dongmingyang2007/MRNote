@@ -1,5 +1,19 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
@@ -8,7 +22,8 @@ import { Loader2, Plus, SelectionCheck, X } from "@/components/console/calendar/
 import calendarStyles from "@/components/console/calendar/MemoryCalendar.module.css";
 import { PointerContextMenu, type PointerContextMenuEntry } from "@/components/ui/PointerContextMenu";
 import { SearchBox } from "@/components/ui/FieldControls";
-import { Database as DatabaseGlyph, List as ListGlyph, Lock, MoreHorizontal } from "@/components/office-ribbon/icons/houseIcons";
+import { List as ListGlyph, Lock, MoreHorizontal } from "@/components/office-ribbon/icons/houseIcons";
+import { PageTypeArtwork } from "@/components/notebook/PageTypeArtwork";
 import { isApiRequestError } from "@/lib/api";
 import { MEMORY_CALENDAR_COLOR_HEX, type MemoryCalendarColor } from "@/lib/memory-calendar";
 import {
@@ -31,6 +46,7 @@ export function readOnlyReasonKey(source: Pick<CalendarDatabaseSource, "read_onl
 
 export function DatabaseCalendars({ sources, onOpenList, listOpen }: {
   readonly sources: readonly CalendarDatabaseSource[];
+   
   readonly onOpenList?: (databaseId: string) => void;
   readonly listOpen?: string | null;
 }) {
@@ -59,11 +75,13 @@ export function DatabaseCalendars({ sources, onOpenList, listOpen }: {
               id: "property", label: t(`${K}.menu.property`), detail: open.property?.name ?? "", testId: "calendar-database-property", onSelect: () => undefined,
               submenu: open.properties.map((property) => ({
                 id: `property-${property.id}`, label: property.name, checked: open.property?.id === property.id,
+                
                 ...(property.type !== "date" ? { detail: t(`${K}.propertyReadOnly`) } : {}),
                 onSelect: () => void putSource(open.database_id, { property_id: property.id }).catch(failed),
               })),
             }]
           : []),
+        
         ...((open.views?.length ?? 0) > 0
           ? [{
               id: "view", label: t(`${K}.menu.view`), detail: open.view?.name ?? t(`${K}.menu.wholeDatabase`), testId: "calendar-database-view", onSelect: () => undefined,
@@ -90,6 +108,7 @@ export function DatabaseCalendars({ sources, onOpenList, listOpen }: {
           id: "busy", label: t(`${K}.menu.busy`), checked: open.busy, testId: "calendar-database-busy",
           onSelect: () => void putSource(open.database_id, { busy: !open.busy }).catch(failed),
         },
+        
         ...(open.writable
           ? [{
               id: "default", label: t(`${K}.menu.default`), checked: Boolean(open.default), testId: "calendar-database-default",
@@ -132,7 +151,8 @@ export function DatabaseCalendars({ sources, onOpenList, listOpen }: {
               </span>
             </button>
             {onOpenList && source.available ? (
-              // (help: use-notion-calendar-with-notion). The name's own hit area over the row, the box left to the toggle.
+              
+              
               <button type="button" className={styles.nameHit} aria-label={t(`${K}.listOpen`, { name })} title={t(`${K}.listOpen`, { name })}
                 aria-pressed={listOpen === source.database_id} data-testid="calendar-database-open-list" onClick={() => onOpenList(source.database_id)} />
             ) : null}
@@ -144,7 +164,7 @@ export function DatabaseCalendars({ sources, onOpenList, listOpen }: {
         );
       })}
       <button type="button" data-calendar-semantic-target="44" className={`${calendarStyles.sourceToggle} ${subscriptionStyles.add}`} data-testid="calendar-database-add" onClick={() => setAdding(true)}>
-        <span className={subscriptionStyles.addIcon} aria-hidden="true"><Plus size={14} /></span>
+        <span className={subscriptionStyles.addIcon} aria-hidden="true"><Plus appearance="symbol" size={14} /></span>
         <span>{t(`${K}.add`)}</span>
       </button>
       {notice ? <p className={subscriptionStyles.notice} role="status">{notice}</p> : null}
@@ -175,7 +195,7 @@ function AddDatabaseDialog({ onClosed, onAdded }: { readonly onClosed: () => voi
     const focus = window.setTimeout(() => input.current?.focus(), 0);
     return () => { window.removeEventListener("keydown", onKey, true); window.clearTimeout(focus); };
   }, [close]);
-
+  
   // the next when the list's end comes near; a new query starts again
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState(false);
@@ -185,7 +205,8 @@ function AddDatabaseDialog({ onClosed, onAdded }: { readonly onClosed: () => voi
     const controller = new AbortController();
     pageRequest.current = controller;
     if (cursor) setMore(true);
-    listCandidatePage(asked, cursor, controller.signal)
+    // the first page small, so the list is there at once; the rest a fuller page at a time as it is scrolled to
+    listCandidatePage(asked, cursor, controller.signal, cursor ? 30 : 12)
       .then((page) => {
         if (controller.signal.aborted) return;
         setFound((now) => (cursor ? [...(now ?? []), ...page.items.filter((item) => !(now ?? []).some((had) => had.database_id === item.database_id))] : page.items));
@@ -225,7 +246,7 @@ function AddDatabaseDialog({ onClosed, onAdded }: { readonly onClosed: () => voi
       <section className={`${calendarStyles.icsDialog} ${subscriptionStyles.dialog}`} data-state={closing ? "closing" : "open"} data-testid="calendar-database-dialog"
         role="dialog" aria-modal="true" aria-labelledby="calendar-database-title">
         <header className={calendarStyles.icsDialogHeader}>
-          <span className={calendarStyles.icsDialogIcon} aria-hidden="true"><DatabaseGlyph size={20} /></span>
+          <span className={calendarStyles.icsDialogIcon} aria-hidden="true"><PageTypeArtwork pageType="document" variant="database" className={styles.headArt} /></span>
           <div>
             <h2 id="calendar-database-title">{t(`${K}.dialogTitle`)}</h2>
             <p>{t(`${K}.dialogDescription`)}</p>
@@ -240,10 +261,11 @@ function AddDatabaseDialog({ onClosed, onAdded }: { readonly onClosed: () => voi
               <li key={item.database_id}>
                 <button type="button" className={styles.item} disabled={item.added || busy !== null} data-testid="calendar-database-candidate" data-database-id={item.database_id}
                   onClick={() => void add(item)}>
-                  <DatabaseGlyph size={16} className={styles.glyph} aria-hidden="true" />
+                  { }
+                  <PageTypeArtwork pageType={item.source_kind === "sheet.table" ? "spreadsheet" : "document"} variant={item.source_kind === "sheet.table" ? null : "database"} className={styles.art} />
                   <span className={styles.itemText}>
                     <b>{item.title || t(`${K}.untitled`)}</b>
-                    <span>{item.properties.map((property) => property.name).join(" · ")}{item.can_edit ? "" : ` · ${t(`${K}.readOnly.noRight`)}`}</span>
+                    <span>{[item.notebook_title, item.properties.map((property) => property.name).join(" · ")].filter(Boolean).join(" · ")}{item.can_edit ? "" : ` · ${t(`${K}.readOnly.noRight`)}`}</span>
                   </span>
                   {item.added ? <span className={styles.added}>{t(`${K}.alreadyAdded`)}</span> : busy === item.database_id ? <Loader2 size={15} className="is-spinning" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}
                 </button>

@@ -10,6 +10,7 @@ import { useCallback, type RefObject } from "react";
 import { useTranslations } from "@mrnote/core/host/next-intl.tsx";
 import { remapMergesByRowPermutation } from "@mrnote/core/web/lib/spreadsheet/merge-cells.ts";
 import { relocateSortedCell } from "../../../../lib/spreadsheet/sort";
+import { tablesWithRowIdsPermuted } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
 import { rowMoveTouchesArray, type SortArrayCellAt } from "../../../../lib/spreadsheet/sort-buttons";
 import { type ChineseCollation } from "@mrnote/core/web/lib/spreadsheet/locale-sort.ts";
 import { sortKeyOf, compareCells, type SortFilterRow, sortRows } from "../../../../lib/spreadsheet/sort-filter";
@@ -155,6 +156,9 @@ export function useSpreadsheetSortByActiveColumnLocale({
           }
         });
         let next: SheetModel = { ...sheet, cells };
+        // Every column moves with its row: a table's records keep their identities (CONTRACTS §12.1.2).
+        const sortedTables = tablesWithRowIdsPermuted(sheet.dataTables, { dataR1: 0, c1: 0, c2: Math.max(maxCol, sheet.columnCount - 1) }, order);
+        if (sortedTables !== sheet.dataTables) next = { ...next, dataTables: sortedTables };
         if (sheet.merges && sheet.merges.length > 0) {
           let maxMergeRow = maxRow;
           for (const span of sheet.merges) {
@@ -217,6 +221,8 @@ export function useSpreadsheetSortByActiveColumnLocale({
         }
       });
       const next: SheetModel = { ...sheet, cells: nextCells };
+      const sortedTables = tablesWithRowIdsPermuted(sheet.dataTables, { dataR1: r1, c1: spanC1, c2: spanC2 }, sourceOrder);
+      if (sortedTables !== sheet.dataTables) next.dataTables = sortedTables;
       delete next.sortState;
       if (sheet.merges && sheet.merges.length > 0) {
         let maxOrderRow = r2;

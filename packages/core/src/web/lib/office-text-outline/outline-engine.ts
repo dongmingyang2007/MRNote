@@ -15,7 +15,8 @@ import {
   readSfntProgram,
   type SfntProgram,
 } from "../pdf/engine/native/sfnt/sfnt-reader";
-import { glyphOutline, type PathUnion } from "./glyph-outline";
+import { glyphOutline, type InstancedGlyphs, type PathUnion } from "./glyph-outline";
+import { createSfntInstancer, normalizeSfntLocation, sfntVariationAxes } from "../pdf/engine/native/sfnt/sfnt-variation";
 
 export interface FaceOutlines {
   readonly unitsPerEm: number;
@@ -113,6 +114,7 @@ export class OutlineEngine {
    * engine's only large memory. */
   release(): void {
     this.programs.clear();
+    this.instancers.clear();
   }
 
   /** Each path (SVG path data, non-zero) with its overlaps merged; a path
@@ -127,13 +129,25 @@ export class OutlineEngine {
     return paths.map((d) => (d ? union.union(d) ?? d : d));
   }
 
-  async outlines(url: string, glyphIds: readonly number[]): Promise<FaceOutlines> {
+  /** `wght`: a variable face's glyphs at that weight, as the browser draws
+   * the face at it (its advance too); a face with no variation, or one with
+   * axes this does not place, answers its outlines as they are stored. */
+  async outlines(url: string, glyphIds: readonly number[], wght?: number): Promise<FaceOutlines> {
     const program = await this.program(url);
     const glyphs: [number, string, boolean, readonly [number, number, number, number] | null, number, number][] = [];
     const topBearing = topSideBearings(program);
     const failed: number[] = [];
+    const instancer = wght === undefined ? null : this.instancer(url, program, wght);
+    const instanced: InstancedGlyphs | undefined = instancer ? (id) => instancer.instance(id).glyph : undefined;
     for (const glyphId of glyphIds) {
-      const outline = glyphOutline(program, glyphId, this.union);
+      let outline: ReturnType<typeof glyphOutline>;
+      let advance = program.advances[glyphId] ?? 0;
+      try {
+        outline = glyphOutline(program, glyphId, this.union, instanced);
+        if (instancer) advance = instancer.instance(glyphId).advance;
+      } catch {
+        outline = null;
+      }
       if (!outline) {
         failed.push(glyphId);
         continue;
@@ -151,11 +165,37 @@ export class OutlineEngine {
       }
       const tsb = topBearing?.(glyphId);
       const vOrigin = tsb !== undefined && outline.bbox ? tsb + outline.bbox[3] : program.ascent;
-      glyphs.push([glyphId, d, merged, outline.bbox, program.advances[glyphId] ?? 0, vOrigin]);
+      glyphs.push([glyphId, d, merged, outline.bbox, advance, vOrigin]);
     }
     return { unitsPerEm: program.unitsPerEm, glyphs, failed };
   }
+
+  private readonly instancers = new Map<string, ReturnType<typeof createSfntInstancer> | null>();
+
+  /** The face's instancer at `wght`; null when the face does not vary, or
+   * varies along an axis the browser sets from something other than the
+   * weight (optical size from the font size): its stored outlines then. */
+  private instancer(url: string, program: SfntProgram, wght: number): ReturnType<typeof createSfntInstancer> | null {
+    const key = `${url}\u0000${wght}`;
+    let known = this.instancers.get(key);
+    if (known !== undefined) return known;
+    known = null;
+    try {
+      const axes = sfntVariationAxes(program);
+      if (axes.length && axes.every((axis) => PLACED_AXES.has(axis.tag))) {
+        known = createSfntInstancer(program, normalizeSfntLocation(program, { wght }));
+      }
+    } catch {
+      known = null;
+    }
+    this.instancers.set(key, known);
+    return known;
+  }
 }
+
+/** The axes an instance at a weight places: wght; the others stay at their
+ * default, as the browser leaves them for a face declared without them. */
+const PLACED_AXES: ReadonlySet<string> = new Set(["wght", "wdth", "ital", "slnt"]);
 
 /** Each glyph's top side bearing (`vmtx`), or null when the face has no
  * vertical metrics. */

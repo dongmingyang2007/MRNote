@@ -12,8 +12,10 @@ import {
   type EditorState,
   type Transaction,
 } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+
+import { isWebKitEngine } from "@mrnote/core/web/lib/webkit-engine.ts";
 
 import {
   HIDDEN_TEXT_DECORATION_PROPERTY,
@@ -634,6 +636,13 @@ function breakLabelAnchor(
   return null;
 }
 
+/** Whether the paragraph marks are drawn in this editor (Show/Hide ¶, or the
+ * paragraph marks option). */
+export function paragraphMarksShown(state: EditorState): boolean {
+  const marks = formattingMarksPluginKey.getState(state);
+  return Boolean(marks && formattingMarkIsVisible("pilcrow", marks));
+}
+
 function formattingMarkIsVisible(
   kind: FormattingMarkDescriptor["kind"],
   state: FormattingMarksState,
@@ -840,6 +849,9 @@ function formattingMarkDecorationList(
                 : 1,
             ignoreSelection: true,
             zeroLayoutFormattingMark: true,
+            ...(descriptor.kind === "pilcrow" || descriptor.kind === "cellEnd"
+              ? { formattingParagraphMark: descriptor.kind, formattingParagraphGlyph: glyph }
+              : {}),
             ...(emptyBlock ? { raw: true } : {}),
             // Widgets with the same kind and glyph are interchangeable, so
             // the key carries no position: typing or adding a paragraph
@@ -857,6 +869,109 @@ function formattingMarkDecorationList(
   return decorations;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function pilcrowCaretHangEngine(
+  userAgent: string = typeof navigator === "undefined" ? "" : navigator.userAgent,
+): boolean {
+  if (typeof window !== "undefined" &&
+    (window as Window & { __docsPilcrowCaretHangOff?: boolean }).__docsPilcrowCaretHangOff === true) {
+    return false;
+  }
+  // Safari and every iOS browser; a WebKit web view (no "Safari/" token).
+  return isWebKitEngine(userAgent) ||
+    (/AppleWebKit\/\d/.test(userAgent) && !/\b(Chrome|Chromium|HeadlessChrome|Edg|OPR|jsdom)\//.test(userAgent));
+}
+
+/** The paragraph whose mark the caret holds after its final spaces: its
+ * position and the position of its mark before the spaces, or null. */
+export function pilcrowCaretHangTarget(
+  state: EditorState,
+  { spaces = true }: { spaces?: boolean } = {},
+): { blockPos: number; markPos: number; endPos: number } | null {
+  const selection = state.selection;
+  if (!selection.empty) return null;
+  const $head = selection.$head;
+  const block = $head.parent;
+  if (!block.isTextblock || $head.parentOffset !== block.content.size) return null;
+  if ((block.attrs as Record<string, unknown>)[SPLIT_CONTINUES_ATTR] === true) return null;
+  const last = block.lastChild;
+  const trailingSpaces = last?.isText ? (/ +$/.exec(last.text ?? "")?.[0].length ?? 0) : 0;
+  // `spaces: false` (a composition that began with the mark after the
+  // spaces): the paragraph's end whether or not it still ends in spaces.
+  if (trailingSpaces === 0 && spaces) return null;
+  const endPos = $head.end();
+  return { blockPos: $head.before(), markPos: endPos - trailingSpaces, endPos };
+}
+
+/**
+ * The overlay's set with the caret's paragraph mark moved after the spaces
+ * (pilcrowCaretHangEngine). The widget before them is found by its spec, so
+ * a paragraph whose mark is not drawn (marks off, the head of a split) is
+ * left as it is.
+ */
+function withPilcrowCaretHang(
+  set: DecorationSet,
+  doc: ProseMirrorNode,
+  target: { markPos: number; endPos: number },
+): DecorationSet {
+  const marks = set.find(target.markPos, target.markPos,
+    (spec) => typeof spec.formattingParagraphMark === "string");
+  const mark = marks.find((decoration) => decoration.from === target.markPos);
+  if (!mark) return set;
+  const kind = mark.spec.formattingParagraphMark as "pilcrow" | "cellEnd";
+  const glyph = (mark.spec.formattingParagraphGlyph as string | undefined) ?? "";
+  const hang = Decoration.widget(
+    target.endPos,
+    () => {
+      const span = document.createElement("span");
+      span.className = `mrnote-formatting-mark mrnote-formatting-mark--${kind} mrnote-formatting-mark--caret-hang`;
+      span.setAttribute("contenteditable", "false");
+      span.setAttribute("aria-hidden", "true");
+      span.setAttribute("data-testid", "document-formatting-mark");
+      span.setAttribute("data-mark-glyph", glyph);
+      // Out of the flow, so it takes no room; no height or line height of
+      // its own: the glyph inside is set on a line of the paragraph's
+      // (note-editor.css, .mrnote-formatting-mark--caret-hang).
+      span.style.cssText = "display:inline-block;width:0;overflow:visible;white-space:nowrap;position:absolute;";
+      return span;
+    },
+    {
+      side: 1,
+      ignoreSelection: true,
+      zeroLayoutFormattingMark: true,
+      formattingParagraphMark: kind,
+      formattingParagraphGlyph: glyph,
+      pilcrowCaretHang: true,
+      key: `formatting-mark-${kind}-caret-hang-${glyph}`,
+    },
+  );
+  return set.remove([mark]).add(doc, [hang]);
+}
+
 /**
  * Remove the overlay from a detached copy of the editor DOM (the print
  * window, which is also the PDF path). Word never prints formatting marks,
@@ -865,8 +980,22 @@ function formattingMarkDecorationList(
  * classes and the break labels so neither the popup nor the paper shows one.
  */
 export function stripFormattingMarks(root: HTMLElement): void {
+  // The caret's mark after a paragraph's spaces (withPilcrowCaretHang) is a
+  // trailing widget, which ProseMirror follows with a separator image and a
+  // break: neither is there when the mark stands before the spaces, so they
+  // go with it and the copy is the same wherever the caret was.
+  // So is the paragraph-end anchor of a collapsed caret (paragraphEndCaretAnchor).
+  root.querySelectorAll(".mrnote-formatting-mark--caret-hang, .mrnote-paragraph-end-anchor").forEach((mark) => {
+    let next = mark.nextSibling;
+    while (next instanceof HTMLElement &&
+      (next.matches("img.ProseMirror-separator") || next.matches("br.ProseMirror-trailingBreak"))) {
+      const after = next.nextSibling;
+      next.remove();
+      next = after;
+    }
+  });
   root
-    .querySelectorAll('[data-testid="document-formatting-mark"]')
+    .querySelectorAll('[data-testid="document-formatting-mark"], .mrnote-paragraph-end-anchor')
     .forEach((mark) => mark.remove());
   root.querySelectorAll(".mrnote-formatting-mark").forEach((element) => {
     const classes = [...element.classList].filter((name) =>
@@ -974,6 +1103,32 @@ const FormattingMarks = Extension.create<FormattingMarksOptions>({
       marks: FormattingMarksState;
       set: DecorationSet;
     } | null = null;
+    // The caret's paragraph mark after its spaces (WebKit; withPilcrowCaretHang):
+    // the last set drawn so, and the paragraph it was drawn for when an IME
+    // composition began (the mark does not move while one runs).
+    let hung: { base: DecorationSet; doc: ProseMirrorNode; blockPos: number; set: DecorationSet } | null = null;
+    let hangView: EditorView | null = null;
+    let hangAtCompositionStart: number | null = null;
+    const caretHang = (state: EditorState, set: DecorationSet): DecorationSet => {
+      if (set === DecorationSet.empty || !pilcrowCaretHangEngine()) return set;
+      const composing = hangView?.composing === true;
+      // While a composition runs the mark stays as it was when it began: the
+      // caret's paragraph keeps the mark drawn after its end (the composed
+      // text may have taken the spaces' place) and no other paragraph gets
+      // one, so nothing beside the composed text is drawn again.
+      const target = composing
+        ? (hangAtCompositionStart === null ? null : pilcrowCaretHangTarget(state, { spaces: false }))
+        : pilcrowCaretHangTarget(state);
+      if (!composing) hangAtCompositionStart = target?.blockPos ?? null;
+      if (!target || (composing && hangAtCompositionStart !== target.blockPos)) {
+        hung = null;
+        return set;
+      }
+      if (hung && hung.base === set && hung.doc === state.doc && hung.blockPos === target.blockPos) return hung.set;
+      const next = withPilcrowCaretHang(set, state.doc, target);
+      hung = { base: set, doc: state.doc, blockPos: target.blockPos, set: next };
+      return next;
+    };
     return [
       new Plugin<FormattingMarksState>({
         key: formattingMarksPluginKey,
@@ -1001,7 +1156,7 @@ const FormattingMarks = Extension.create<FormattingMarksOptions>({
               formattingMarksPluginKey.getState(state) ??
               readFormattingMarksState(null, defaults);
             if (cached?.doc === state.doc && cached.marks === marks) {
-              return cached.set;
+              return caretHang(state, cached.set);
             }
             // Only the top-level blocks an edit replaced are walked again:
             // the marks are each block's own (a break's label lands in the
@@ -1016,10 +1171,11 @@ const FormattingMarks = Extension.create<FormattingMarksOptions>({
                 presentation,
               );
             cached = { doc: state.doc, marks, set };
-            return set;
+            return caretHang(state, set);
           },
         },
         view(editorView) {
+          hangView = editorView;
           let hiddenTextVisible = syncHiddenTextVisibility(
             editorView.dom,
             editorView.state,
@@ -1034,6 +1190,7 @@ const FormattingMarks = Extension.create<FormattingMarksOptions>({
               );
             },
             destroy() {
+              if (hangView === editorView) hangView = null;
               editorView.dom.style.removeProperty(
                 HIDDEN_TEXT_DISPLAY_PROPERTY,
               );

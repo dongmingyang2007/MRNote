@@ -291,6 +291,24 @@ function modifiersOf(event: WordShortcutKey, mac: boolean): Modifiers | null {
 }
 
 /** The Word command `event` is the shortcut of on this platform, or null. */
+
+
+
+
+const EMBED_BLOCK_NODES: ReadonlySet<string> = new Set(["mrMirror", "mrCoedit"]);
+
+
+
+
+
+
+
+export function wordShortcutYieldsToSelectedEmbed(command: WordShortcutCommand, selection: unknown): boolean {
+  if (command !== "pageBreak") return false;
+  const node = (selection as { node?: { type?: { name?: unknown } } } | null)?.node;
+  return typeof node?.type?.name === "string" && EMBED_BLOCK_NODES.has(node.type.name);
+}
+
 export function wordShortcutCommand(event: WordShortcutKey, mac: boolean): WordShortcutCommand | null {
   const modifiers = modifiersOf(event, mac);
   if (modifiers === null) return null;

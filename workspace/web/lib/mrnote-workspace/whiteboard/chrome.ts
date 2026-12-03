@@ -1,7 +1,15 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 export const CANVAS_CHROME =
   "[data-testid='canvas-dock'], [data-testid='canvas-topbar'], .wm-canvas-zoom-chrome, [data-whiteboard-toolbar], [role='menu'], [role='dialog'], [data-radix-popper-content-wrapper]";
+
+
+
+
+
 
 export const CANVAS_INK_HOLES = `${CANVAS_CHROME}, .wm-window, .wm-minimized-tray, [data-workspace-sidebar]`;
 
@@ -13,7 +21,7 @@ export function clipPathWithHoles(surface: DOMRect, holes: readonly DOMRect[]): 
   const round = (value: number) => Math.round(value * 10) / 10;
   let path = `M0 0H${round(surface.width)}V${round(surface.height)}H0Z`;
   // evenodd fills again where two holes overlap (a menu and the popper wrapper round it, a pen box over a window:
-  // round 7, the pen's surface took the press meant for the pen box's last switch): the holes are made disjoint first
+  
   const pieces: Box[] = [];
   for (const hole of holes) {
     const box: Box = {

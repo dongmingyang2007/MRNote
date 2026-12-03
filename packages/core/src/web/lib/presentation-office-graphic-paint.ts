@@ -175,8 +175,10 @@ export function withOfficeGraphicOutlineDash(
   return { ...next, graphicOutlineDash: dash } as PresentationImageBlock;
 }
 
-function decodeSvg(src: string): string | null {
-  if (!src.toLowerCase().startsWith(SVG_DATA_PREFIX)) return null;
+// (a graphic with no `src` of its own -- a canvas icon, drawn from its catalogue id -- has no SVG to read: picking a
+
+function decodeSvg(src: string | undefined | null): string | null {
+  if (typeof src !== "string" || !src.toLowerCase().startsWith(SVG_DATA_PREFIX)) return null;
   try {
     const binary = atob(src.slice(SVG_DATA_PREFIX.length));
     const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));

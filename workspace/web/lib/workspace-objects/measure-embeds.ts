@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 interface MeasurableNode {
   type: { name: string };
   attrs: Record<string, unknown>;
@@ -106,6 +109,12 @@ async function pictureOf(element: HTMLImageElement | HTMLCanvasElement): Promise
     return null;
   }
 }
+
+
+
+
+
+
 
 export async function drawnEmbedPictures(pageId: string, root: ParentNode | null = typeof document === "undefined" ? null : document): Promise<EmbedPictures | null> {
   if (!root || !pageId) return null;

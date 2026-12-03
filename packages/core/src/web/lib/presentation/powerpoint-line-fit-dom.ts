@@ -14,7 +14,7 @@
  * browser alone.
  */
 
-import { officeFontMetricMatchesWidths, officeFontSubstitution, powerPointSubstitutes } from "../office-fonts/substitutes";
+import { officeFontMetricMatchesWidths, officeFontSubstitution, powerPointSubstitutes, presentationKernedTwinBase } from "../office-fonts/substitutes";
 import { windowsOfficeDrawsThoughPdfLacks } from "../office-fonts/windows-office-faces";
 import substituteTable from "../office-fonts/substitutes.generated.json";
 import { notedFontFaceCount, notedFontFaces, type DeclaredFontFace } from "../font-face-declarations";
@@ -402,8 +402,10 @@ const GENERIC_FAMILIES = new Set([
   "ui-sans-serif", "ui-monospace", "ui-rounded", "emoji", "math", "fangsong",
   "-apple-system", "blinkmacsystemfont",
 ]);
+/** A family's key, lower-case: a kerned twin ("MRAI-PK Gill Sans MT", GAP K9m) is its Office family -- the same
+ * advances and line box, its pairs measured by the canvas as the run draws them. */
 function familyKey(name: string): string {
-  return name.trim().replace(/^["']|["']$/g, "").toLowerCase();
+  return presentationKernedTwinBase(name.trim().replace(/^["']|["']$/g, "")).toLowerCase();
 }
 /** Whether a face of this name is installed here: a FontFace of a local()
  * source alone loads only when the machine has it (as the Office font
@@ -453,7 +455,7 @@ function stackDrawnByRealFace(column: HTMLElement, stack: string): boolean | und
     if (!family) continue;
     if (GENERIC_FAMILIES.has(family)) return false;
     if (drawnWithOfficeWidths(family)) return true;
-    return installedHere(family, raw.trim().replace(/^["']|["']$/g, ""), column);
+    return installedHere(family, presentationKernedTwinBase(raw.trim().replace(/^["']|["']$/g, "")), column);
   }
   return false;
 }

@@ -44,6 +44,7 @@ import {
   type ExecutionStreamLimiter,
 } from "./execution-output-budget";
 import { type VariableInfo } from "@/lib/code-runner/inspector";
+import { withEmbedSandboxTicket } from "../embed/sandbox-ticket";
 import {
   desktopPythonSandboxOrigin,
   IS_DESKTOP_CLASSIC,
@@ -940,7 +941,12 @@ function createSandboxFrameChannel(origin: string): SandboxFrameChannel {
     if (disposed || failed) return;
     if (!usesPrivateSandboxBootstrap()) {
       const frame = makeFrame();
-      frame.src = `${origin}${PYTHON_SANDBOX_PAGE_PATH}`;
+      // In an embedded editor whose session may run code the address carries
+      // the session's sandbox ticket (lib/embed/sandbox-ticket); anywhere
+      // else it is the plain page. The private bootstrap above is left as it
+      // is: there the sandbox host is the edge gate, which serves the exact
+      // POST only and writes the frame's policy itself (deploy/beta-gate).
+      frame.src = withEmbedSandboxTicket(`${origin}${PYTHON_SANDBOX_PAGE_PATH}`);
       document.body.appendChild(frame);
       iframe = frame;
     }

@@ -55,7 +55,9 @@ import {
   inkVariableWidthOutlinePathData,
 } from "@mrnote/core/web/lib/office-ink-smooth.ts";
 
-import { memo, useEffect, useId, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { memo, useContext, useEffect, useId, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+
+import { PresentationPrintFigureContext } from "../../../../lib/presentation/print-semantics";
 import {
   presentationAuthoredPresetGeometry,
   presentationConnectorRouteGeometry,
@@ -400,6 +402,11 @@ function PresentationShapeGraphicBody({
 }: PresentationShapeGraphicProps) {
   const solidFillOverride = normalizeOfficeHexColor(fillOverride);
   const solidStrokeOverride = normalizeOfficeHexColor(strokeOverride);
+  // Print: the shape is a Figure (`PresentationPrintFigureContext`): its drawing is not hidden from the PDF's tags and
+  // its painting element is the figure. Everywhere else the drawing is hidden from assistive reading, as before.
+  const printFigure = useContext(PresentationPrintFigureContext);
+  const drawingAria = printFigure ? {} : ({ "aria-hidden": "true" } as const);
+  const figureAria = printFigure ? ({ role: "img", "aria-label": printFigure.label } as const) : {};
   // A preserved diagram member's slot picture, from the deck's own package.
   const slotFill = usePreservedSmartArtSlotFill(block);
   // The slot's edge goes with the slot. The projection gives a slot member
@@ -1484,12 +1491,13 @@ function PresentationShapeGraphicBody({
         height="100%"
         style={svgWrapperStyle}
         data-testid="presentation-shape-svg"
-        aria-hidden="true"
+        {...drawingAria}
       >
         {svgDefs}
         {style.multiParts.map((part, index) => (
           <path
             key={index}
+            {...(index === style.multiParts!.findIndex((entry) => entry.role === "body") ? figureAria : {})}
             d={part.d}
             fill={
               part.role === "body"
@@ -1532,10 +1540,11 @@ function PresentationShapeGraphicBody({
         height="100%"
         style={svgWrapperStyle}
         data-testid="presentation-shape-svg"
-        aria-hidden="true"
+        {...drawingAria}
       >
         {svgDefs}
         <path
+          {...figureAria}
           d={style.pathD}
           fillRule={
             HOLLOW_PATH_KINDS.has(style.kind) ? "evenodd" : "nonzero"
@@ -1564,10 +1573,11 @@ function PresentationShapeGraphicBody({
         height="100%"
         style={svgWrapperStyle}
         data-testid="presentation-shape-svg"
-        aria-hidden="true"
+        {...drawingAria}
       >
         {svgDefs}
         <polygon
+          {...figureAria}
           points={style.polygonPoints}
           fill={svgFill}
           stroke={style.strokeWidth > 0 ? svgStroke : "none"}
@@ -1606,7 +1616,7 @@ function PresentationShapeGraphicBody({
           position: "relative",
           overflow: "hidden",
         }}
-        aria-hidden="true"
+        {...drawingAria}
         {...hitBox}
       >
         <svg
@@ -1616,7 +1626,7 @@ function PresentationShapeGraphicBody({
           data-testid="presentation-shape-picture-fill"
         >
           {svgDefs}
-          <rect x="0" y="0" width="100%" height="100%" fill={svgFill} />
+          <rect {...figureAria} x="0" y="0" width="100%" height="100%" fill={svgFill} />
         </svg>
       </div>
     );
@@ -1626,7 +1636,8 @@ function PresentationShapeGraphicBody({
       return (
         <div
           style={{ ...boxShapeCss(style, { width: drawingWidth, height: drawingHeight }), position: "relative" }}
-          aria-hidden="true"
+          {...drawingAria}
+          {...figureAria}
         >
           {boxOutlineHitBand(style, true)}
         </div>
@@ -1635,7 +1646,8 @@ function PresentationShapeGraphicBody({
     return (
       <div
         style={boxShapeCss(style, { width: drawingWidth, height: drawingHeight })}
-        aria-hidden="true"
+        {...drawingAria}
+        {...figureAria}
         {...hitBox}
       />
     );
@@ -1645,7 +1657,7 @@ function PresentationShapeGraphicBody({
     border: "none",
   };
   return (
-    <div style={{ ...boxCss, position: "relative" }} aria-hidden="true" {...hitBox}>
+    <div style={{ ...boxCss, position: "relative" }} {...drawingAria} {...figureAria} {...hitBox}>
       <svg
         viewBox="0 0 100 100"
         preserveAspectRatio="none"

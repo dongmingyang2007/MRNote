@@ -10,71 +10,17 @@
  */
 import type { CSSProperties } from "react";
 import {
+  angledBandStrokes,
   angledCellClipPath,
-  angledCellShift,
-  angledCellTopSegments,
-  cssBorderLine,
   type AngledCellBand,
+  type AngledCellEdges,
   type AngledTextBox,
 } from "../../../../lib/spreadsheet/angled-cell";
 
-export interface AngledCellEdges {
-  top?: string;
-  right?: string;
-  bottom?: string;
-  left?: string;
-  fill?: string;
-  /** Level neighbours' top borders, run out over this cell to the top ends
-   * of its slanted edges. */
-  leftNeighbourTop?: string;
-  rightNeighbourTop?: string;
-  /** The right-hand neighbour's angle when it is a band (its slant draws the
-   * shared edge), else null. */
-  rightNeighbourAngle: number | null;
-}
+// The band's strokes are geometry (lib/spreadsheet/angled-cell), shared with
+// the range picture's canvas (lib/spreadsheet/image-export).
+export { angledBandStrokes, type AngledBandStroke, type AngledCellEdges } from "../../../../lib/spreadsheet/angled-cell";
 
-type Edge = readonly [string, string | undefined, number, number, number, number];
-
-/** One stroke of a band cell's edges, in the cell's own coordinates (the band's box starts at `band.left`). */
-export interface AngledBandStroke {
-  side: string;
-  x1: number; y1: number; x2: number; y2: number;
-  color: string;
-  width: number;
-  dash?: string;
-}
-
-/**
- * The strokes a band cell draws (SpreadsheetAngledBand, and the grid's
- * canvas for a cell at rest): its slanted sides, its bottom, its own stretch
- * of top and its level neighbours' tops run out over it.
- */
-export function angledBandStrokes(band: AngledCellBand, width: number, edges: AngledCellEdges, scale = 1): AngledBandStroke[] {
-  const top = angledCellTopSegments(
-    band,
-    width,
-    edges.rightNeighbourAngle !== null ? angledCellShift(edges.rightNeighbourAngle, band.height) : null,
-  );
-  const [bl, br, tr, tl] = band.corners;
-  const lines: Edge[] = [
-    ["bottom", edges.bottom, bl[0], bl[1], br[0], br[1]],
-    ["right", edges.right, br[0], br[1], tr[0], tr[1]],
-    ["left", edges.left, bl[0], bl[1], tl[0], tl[1]],
-    ["top", edges.top, top.own[0], 0, top.own[1], 0],
-    ...(top.leftNeighbour ? [["top-left", edges.leftNeighbourTop, top.leftNeighbour[0], 0, top.leftNeighbour[1], 0] as Edge] : []),
-    ...(top.rightNeighbour ? [["top-right", edges.rightNeighbourTop, top.rightNeighbour[0], 0, top.rightNeighbour[1], 0] as Edge] : []),
-  ];
-  const strokes: AngledBandStroke[] = [];
-  for (const [side, css, x1, y1, x2, y2] of lines) {
-    const line = cssBorderLine(css);
-    if (!line || (x1 === x2 && y1 === y2)) continue;
-    const strokeWidth = (line.double ? line.width / 3 : line.width) * scale;
-    // Level edges sit inside the row as the collapsed box's half-borders do.
-    const inset = side === "bottom" ? -strokeWidth / 2 : side.startsWith("top") ? strokeWidth / 2 : 0;
-    strokes.push({ side, x1, y1: y1 + inset, x2, y2: y2 + inset, color: line.color, width: strokeWidth, ...(line.dash ? { dash: line.dash } : {}) });
-  }
-  return strokes;
-}
 
 export function SpreadsheetAngledBand({
   band,

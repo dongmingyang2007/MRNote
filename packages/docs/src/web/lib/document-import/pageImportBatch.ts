@@ -102,6 +102,9 @@ export interface PageImportBatchManifest {
   operations: PageImportBatchOperation[];
   /** The sidebar folder every created page lands in (absent: the root). */
   folder_id?: string;
+   
+  parent_page_id?: string;
+  sidebar_section?: "shared" | "private";
 }
 
 export interface PageImportBatchAttachmentReceipt {

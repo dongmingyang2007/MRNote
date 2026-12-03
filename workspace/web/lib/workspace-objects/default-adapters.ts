@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiGet } from "@/lib/api";
 
 import { serializeObjectAddress, type ObjectAddress, type ObjectEditorKind } from "./address";
@@ -36,11 +39,11 @@ export type CellsDrawer = (slice: unknown) => Promise<{ rows: SnapshotCell[][]; 
 const query = (address: ObjectAddress) => `address=${encodeURIComponent(serializeObjectAddress(address))}`;
 
 export async function serverSnapshot(address: ObjectAddress, width: number, signal?: AbortSignal, form?: "cells", pixelRatio?: number, drawCells?: CellsDrawer): Promise<ObjectSnapshot> {
-
+  // `form: "cells"`: a workbook's values (a table), not its picture (CONTRACTS 11.3 / 11.6 as amended).
   // `pixel_ratio`: a picture is drawn with that many pixels per CSS px (its width and height stay CSS px).
   const ratio = pixelRatio && pixelRatio > 1 ? `&pixel_ratio=${Math.min(4, Math.round(pixelRatio * 100) / 100)}` : "";
   const answer = await apiGet<ServerSnapshot>(`/api/v1/objects/snapshot?${query(address)}${form ? `&form=${form}` : ""}${ratio}`, { signal });
-
+  // A drawing that failed says why (CONTRACTS 11.3: `type: "error"` and its reason): the host shows a failure, never an empty box.
   if (answer.type === "error" || answer.status === "error") {
     return { type: "error", reason: String(answer.reason ?? answer.message ?? answer.text ?? ""), ...(answer.code ? { code: String(answer.code) } : {}), plain: "", version: answer.version ?? null, intrinsic: { width, height: 60 } };
   }

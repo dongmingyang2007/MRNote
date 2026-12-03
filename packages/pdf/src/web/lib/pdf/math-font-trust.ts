@@ -25,7 +25,7 @@
  * subset's fallback garbage.
  */
 
-import { loadPdfForInspection } from "./encrypted-guard";
+import { loadPdfForInspection } from "@mrnote/core/web/lib/pdf/encrypted-guard.ts";
 import {
   PDFDict,
   PDFDocument,

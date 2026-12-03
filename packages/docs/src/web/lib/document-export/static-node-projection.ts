@@ -134,6 +134,18 @@ export const HTML_EXPORT_ATOM_POLICIES = {
   listOfFigures: "project",
   mathBlock: "project",
   mergeField: "passthrough",
+  // The workspace object graph's atoms (workspaceObjectNodes.ts) export as
+  // the words their renderHTML holds: a link's and an embed's title, a live
+  // field's value, a mention's name or date, a button's label (a page button
+  // does not run in a file; a citation is its marker). The server export
+  // draws an embed's snapshot.
+  mrButton: "passthrough",
+  mrCoedit: "passthrough",
+  mrLink: "passthrough",
+  mrLiveField: "passthrough",
+  mrMeetingCite: "passthrough",
+  mrMention: "passthrough",
+  mrMirror: "passthrough",
   // Rendering mermaid deterministically requires the browser engine; offline
   // HTML export fails closed exactly like chart/smartArt/whiteboard.
   mermaid: "reject",

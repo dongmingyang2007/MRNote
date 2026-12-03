@@ -45,6 +45,10 @@ export type CodeTaskPaneEdge = "right";
 
 export type CodeTaskPaneId =
   | "outline"
+   
+  | "cells"
+   
+  | "page-info"
   | "problems"
   | "snippets"
   | "test-explorer"
@@ -56,6 +60,8 @@ export const CODE_TASK_PANE_EDGE: Readonly<
   Record<CodeTaskPaneId, CodeTaskPaneEdge>
 > = {
   outline: "right",
+  cells: "right",
+  "page-info": "right",
   problems: "right",
   snippets: "right",
   "test-explorer": "right",

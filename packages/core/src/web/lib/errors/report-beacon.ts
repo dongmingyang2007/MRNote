@@ -74,6 +74,26 @@ export interface ErrorReportContext {
   source?: ErrorReportSource;
   /** The window's type; a short token, dropped when it is not one. */
   windowType?: string;
+  /** React's component stack for the error (`errorInfo.componentStack`):
+   *  component names and code locations, sent after the error's frames. */
+  componentStack?: string | null;
+}
+
+/** The first `lines` frames of a stack (and its heading line). */
+function topFrames(stack: unknown, lines: number): string | undefined {
+  return typeof stack === "string" ? stack.split("\n").slice(0, lines + 1).join("\n") : undefined;
+}
+
+/** React's component stack as lines to send: trimmed, without the query
+ *  string a frame's address may carry, the nearest components first. */
+function componentFrames(componentStack: unknown): string | undefined {
+  if (typeof componentStack !== "string") return undefined;
+  const lines = componentStack
+    .split("\n")
+    .map((line) => line.trim().replace(/\?[^\s):]*/g, ""))
+    .filter(Boolean)
+    .slice(0, MAX_COMPONENT_STACK_LINES);
+  return lines.length > 0 ? [COMPONENT_STACK_MARK, ...lines].join("\n") : undefined;
 }
 
 
@@ -85,6 +105,18 @@ export interface ErrorReportContext {
 
 
 export const MAX_WINDOW_STACK_LINES = 8;
+
+
+
+
+
+
+
+
+export const MAX_ROUTE_STACK_LINES = 16;
+export const MAX_COMPONENT_STACK_LINES = 12;
+/** The line between the error's own frames and React's component stack. */
+export const COMPONENT_STACK_MARK = "-- components --";
 
 /**
  * The structural subset of `Error & { digest? }` this module consumes. Kept
@@ -181,16 +213,17 @@ export function buildErrorBeacon(
   const message = asCappedString(view.message, MAX_REPORTED_MESSAGE_LEN);
   const name = asCappedString(view.name, 256);
   const digest = asCappedString(view.digest, 256);
-  const stack = shouldReportStack()
+  const ownStack = shouldReportStack()
     ? asCappedString(view.stack, MAX_REPORTED_STACK_LEN)
     : context.source === "window"
-      ? asCappedString(
-          typeof view.stack === "string"
-            ? view.stack.split("\n").slice(0, MAX_WINDOW_STACK_LINES + 1).join("\n")
-            : undefined,
-          MAX_REPORTED_STACK_LEN,
-        )
-      : undefined;
+      ? asCappedString(topFrames(view.stack, MAX_WINDOW_STACK_LINES), MAX_REPORTED_STACK_LEN)
+      : context.source === "route" || context.source === "global"
+        ? asCappedString(topFrames(view.stack, MAX_ROUTE_STACK_LINES), MAX_REPORTED_STACK_LEN)
+        : undefined;
+  const stack = asCappedString(
+    [ownStack, componentFrames(context.componentStack)].filter(Boolean).join("\n"),
+    MAX_REPORTED_STACK_LEN,
+  );
   const windowType =
     context.source === "window" && typeof context.windowType === "string" &&
     /^[a-z0-9_.-]{1,40}$/.test(context.windowType)

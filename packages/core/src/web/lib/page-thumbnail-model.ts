@@ -20,6 +20,8 @@ import {
   placeFloatOnPage,
   type FloatPageGeometry,
 } from "./office-float-anchor";
+import { evaluateArithmeticFormula, type ArithmeticValue } from "./spreadsheet/arithmetic-evaluator";
+import { applyCellNumberFormat, isNumberFormat } from "./spreadsheet/number-format";
 
 export type DocumentThumbnailBlock =
   | { tag: "h1" | "h2" | "h3" | "p" | "li" | "oli" | "task" | "quote" | "code"; text: string; checked?: boolean }
@@ -362,11 +364,8 @@ export interface SpreadsheetThumbnailGrid {
 
 const HEX = /^#[0-9a-f]{3,8}$/i;
 
-function cellText(cell: Record<string, unknown>): string {
-  const value = cell.value ?? cell.display ?? cell.result;
-  if (value === null || value === undefined) {
-    return typeof cell.formula === "string" ? cell.formula : "";
-  }
+function generalText(value: unknown): string {
+  if (value === null || value === undefined) return "";
   if (typeof value === "number") {
     return Number.isInteger(value)
       ? String(value)
@@ -374,6 +373,78 @@ function cellText(cell: Record<string, unknown>): string {
   }
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   return String(value).slice(0, 60);
+}
+
+function cellFormula(cell: Record<string, unknown>): string | null {
+  if (typeof cell.formula === "string" && cell.formula.startsWith("=")) return cell.formula;
+  return typeof cell.value === "string" && cell.value.startsWith("=") && cell.value.length > 1 ? cell.value : null;
+}
+
+/** HYPERLINK's friendly name (or its address), as the cell shows it. */
+function hyperlinkShown(formula: string): string | null {
+  const match = /^=\s*HYPERLINK\(\s*"((?:[^"]|"")*)"\s*(?:,\s*"((?:[^"]|"")*)"\s*)?\)\s*$/i.exec(formula);
+  if (!match) return null;
+  return (match[2] ?? match[1] ?? "").replace(/""/g, '"');
+}
+
+const MAX_FORMULA_DEPTH = 8;
+
+
+
+
+
+
+
+
+
+function cellShown(
+  cells: Record<string, unknown>,
+  key: string,
+  memo: Map<string, ArithmeticValue | undefined>,
+  depth = 0,
+): { value: ArithmeticValue | undefined; text: string | null } {
+  const cell = record(cells[key]);
+  if (!cell) return { value: null, text: null };
+  const stored = cell.display ?? cell.result;
+  if (stored !== null && stored !== undefined && typeof stored !== "object") {
+    return { value: stored as ArithmeticValue, text: generalText(stored) };
+  }
+  const formula = cellFormula(cell);
+  let value: ArithmeticValue | undefined;
+  if (formula) {
+    const link = hyperlinkShown(formula);
+    if (link !== null) return { value: link, text: link.slice(0, 60) };
+    if (memo.has(key)) value = memo.get(key);
+    else if (depth >= MAX_FORMULA_DEPTH) value = undefined;
+    else {
+      memo.set(key, undefined); // a cycle reads as not known
+      value = evaluateArithmeticFormula(formula, (row, column) =>
+        cellShown(cells, `${row}:${column}`, memo, depth + 1).value,
+      );
+      memo.set(key, value);
+    }
+    if (value === undefined) return { value: undefined, text: "" };
+    if (value !== null && typeof value === "object") return { value, text: value.code };
+  } else {
+    const raw = cell.value;
+    value =
+      raw === null || raw === undefined || typeof raw === "object"
+        ? null
+        : (raw as ArithmeticValue);
+    // a number kept as text (an import's "46356.78125") is the number it says
+    if (typeof value === "string" && cell.kind === "number" && value.trim() !== "" && Number.isFinite(Number(value))) {
+      value = Number(value);
+    }
+  }
+  const format = record(cell.style)?.numberFormat;
+  if (typeof value === "number" && Number.isFinite(value) && typeof format === "string" && isNumberFormat(format)) {
+    try {
+      return { value, text: applyCellNumberFormat(value, format).slice(0, 60) };
+    } catch {
+      // a format the renderer refuses: the number as General shows it
+    }
+  }
+  return { value, text: generalText(value) };
 }
 
 /** The top-left of the first sheet with any cells, with its cell styles. */
@@ -391,6 +462,7 @@ export function spreadsheetThumbnailGrid(
     }) ?? record(sheets[0]);
   if (!sheet) return null;
   const source = record(sheet.cells) ?? {};
+  const memo = new Map<string, ArithmeticValue | undefined>();
   let usedRows = 0;
   let usedColumns = 0;
   const grid: (SpreadsheetThumbnailCell | null)[][] = Array.from(
@@ -405,7 +477,7 @@ export function spreadsheetThumbnailGrid(
     const column = Number(match[2]);
     if (row >= maxRows || column >= maxColumns) continue;
     const style = record(cell.style) ?? {};
-    const text = cellText(cell);
+    const text = cellShown(source, key, memo).text ?? "";
     const background =
       typeof style.backgroundColor === "string" && HEX.test(style.backgroundColor)
         ? style.backgroundColor
@@ -424,7 +496,7 @@ export function spreadsheetThumbnailGrid(
       align:
         align === "center" || align === "right" || align === "left"
           ? align
-          : typeof cell.value === "number"
+          : typeof cell.value === "number" || cell.kind === "number"
             ? "right"
             : undefined,
     };

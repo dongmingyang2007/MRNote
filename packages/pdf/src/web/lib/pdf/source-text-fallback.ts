@@ -29,7 +29,7 @@ export type PdfFallbackTextRefusalCode =
 import { appendMraiNativeObjectRevisions } from "./engine/native/content-stream-transaction";
 import { MRAI_NATIVE_BOX_MARK_TAG as MRAI_BOX_BLOCK_TAG } from "./engine/native/box-mark";
 import { PDF_FALLBACK_NOT_FOUND_MESSAGE, PDF_FALLBACK_TEXT_BOX_SOURCE_MESSAGE, PDF_FALLBACK_TYPE3_MESSAGE } from "./source-text-fallback-copy";
-import { pdfLibObjectsPerTick, pdfLibParseSpeed } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
+import { pdfLibObjectsPerTick } from "@mrnote/core/web/lib/pdf/pdf-lib-pacing.ts";
 
 export { PDF_FALLBACK_TYPE3_MESSAGE };
 
@@ -427,7 +427,7 @@ const refKey = (ref: StreamRef) => `${ref.objectNumber} ${ref.generation}`;
 
 async function loadDocument(sourceBytes: Uint8Array) {
   const lib = await import("pdf-lib");
-  const doc = await lib.PDFDocument.load(Uint8Array.from(sourceBytes), { parseSpeed: pdfLibParseSpeed(), ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
+  const doc = await (await import("@mrnote/core/web/lib/pdf/encrypted-guard.ts")).loadPdfStructureOnly(Uint8Array.from(sourceBytes), { updateMetadata: false, throwOnInvalidObject: false });
   if (doc.isEncrypted) fail("encrypted", "The PDF is encrypted; its text cannot be written.");
   return { lib, doc };
 }

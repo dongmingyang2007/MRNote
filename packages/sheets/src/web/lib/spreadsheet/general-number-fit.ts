@@ -133,14 +133,21 @@ export function fitNumberText({
   const sign = value < 0 ? "-" : "";
   const magnitude = Math.abs(value);
   let decimal: string | null = null;
+  // The digits a decimal keeps of the value: its places past the value's
+  // first digit, so a decimal its rounding carried up a place keeps one fewer
+  // than it shows -- 0.000906 at three places, 0.001, keeps none and Windows
+  // Excel prints -9E-04 (lookwin p324-lw).
+  let decimalKept = 0;
   let roundsToZero = false;
   const integerDigits = Math.floor(magnitude) === 0 ? 1 : String(Math.floor(magnitude)).length;
   if (magnitude < 1e21 && integerDigits <= GENERAL_MAX_CHARS) {
     for (let places = Math.max(0, GENERAL_MAX_CHARS - integerDigits - 1); places >= 0; places -= 1) {
       const text = sign + trimFraction(fixed(magnitude, places));
       if (!fits(text)) continue;
-      if (Number(text) !== 0) decimal = text;
-      else roundsToZero = true;
+      if (Number(text) !== 0) {
+        decimal = text;
+        decimalKept = places + decimalDigits(magnitude).power + 1;
+      } else roundsToZero = true;
       break;
     }
   }
@@ -152,9 +159,10 @@ export function fitNumberText({
       break;
     }
   }
-  if (decimal !== null && (exponential === null || significantDigits(decimal) >= significantDigits(exponential))) {
+  if (decimal !== null && (exponential === null || Math.min(decimalKept, significantDigits(decimal)) >= significantDigits(exponential))) {
     return decimal;
   }
   if (exponential !== null) return exponential;
-  return hashAvailablePx !== undefined && roundsToZero && fits("0") ? "0" : hashFill(hashes, measure);
+  // Printed, a number too small for its column keeps its sign: -0 (p324-lw).
+  return hashAvailablePx !== undefined && roundsToZero && fits(`${sign}0`) ? `${sign}0` : hashFill(hashes, measure);
 }

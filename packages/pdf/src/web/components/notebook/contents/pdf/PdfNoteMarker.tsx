@@ -55,6 +55,8 @@ export interface PdfNoteMarkerProps {
   centered?: boolean;
   /** Delete the selected point object without weakening its save authority. */
   onDelete?: () => boolean | void | Promise<boolean | void>;
+   
+  commentId?: string;
 }
 
 /** Pointer travel (px) below which a press is a click, not a drag. */
@@ -115,12 +117,21 @@ export default function PdfNoteMarker({
   testId = "pdf-note-marker",
   centered = false,
   onDelete,
+  commentId,
 }: PdfNoteMarkerProps) {
   const [preview, setPreview] = useState<{ x: number; y: number } | null>(null);
-  const [keyboardPoint, setKeyboardPoint] = useState<{
-    x: number;
-    y: number;
+  // A keyboard move's point, shown while the note is still where the move
+  // started (`from`): once the viewer draws the note anywhere else -- the
+  // move taken, given back, or a collaborator's place -- the note is drawn
+  // where the viewer says.
+  const [keyboardMove, setKeyboardMove] = useState<{
+    point: { x: number; y: number };
+    from: { x: number; y: number };
   } | null>(null);
+  const keyboardPoint =
+    keyboardMove && keyboardMove.from.x === x && keyboardMove.from.y === y
+      ? keyboardMove.point
+      : null;
   const [dragging, setDragging] = useState(false);
   // The armed drag (pointer-down happened; may still resolve to a click).
   const dragRef = useRef<ActiveNoteDrag | null>(null);
@@ -172,7 +183,7 @@ export default function PdfNoteMarker({
       // A completed drag may not produce a click when it ends off-marker. A
       // fresh press must never inherit that stale one-click suppression.
       suppressClickRef.current = false;
-      setKeyboardPoint(null);
+      setKeyboardMove(null);
       setPreview(null);
       setDragging(true);
     },
@@ -262,6 +273,7 @@ export default function PdfNoteMarker({
       type="button"
       className={`pdf-viewer__note-marker${centered ? " pdf-viewer__note-marker--centered" : ""}${active ? " is-active" : ""}`}
       data-testid={testId}
+      data-mr-comment-id={commentId}
       style={{
         left: `${shown.x}%`,
         top: `${shown.y}%`,
@@ -311,21 +323,21 @@ export default function PdfNoteMarker({
           direction.y * step,
           PDF_NOTE_HIT_RADIUS,
         );
-        setKeyboardPoint(point);
+        setKeyboardMove({ point, from: { x, y } });
         const sequence = keyboardMoveSequenceRef.current + 1;
         keyboardMoveSequenceRef.current = sequence;
-        const rejectPreview = () => {
+        const settlePreview = () => {
           if (keyboardMoveSequenceRef.current === sequence) {
-            setKeyboardPoint(null);
+            setKeyboardMove(null);
           }
         };
         try {
           const result = onMove(point);
-          void Promise.resolve(result).then((accepted) => {
-            if (accepted === false) rejectPreview();
-          }, rejectPreview);
+          // Settled either way, the note is drawn where the viewer says
+          // (taken: there; refused: back, or where the viewer then puts it).
+          void Promise.resolve(result).then(settlePreview, settlePreview);
         } catch {
-          rejectPreview();
+          settlePreview();
         }
       }}
       onClick={(event) => {

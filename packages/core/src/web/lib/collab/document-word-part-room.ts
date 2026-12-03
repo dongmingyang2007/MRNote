@@ -188,7 +188,9 @@ export class WordPartRoom extends PartRoomConnection {
     if (!this.accepting) return false;
     const node = this.partNode(blocks);
     this.doc.transact(() => {
-      updateCanonicalYFragment(this.doc, this.fragment, node, this.publishMeta as never);
+      // The server reads this room in its semantic form and saves the part
+      // from it: an attribute at its default is no change (defaultsAbsent).
+      updateCanonicalYFragment(this.doc, this.fragment, node, this.publishMeta as never, { defaultsAbsent: true });
       if (attrs) publishCollaborativeDocumentAttrs(this.attrsMap, attrs);
     }, this.localOrigin);
     return true;

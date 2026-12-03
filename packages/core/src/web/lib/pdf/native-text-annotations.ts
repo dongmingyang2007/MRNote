@@ -505,7 +505,7 @@ export function sanitizeNativePdfTextAnnotationSource(
   // How the note is drawn, as the reader read it: kept with the stored row.
   // Dropped here, a note without an /AP that had been answered or given a
   // state lost the icon the viewer draws for it once the page was opened
-  // again (PdfViewerPages draws it when hasAppearance === false; mrnote-workspace
+  
   
   // changes how a note is written or guarded (flags, rich text, nested
   // replies, truncated text) is read from the file each time, as before.

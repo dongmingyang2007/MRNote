@@ -9,6 +9,9 @@
  * login.
  */
 
+import fs from "node:fs";
+import path from "node:path";
+
 export const BACKGROUND_ARG = "--mrai-background";
 
 /** Whether this launch is the login's (no window until the app is opened). */
@@ -74,4 +77,41 @@ export function backgroundRestartArgs(argv: readonly string[], script = false): 
   const kept = script && argv[1] ? [argv[1]] : [];
   const own = argv.slice(script ? 2 : 1).filter((arg) => arg.startsWith("--") && arg !== BACKGROUND_ARG);
   return [...kept, ...own, BACKGROUND_ARG];
+}
+
+/**
+ * Windows: an update installed while nothing of the app was on screen (in its
+ * tray) opens the app again in the background, as it was. The installer
+ * opens the app with no argument of ours (only its own ``--updated``), so the
+ * app notes it beforehand in its data folder (``noteReopenInBackground``) and
+ * the launch takes the note (``takeReopenInBackground``): once, only with
+ * ``--updated``, only while fresh (an install that failed leaves none behind
+ * for a later launch the person makes).
+ */
+export const UPDATED_ARG = "--updated";
+const REOPEN_FILE = "reopen-in-background.json";
+export const REOPEN_NOTE_MAX_AGE_MS = 30 * 60_000;
+
+export function noteReopenInBackground(dataDir: string, now = Date.now()): void {
+  try {
+    fs.writeFileSync(path.join(dataDir, REOPEN_FILE), JSON.stringify({ at: now }));
+  } catch {
+    // Not noted: the app opens with a window after the update.
+  }
+}
+
+export function takeReopenInBackground(dataDir: string, argv: readonly string[], now = Date.now()): boolean {
+  const file = path.join(dataDir, REOPEN_FILE);
+  let at = Number.NaN;
+  try {
+    at = Number((JSON.parse(fs.readFileSync(file, "utf8")) as { at?: unknown }).at);
+  } catch {
+    return false;
+  }
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {
+    // Taken all the same.
+  }
+  return argv.includes(UPDATED_ARG) && Number.isFinite(at) && at <= now && now - at < REOPEN_NOTE_MAX_AGE_MS;
 }

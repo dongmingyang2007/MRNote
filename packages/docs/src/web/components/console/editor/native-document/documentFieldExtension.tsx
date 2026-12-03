@@ -514,7 +514,24 @@ function withInsertedSeqResult(tr: Transaction, pos: number, context?: Partial<F
   if (attrs.fieldType !== "SEQ" || attrs.locked === true) return;
   const cachedValue = sanitizeDocumentFieldCachedValue(documentFieldViewText(tr.doc, pos, attrs, context));
   if (!cachedValue || cachedValue === attrs.cachedValue) return;
-  tr.setNodeMarkup(pos, undefined, { ...attrs, cachedValue });
+  // An attribute step, not setNodeMarkup: on a leaf that is a replace of the
+  // node, which Track Changes reads as deleting the field it has just put in
+  // and inserting a second (corpus R538-D18 E51: a struck "1" left beside the
+  // inserted "2", three SEQ fields in the saved file for two).
+  if (seqResultReplaceOn()) {
+    tr.setNodeMarkup(pos, undefined, { ...attrs, cachedValue });
+    return;
+  }
+  tr.setNodeAttribute(pos, "cachedValue", cachedValue);
+}
+
+/** `window.__docsSeqResultReplaceOn = true`: the older write of an inserted
+ *  SEQ's number (setNodeMarkup, a replace of the leaf), for A/B. */
+function seqResultReplaceOn(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    (window as Window & { __docsSeqResultReplaceOn?: boolean }).__docsSeqResultReplaceOn === true
+  );
 }
 
 /** INDEX, TOA and form fields draw controls and lists; all others draw a text. */
@@ -563,6 +580,7 @@ function createPlainFieldView(
       writeAttribute(dom, "data-field-format", attrs?.format ?? "");
       writeAttribute(dom, "data-field-update-policy", attrs?.updatePolicy ?? "on-open");
       writeAttribute(dom, "data-field-cached-value", attrs?.cachedValue ?? "");
+      writeAttribute(dom, "data-field-locked", attrs?.locked ? "true" : undefined);
       // A kept Word field shows Word's result; its code is the hover text.
       writeAttribute(dom, "title", attrs?.fieldType === "NATIVE" ? attrs.instruction.trim() : undefined);
     }
@@ -680,6 +698,7 @@ function DocumentFieldView({ editor, node, getPos }: NodeViewProps) {
       data-field-format={attrs?.format ?? ""}
       data-field-update-policy={attrs?.updatePolicy ?? "on-open"}
       data-field-cached-value={attrs?.cachedValue ?? ""}
+      data-field-locked={attrs?.locked ? "true" : undefined}
       data-field-code-shown={codeShown ? "true" : undefined}
       data-testid="document-field"
       // A kept Word field shows Word's result; its code is the hover text.
@@ -1091,7 +1110,7 @@ export const DocumentFields = Extension.create<DocumentFieldExtensionOptions>({
               // take that result now, and every one asks Word to update.
               if (!nativeFieldIsPlain(attrs)) continue;
               const code = String(attrs.instruction ?? "");
-              const result = computeNativeFieldResult(code, { ...context, doc: state.doc });
+              const result = computeNativeFieldResult(code, { ...context, doc: state.doc, updating: true });
               const preserved = attrs.preservedField as { code: unknown; result: unknown };
               const next = {
                 ...attrs,

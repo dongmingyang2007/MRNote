@@ -1,24 +1,40 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
 import { useMenuPresence } from "@/lib/use-menu-presence";
 import { useTranslations } from "next-intl";
 
-import { SlidingSegmentedControl } from "@/components/console/SlidingSegmentedControl";
 import { Star } from "@/components/office-ribbon/icons/houseIcons";
 import { apiGet } from "@/lib/api";
 import { afterFirstScreen, firstScreenIsIn } from "@/lib/mrnote-workspace/after-first-screen";
 import { SIDEBAR_SNAPSHOT_VERSION, keepSidebarSnapshot, type SidebarSnapshot, type SidebarSnapshotRow } from "@/lib/mrnote-workspace/workspace/sidebar-snapshot";
 import { desktopBridge } from "@/lib/open-files/desktop";
 import { COLLAB_INBOX_REFRESH_EVENT } from "@/lib/workspace-alerts";
-import { QUICK_FIND_OPEN_EVENT, attachQuickFindHost, detachQuickFindHost, heldQuickFindRequest, hideOfficeHome, officeHomeShown, openQuickFind, showMyTasks, showOfficeHome, startNewAiChat, subscribeOfficeHomeShown } from "@/lib/mrnote-workspace/workspace/events";
+import { QUICK_FIND_OPEN_EVENT, attachQuickFindHost, detachQuickFindHost, heldQuickFindRequest, hideOfficeHome, officeHomeShown, openQuickFind, showOfficeHome, startNewAiChat, subscribeOfficeHomeShown } from "@/lib/mrnote-workspace/workspace/events";
 import {
   toggleFavorite,
   useSidebarMode,
   useSidebarPrefs,
   writeSidebarMode,
   writeSidebarPrefs,
-  type SidebarMode,
 } from "@/lib/mrnote-workspace/workspace/sidebar-prefs";
 import { useSidebarSharing } from "@/lib/mrnote-workspace/workspace/sidebar-sharing";
 import { openLibraryWindow } from "@/lib/mrnote-workspace/workspace/library";
@@ -37,6 +53,7 @@ import styles from "./WorkspaceSidebar.module.css";
 import agentStyles from "../agents/Agents.module.css";
 import { ButtonGlyph, SidebarGlyph } from "./SidebarGlyph";
 import { SidebarRow, sidebarRowStyles as rowStyles } from "./SidebarRow";
+import { SidebarModeStrip } from "./SidebarModeStrip";
 import { PlusCreditsSidebarRow } from "./PlusCreditsSidebarRow";
 import { PLUS_GATEWAY_ENABLED } from "@/lib/feature-flags";
 import { WorkspaceSections } from "./WorkspaceSections";
@@ -56,6 +73,10 @@ const loadLate = () => import("./WorkspaceSidebarLate").then((module) => (held.l
 type CalendarPaneModule = typeof import("./SidebarCalendarPane");
 let heldCalendarPane: CalendarPaneModule | null = null;
 const loadCalendarPane = () => import("./SidebarCalendarPane").then((module) => (heldCalendarPane = module));
+
+type MessagesPaneModule = typeof import("./SidebarMessagesPane");
+let heldMessagesPane: MessagesPaneModule | null = null;
+const loadMessagesPane = () => import("./SidebarMessagesPane").then((module) => (heldMessagesPane = module));
 
 function heldPart<M, P>(read: () => M | null, load: () => Promise<M>, pick: (module: M) => ComponentType<P>, Waiting?: ComponentType<P>): ComponentType<P> {
   return function HeldPart(props: P) {
@@ -78,12 +99,15 @@ function heldPart<M, P>(read: () => M | null, load: () => Promise<M>, pick: (mod
   };
 }
 
+
 type AgentsModule = typeof import("@/components/mrnote-workspace/agents/AgentsSidebarSection");
 let heldAgents: AgentsModule | null = null;
 const loadAgents = () => new Promise<void>((resolve) => { afterFirstScreen(resolve); })
   .then(() => import("@/components/mrnote-workspace/agents/AgentsSidebarSection")).then((module) => (heldAgents = module));
 
 const AGENTS_CLOSED_KEY = "mrai.mrnote-workspace.sidebar.agents-closed"; // AgentsSidebarSection's own
+
+
 
 function AgentsWaiting() {
   const t = useTranslations("console-notebooks");
@@ -109,6 +133,7 @@ const Late = {
   Agents: heldPart(() => heldAgents, loadAgents, (module) => module.default, AgentsWaiting),
   Upcoming: heldPart(() => held.upcoming, loadUpcoming, (module) => module.UpcomingList),
   CalendarPane: heldPart(() => heldCalendarPane, loadCalendarPane, (module) => module.SidebarCalendarPane),
+  Messages: heldPart(() => heldMessagesPane, loadMessagesPane, (module) => module.SidebarMessagesPane),
   Chats: heldPart(() => held.late, loadLate, (module) => module.ChatList),
   Foot: heldPart(() => held.late, loadLate, (module) => module.SidebarFootLate),
   QuickFind: heldPart(() => held.late, loadLate, (module) => module.QuickFind),
@@ -281,9 +306,13 @@ function useKeepSnapshot(rootRef: { readonly current: HTMLElement | null }, note
   }, [active, notebookId, rootRef]);
 }
 
+
+
+
+
 function SearchRow({ renderCreateMenu }: { readonly renderCreateMenu: RenderCreateMenu }) {
   const t = useTranslations("console-notebooks");
-
+  
   const [inboxOpen, setInboxOpen] = useState(false);
   const [inboxPinned, setInboxPinned] = useState(readInboxPinned);
   const inboxPresence = useMenuPresence(inboxOpen, INBOX_EXIT_MS);
@@ -304,7 +333,7 @@ function SearchRow({ renderCreateMenu }: { readonly renderCreateMenu: RenderCrea
     };
   }, []);
   // the inbox's unread count, read after the first screen and on the inbox's own refresh nudges: one badge for
-
+  
   // unread @mentions in groups (ordinary group traffic is not counted); the conversations' lists load with it,
   // not in the first screen's chunk
   const [unread, setUnread] = useState(0);
@@ -426,16 +455,7 @@ export function WorkspaceSidebar<P extends WorkspaceSidebarPage>({
   const { openWindow } = useWindowManagerActions();
   const openLibrary = (tab?: "recents") => openLibraryWindow(openWindow, notebookId, t("mrnoteWorkspace.library.title"), tab);
 
-  const modes: [
-    { value: SidebarMode; label: string; icon: ReactNode; testId: string },
-    { value: SidebarMode; label: string; icon: ReactNode; testId: string },
-    { value: SidebarMode; label: string; icon: ReactNode; testId: string },
-  ] = [
-    { value: "home", label: t("mrnoteWorkspace.workspace.mode.home"), icon: <SidebarGlyph kind="home" size={16} />, testId: "workspace-sidebar-mode-home" },
-    { value: "chat", label: t("mrnoteWorkspace.workspace.mode.chat"), icon: <SidebarGlyph kind="chat" size={16} />, testId: "workspace-sidebar-mode-chat" },
-    { value: "calendar", label: tc("nav.calendar"), icon: <SidebarGlyph kind="calendar" size={16} />, testId: "workspace-sidebar-mode-calendar" },
-  ];
-
+  // the utilities under the sections: import and Trash (no Templates or Customize sidebar, owner
   
   const beforeTrash = (
     <>
@@ -446,23 +466,26 @@ export function WorkspaceSidebar<P extends WorkspaceSidebarPage>({
   return (
     <div ref={rootRef} className={styles.root} data-testid="workspace-sidebar" data-workspace-sidebar="" data-mode={mode}>
       <SearchRow renderCreateMenu={renderCreateMenu} />
-      <SlidingSegmentedControl
+      <SidebarModeStrip
         value={mode}
-        options={modes}
-        onChange={writeSidebarMode}
-        ariaLabel={t("mrnoteWorkspace.workspace.mode.label")}
-        testId="workspace-sidebar-modes"
-        semantic="tabs"
-        size="compact"
+        onChange={(next) => {
+          writeSidebarMode(next);
+          
+          
+          if (next === "messages") onOpenTool("messages");
+          if (next === "calendar") onOpenTool("calendar");
+        }}
         className={styles.modes}
       />
-      {/* */}
+      {
+
+}
       <div
         id={concealed ? undefined : "sidebar-pages-list"}
         ref={sectionsRef}
         onMouseDown={(event) => {
           // a selection box starts only on the list's blank ground: a press on a row is the row's own
-
+          
           if (isSidebarGround(event.target)) onSectionsMouseDown?.(event);
         }}
         className={mode === "home" ? styles.column : styles.scroller}
@@ -494,29 +517,25 @@ export function WorkspaceSidebar<P extends WorkspaceSidebarPage>({
                   startNewAiChat(notebookId);
                 }}
               />
-              {/* */}
+              {
+}
               <SidebarRow
                 data-testid="workspace-sidebar-library"
                 icon={<SidebarGlyph kind="library" />}
                 label={t("mrnoteWorkspace.library.title")}
                 onClick={() => openLibrary()}
               />
-              {/* */}
+              {
+
+}
               <SidebarRow
                 data-testid="workspace-sidebar-home-page"
                 icon={<SidebarGlyph kind="homePage" active={homeShown} />}
                 label={t("mrnoteWorkspace.workspace.homePage")}
                 active={homeShown}
                 aria-current={homeShown ? "page" : undefined}
-
+                
                 onClick={() => (homeShown ? hideOfficeHome() : showOfficeHome())}
-              />
-              {/* */}
-              <SidebarRow
-                data-testid="workspace-sidebar-my-tasks"
-                icon={<SidebarGlyph kind="myTasks" />}
-                label={t("mrnoteWorkspace.workspace.home.myTasks")}
-                onClick={() => showMyTasks()}
               />
             </div>
             <WorkspaceSections
@@ -563,19 +582,13 @@ export function WorkspaceSidebar<P extends WorkspaceSidebarPage>({
               label={tc("nav.memoryGraph")}
               onClick={() => onOpenTool("memory_graph")}
             />
-            <SidebarRow
-              data-testid="workspace-sidebar-messages"
-              icon={<SidebarGlyph kind="messages" />}
-              label={tc("messages.title")}
-              onClick={() => onOpenTool("messages")}
-            />
-            {/* */}
+            { }
             <SidebarRow
               data-testid="workspace-sidebar-vibe-library"
               icon={<SidebarGlyph kind="vibeLibrary" />}
               label={tc("nav.vibeLibrary")}
               onClick={(event) => {
-
+                
                 // grown from this row, or, already open, flown to and lit (window-entrance.ts)
                 if (notebookId) {
                   announceVibeEntrance({ notebookId, pageId: "", windowType: "vibe_library", from: cardRect(event.currentTarget) });
@@ -583,20 +596,17 @@ export function WorkspaceSidebar<P extends WorkspaceSidebarPage>({
                 onOpenTool("vibe_library");
               }}
             />
-            {/* */}
+            { }
             {PLUS_GATEWAY_ENABLED ? <PlusCreditsSidebarRow /> : null}
-            {/* */}
+            { }
             <Late.Agents notebookId={notebookId} />
             {late ? <Late.Chats notebookId={notebookId} /> : null}
           </div>
+        ) : mode === "messages" ? (
+          late && !concealed ? <Late.Messages onOpenMessages={() => onOpenTool("messages")} /> : null
         ) : (
           <div className={rowStyles.group}>
-            <SidebarRow
-              data-testid="workspace-sidebar-calendar-open"
-              icon={<SidebarGlyph kind="calendar" />}
-              label={t("mrnoteWorkspace.workspace.openCalendar")}
-              onClick={() => onOpenTool("calendar")}
-            />
+            { }
             {late ? <Late.CalendarPane onOpenCalendar={() => onOpenTool("calendar")} /> : null}
             {late ? <Late.Upcoming limit={5} days={30} notebookId={notebookId} offerOpenCalendar={false} onOpenCalendar={() => onOpenTool("calendar")} /> : null}
           </div>
@@ -632,8 +642,10 @@ export function WorkspaceQuickFindHost<P extends WorkspaceSidebarPage>({
     const open = (event: Event) => setQuickFind({ query: (event as CustomEvent<{ query?: string }>).detail?.query ?? "" });
     window.addEventListener(QUICK_FIND_OPEN_EVENT, open);
     attachQuickFindHost();
+    
     const onKey = (event: KeyboardEvent) => {
-      // shortcuts (https://www.notion.com/help/keyboard-shortcuts); a browser keeps it for a new window
+      
+      
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "n" && desktopBridge()) {
         const compose = document.querySelector<HTMLButtonElement>("[data-testid='workspace-sidebar-new']");
         if (compose) {
@@ -702,6 +714,7 @@ export function FavoriteToggle({ address, title }: { readonly address: string; r
     </button>
   );
 }
+
 
 /** The handle on the sidebar's right edge: drag (or ←/→) to resize, double-click for the default. */
 export function WorkspaceSidebarResizer({ width, onWidth }: { readonly width: number; readonly onWidth: (width: number) => void }) {

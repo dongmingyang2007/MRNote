@@ -1,4 +1,6 @@
-
+/* The sidebar's first screen (WorkspaceSidebarEntry): its last rows drawn again where they stood -- the
+   places come from the snapshot (top, y, height, inset); this sheet gives each kind its look, as the full
+   sidebar draws it. Kept small: it comes before the first screen (CONTRACTS 11.2.3). MR Office tokens. */
 
 .frame {
   display: flex;
@@ -100,7 +102,7 @@
   flex: none;
 }
 
-
+ 
 .list > [data-snapshot-row="p"] {
   gap: 12px;
   border-radius: 9px;
@@ -169,7 +171,7 @@
   color: var(--console-text-secondary);
 }
 
-
+ 
 .reload {
   margin: 8px 12px;
   padding: 6px 10px;

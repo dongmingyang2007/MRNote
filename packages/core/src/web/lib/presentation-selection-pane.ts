@@ -26,6 +26,7 @@
  * mutation of inputs, deterministic, defensive no-ops.
  */
 
+import { isLayoutGraphicOnSlide } from "./presentation-master";
 import { normalizeHiddenFlag } from "./presentation-slide-visibility";
 import { presentationRestackedPlaces } from "./presentation-paint-order";
 
@@ -383,4 +384,23 @@ export function selectionPaneRows<T extends SelectablePaneBlock>(
   // Front-to-back: reverse so the top-most (last-painted) object is listed first.
   rows.reverse();
   return rows;
+}
+
+
+
+
+
+
+
+
+
+export function presentationRovingBlockId(
+  blocks: readonly { id: string }[],
+  selectedBlockId: string | null | undefined,
+): string | null {
+  const reachable = (block: { id: string }) =>
+    !isLayoutGraphicOnSlide(block) && !isBlockNotDrawn(block as Parameters<typeof isBlockNotDrawn>[0]);
+  const selected = selectedBlockId ? blocks.find((block) => block.id === selectedBlockId) : undefined;
+  if (selected && !isLayoutGraphicOnSlide(selected)) return selected.id;
+  return blocks.find(reachable)?.id ?? null;
 }

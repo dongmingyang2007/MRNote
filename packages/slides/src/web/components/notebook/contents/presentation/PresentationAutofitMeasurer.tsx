@@ -17,11 +17,12 @@
  * empty.
  */
 
+import { withPlaceholderInheritedTextRect } from "../../../../lib/presentation-office-body-ladder";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import type { PresentationTextBlock } from "@mrnote/core/web/components/console/editor/native-document/documentCommands.ts";
-import { autofitStepsFor, type AutofitStep } from "../../../../lib/presentation-autofit-ladder";
+import { autofitStepsFor, autofitTrailingBlankRows, type AutofitStep } from "../../../../lib/presentation-autofit-ladder";
 import {
   attachAutofitMeasurer,
   storeMeasuredAutofit,
@@ -41,6 +42,23 @@ import {
 } from "../../../../lib/presentation/text-layout-css";
 import { PresentationTextVisualContents, presentationTextVisualLayout } from "./PresentationTextVisual";
 import { pageEngineBlockHeight } from "@mrnote/core/web/lib/text-engine/page-adapter.ts";
+
+/**
+ * The height the blank rows that end a candidate take (`autofitTrailingBlankRows`),
+ * from the foot of its last row with words to the foot of its last row, so the
+ * step is the one at which the rows above them fit. Each row is found by its
+ * own paragraph index (`data-presentation-paragraph-index`); 0 where either
+ * row is not drawn as one (a body drawn as a single flat row).
+ */
+function trailingBlankRowsHeight(frame: HTMLElement, blank: number, paragraphCount: number): number {
+  if (blank <= 0 || paragraphCount <= blank) return 0;
+  const rowAt = (index: number): Element | null =>
+    frame.querySelector(`[data-presentation-paragraph-index="${index}"]`);
+  const words = rowAt(paragraphCount - 1 - blank);
+  const last = rowAt(paragraphCount - 1);
+  if (!words || !last) return 0;
+  return Math.max(0, last.getBoundingClientRect().bottom - words.getBoundingClientRect().bottom);
+}
 
 /** Blocks laid out per pass: each is drawn once per step. */
 const BATCH = 6;
@@ -72,7 +90,7 @@ function StepCandidate({
   const insets: CSSProperties = isImportedPptxBlock(block)
     ? importedPptxTextInsetsCss(block, bounds.width)
     : textBlockDrawsInsets(block)
-      ? textBlockInsetsCss(block, bounds.width)
+      ? textBlockInsetsCss(withPlaceholderInheritedTextRect(block, slide as { layout?: unknown; blocks?: readonly unknown[] } | undefined, theme), bounds.width)
       : {};
   return (
     <div style={{ width: bounds.width / AUTOFIT_EMU_PER_PX }}>
@@ -124,6 +142,9 @@ export function PresentationAutofitMeasurer({ hostRef }: { hostRef?: RefObject<H
     batch.forEach((request, index) => {
       const heightPx = (geometryNumber(request.block, "height") ?? 0) / AUTOFIT_EMU_PER_PX;
       const steps = autofitStepsFor(request.block);
+      const rowsStated = (request.block as { paragraphs?: unknown }).paragraphs;
+      const blank = autofitTrailingBlankRows(rowsStated);
+      const rowCount = Array.isArray(rowsStated) ? rowsStated.length : 0;
       // No layout here (a test's DOM lays nothing out): the estimate stays.
       const first = layer.querySelector<HTMLElement>(`[data-autofit-candidate="${index}-0"]`);
       if (!first || !(first.offsetHeight > 0)) return;
@@ -132,9 +153,10 @@ export function PresentationAutofitMeasurer({ hostRef }: { hostRef?: RefObject<H
         const frame = layer.querySelector<HTMLElement>(`[data-autofit-candidate="${index}-${position}"]`);
         // The candidate's lines from the text engine where it can lay them
         // out (the presentation flag): every browser picks the same step.
-        const frameHeight = frame
+        const drawnHeight = frame
           ? pageEngineBlockHeight("presentation", frame, "[data-presentation-paragraph-text]") ?? frame.offsetHeight
           : undefined;
+        const frameHeight = frame && drawnHeight !== undefined ? drawnHeight - trailingBlankRowsHeight(frame, blank, rowCount) : drawnHeight;
         // Half a pixel of slack: a fit to the pixel is a fit.
         if (frameHeight !== undefined && frameHeight <= heightPx + 0.5) {
           chosen = steps[position]!;

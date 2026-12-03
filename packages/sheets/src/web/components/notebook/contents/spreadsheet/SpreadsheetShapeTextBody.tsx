@@ -10,7 +10,8 @@ import { ptToPx } from "@mrnote/core/web/lib/office-units.ts";
 import { OFFICE_SCENE_LABEL_LINE_SPACING } from "@mrnote/core/web/lib/office-smartart/model.ts";
 import { OfficeTextWarpMarker } from "@mrnote/core/web/components/office-text-warp/OfficeTextWarpMarker.tsx";
 import { OfficeTextShadowCopyMarker } from "@mrnote/core/web/components/office-text-warp/OfficeTextShadowCopyMarker.tsx";
-import { PresentationRunsText } from "@mrnote/slides/web/components/notebook/contents/presentation/PresentationRunsText.tsx";
+import { PresentationRunsText, withMeasuredTabs } from "@mrnote/slides/web/components/notebook/contents/presentation/PresentationRunsText.tsx";
+import { layoutPresentationTabs, PresentationMeasuredTabsContext } from "@mrnote/slides/web/lib/presentation-tab-stops.ts";
 import { OFFICE_HIT_TEXT_ATTRIBUTE } from "@mrnote/core/web/components/office-ribbon/OfficeDrawingSelection.tsx";
 import { officeShapeTextFontCss } from "@mrnote/core/web/lib/office-shape-text-font.ts";
 import { officeTextPaintCss } from "@mrnote/core/web/lib/office-text-paint.ts";
@@ -30,6 +31,7 @@ import {
   type SpreadsheetShapeStyle,
 } from "@mrnote/core/web/lib/spreadsheet/shapes.ts";
 import {
+  officeTextTabStopsPx,
   normalizeOfficeTextLayout,
   officeAnchorCenterBoundsCss,
   officeTextBodyInsetsPx,
@@ -100,8 +102,16 @@ export function spreadsheetShapeEastAsianLine(fontStack: string): number | null 
  */
 export function spreadsheetShapeRunsEastAsianLine(
   runs: readonly TextRun[] | null | undefined,
-): { line: number; face: string } | null {
+): { line: number; face: string; rise: number } | null {
+  // Of two such faces the line stands the most either rises over the
+  // baseline and the most either falls under it, the baseline's rise kept
+  // from three quarters down (xlsx backlog bl12/eaat, 18 pt: 游明朝 beside
+  // Microsoft YaHei 31.38 pt, YaHei's height over the baseline and 游明朝's
+  // under it, where either alone steps 30.88 / 30.12; the server's
+  // presentation_pdf._east_asian_line).
   let best: { line: number; face: string } | null = null;
+  let above = 0;
+  let below = 0;
   for (const run of runs ?? []) {
     const family = run.style?.fontFamily;
     if (!family || !EAST_ASIAN_TEXT.test(run.text)) continue;
@@ -109,9 +119,14 @@ export function spreadsheetShapeRunsEastAsianLine(
     const windows = officeEastAsianWinLine(face);
     if (!windows) continue;
     const line = EXCEL_EAST_ASIAN_LINE * (windows.ascent + windows.descent);
+    const rise = windows.descent - EXCEL_EAST_ASIAN_RISE * (windows.ascent + windows.descent);
+    above = Math.max(above, 0.75 * line - rise);
+    below = Math.max(below, 0.25 * line + rise);
     if (!best || line > best.line) best = { line, face };
   }
-  return best;
+  if (!best) return null;
+  const line = above + below;
+  return { line, face: best.face, rise: below - 0.25 * line };
 }
 
 /**
@@ -174,19 +189,38 @@ export function spreadsheetShapeEmptyLines(
  * bl10/lnmk: Han in a 游明朝 run's HG face, 18 pt, the last line 30.12 pt
  * where the others are 23.4). Null when the label has none to draw.
  */
+/** A paragraph's end mark held on its last line (`spreadsheetShapeLineMarks`):
+ * an East Asian Office face's line and rise, or a Latin face's own line and
+ * descent, per em. */
+export type SpreadsheetShapeLineMark = { line: number; rise: number } | { latin: number; descent: number };
+
 export function spreadsheetShapeLineMarks(
   shape: SpreadsheetShapeStyle,
   text: string,
-): ({ line: number; rise: number } | null)[] | null {
+): (SpreadsheetShapeLineMark | null)[] | null {
   const stated = shape.textLineMarks;
   if (!stated?.length) return null;
   const lines = text.split("\n");
   if (lines.length !== stated.length) return null;
-  const drawn = stated.map((entry, index) => {
-    const windows = entry && EAST_ASIAN_TEXT.test(lines[index] ?? "") ? officeEastAsianWinLine(entry.fontFamily) : undefined;
-    if (!windows) return null;
-    const sum = windows.ascent + windows.descent;
-    return { line: EXCEL_EAST_ASIAN_LINE * sum, rise: windows.descent - 0.175 * sum };
+  const drawn = stated.map((entry, index): SpreadsheetShapeLineMark | null => {
+    if (!entry) return null;
+    const eastAsianText = EAST_ASIAN_TEXT.test(lines[index] ?? "");
+    const windows = officeEastAsianWinLine(entry.fontFamily);
+    if (windows) {
+      if (!eastAsianText) return null;
+      const sum = windows.ascent + windows.descent;
+      return { line: EXCEL_EAST_ASIAN_LINE * sum, rise: windows.descent - 0.175 * sum };
+    }
+    // A Latin face's mark (reading row 1182) on a line of Latin text: its
+    // own line and descent, per em (lookwin 163 probes lnend: Times New
+    // Roman 11 at 200% under a Calibri 11 mark 26.88 pt apart; R513-X38).
+    if (eastAsianText) return null;
+    const metrics = wordGridFontLineMetrics(entry.fontFamily);
+    const verticals = wordGridFontVerticals(entry.fontFamily);
+    const latin = metrics ? metrics.box + metrics.lineGap : NaN;
+    return latin >= 0.8 && latin <= 3 && verticals && verticals.descent >= 0 && verticals.descent < latin
+      ? { latin, descent: verticals.descent }
+      : null;
   });
   return drawn.some((entry) => entry !== null) ? drawn : null;
 }
@@ -429,6 +463,14 @@ function spreadsheetShapeRunSpans(
         runCss={(style) => {
           const css = cellTextRunCss(style, runBase);
           if (style?.fontFamily) css.fontFamily = spreadsheetShapeFontStack(style.fontFamily, eastAsianFace);
+          // A sheet shape's superscript or subscript run is two thirds of its
+          // size exactly, as Windows Excel prints it (R513-X38's 11 pt "⊥" at
+          // 7.33 pt, 7.32 printed), not the table cell's whole points (7).
+          if (style?.superscript || style?.subscript) {
+            const sized = style.fontSize ?? runBase.fontSize;
+            const px = typeof sized === "number" ? sized : typeof sized === "string" && /^[\d.]+px$/.test(sized) ? Number.parseFloat(sized) : Number.NaN;
+            if (px > 0) css.fontSize = `${(px * 2) / 3}px`;
+          }
           return css;
         }}
       />
@@ -495,6 +537,18 @@ export function SpreadsheetShapeTextBody({
   // East Asian text takes Office's East Asian line, read off the face the
   // body is drawn in (inherited from the drawing's own stack).
   const bodyRef = useRef<HTMLSpanElement | null>(null);
+  const layoutRef = useRef<HTMLSpanElement | null>(null);
+  const tabStopsPx = useMemo(() => officeTextTabStopsPx(layout), [layout]);
+  // The measured tabs' widths (below, `measuredTabs`), set after each layout
+  // and again once the faces have loaded.
+  useLayoutEffect(() => {
+    const host = layoutRef.current;
+    if (!host || !tabStopsPx.length) return;
+    const run = () => layoutPresentationTabs(host, tabStopsPx, officeTextDefaultTabPx(layout));
+    run();
+    const doc = host.ownerDocument;
+    if (doc.fonts?.status === "loading") void doc.fonts.ready.then(run);
+  });
   const eastAsianFace = useContext(SpreadsheetShapeEastAsianFaceContext);
   const eastAsian = EAST_ASIAN_TEXT.test(text);
   const [eastAsianLine, setEastAsianLine] = useState<number | null>(null);
@@ -604,9 +658,17 @@ export function SpreadsheetShapeTextBody({
         });
       })()
     : null;
+  // A label whose paragraphs state custom tab stops (`a:tabLst`, reading
+  // row 1176): each tab is a span sized after layout to the stop it reaches,
+  // as PowerPoint sets it -- a hanging first line's margin first, then the
+  // custom stops, then the default interval, from the text area's left
+  
+  
+  const measuredTabs = drawsLayout && text.includes("\t") && tabStopsPx.length > 0;
   const paragraphRunSizes = drawsLayout ? shapeParagraphRunSizes(shape, text) : null;
   const content: ReactNode = drawsLayout ? (
       <span
+        ref={layoutRef}
         data-spreadsheet-shape-text="layout"
         style={{
           display: "block",
@@ -634,6 +696,11 @@ export function SpreadsheetShapeTextBody({
                 ? runsEastAsian.face
                 : lineFace
             }
+            riseEm={
+              runsEastAsian && eastAsianLine === runsEastAsian.line && EAST_ASIAN_TEXT.test(line.text)
+                ? runsEastAsian.rise
+                : undefined
+            }
             emptyFace={
               emptyLines?.[index]?.fontFamily
                 ? {
@@ -647,6 +714,7 @@ export function SpreadsheetShapeTextBody({
                 ? spreadsheetShapeRunSpans(lineRuns[index]!, font, `line${index}`, eastAsianFace)
                 : undefined
             }
+            measuredTabs={measuredTabs}
           />
         ))}
       </span>
@@ -795,6 +863,9 @@ export function spreadsheetShapeLineBaselineShift(
   face: string | undefined,
   sizePx: number,
   single: number,
+  /** The rise of a line of several East Asian faces, per em
+   * (`spreadsheetShapeRunsEastAsianLine`), in place of `face`'s own. */
+  riseEm?: number,
 ): number {
   const exact = spreadsheetShapeExactLinePx(line);
   const multiple = line.lineSpacing;
@@ -812,13 +883,44 @@ export function spreadsheetShapeLineBaselineShift(
   // lower than three quarters (xlsx backlog bl8/lnex8-9: 游明朝 16 pt in 11
   // 1.0 pt above, Meiryo 2.83; ＭＳ 明朝 and Meiryo UI at three quarters).
   const rise = eastAsian
-    ? (eastAsian.descent - EXCEL_EAST_ASIAN_RISE * (eastAsian.ascent + eastAsian.descent)) * sizePx
+    ? (riseEm ?? eastAsian.descent - EXCEL_EAST_ASIAN_RISE * (eastAsian.ascent + eastAsian.descent)) * sizePx
     : 0;
   const excelBaseline = eastAsian
     ? 0.75 * pitch - (exact !== undefined ? Math.max(0, rise) : rise)
     : exact !== undefined && pitch < own ? pitch - Math.min(0.25 * pitch, verticals.descent * sizePx) : 0.75 * pitch;
   const shift = excelBaseline - cssBaseline;
   return Number.isFinite(shift) && Math.abs(shift) > 0.01 ? shift : 0;
+}
+
+/**
+ * The box a Latin end mark's line (reading row 1182) stands on a paragraph's
+ * last line, in CSS px: as tall as the mark face's line at the words' size,
+ * its foot below the baseline so the line grows to that height with its words
+ * where Windows Excel stands them -- for a spaced line (Multiple), the words'
+ * CSS foot plus a quarter of the extra, as Excel stands its baseline three
+ * quarters down whatever the line (lookwin 163 probes lnend); for a single
+ * line, the deeper of the two descents (the server's face line: the line's
+ * own and descent joined). Null when the mark's line is not the taller or the
+ * face's lines are not recorded.
+ */
+export function spreadsheetShapeLatinMarkStrut(
+  mark: { latin: number; descent: number },
+  face: string | undefined,
+  sizePx: number,
+  single: number,
+  multiple: number,
+): { height: number; below: number } | null {
+  if (!face || !(sizePx > 0) || !(mark.latin > single + 1e-6)) return null;
+  const metrics = wordGridFontLineMetrics(face);
+  const verticals = wordGridFontVerticals(face);
+  if (!metrics || !verticals || !(metrics.box > 0) || !(verticals.descent >= 0)) return null;
+  const pitch = single * multiple * sizePx;
+  const height = mark.latin * multiple * sizePx;
+  const cssBelow = pitch - ((pitch - metrics.box * sizePx) / 2 + (metrics.box - verticals.descent) * sizePx);
+  const below = Math.abs(multiple - 1) < 1e-9
+    ? Math.max(cssBelow, mark.descent * sizePx)
+    : cssBelow + 0.25 * (height - pitch);
+  return Number.isFinite(below) && height > 0 ? { height, below } : null;
 }
 
 /**
@@ -835,12 +937,13 @@ function shapeTextLineCss(
   fontSize: number,
   single: number = SPREADSHEET_SHAPE_TEXT_LINE_HEIGHT,
   face?: string,
+  riseEm?: number,
 ): { block: CSSProperties; marker: CSSProperties } {
   const gutter = line.indentPx < 0 ? -line.indentPx : 0;
   const exact = spreadsheetShapeExactLinePx(line);
   // The words where Windows Excel stands them in a spaced line (reading row
   
-  const shift = spreadsheetShapeLineBaselineShift(line, face, fontSize, single);
+  const shift = spreadsheetShapeLineBaselineShift(line, face, fontSize, single, riseEm);
   return {
     block: {
       display: "block",
@@ -893,14 +996,20 @@ function ShapeTextLine({
   single = SPREADSHEET_SHAPE_TEXT_LINE_HEIGHT,
   emptyFace,
   face,
+  riseEm,
   mark,
+  measuredTabs = false,
 }: {
   line: OfficeTextLine;
+  /** Each tab a span the label sizes after layout (`layoutPresentationTabs`). */
+  measuredTabs?: boolean;
   /** The paragraph's end mark on its last line (`textLineMarks`): its
-   * East Asian line and rise, per em. */
-  mark?: { line: number; rise: number };
+   * East Asian line and rise, or its Latin face's line and descent, per em. */
+  mark?: SpreadsheetShapeLineMark;
   /** The face the shape steps its lines by (`spreadsheetShapeLineFace`). */
   face?: string;
+  /** The rise of a line of several East Asian faces, per em (`spreadsheetShapeRunsEastAsianLine`). */
+  riseEm?: number;
   /** An empty line's own end-mark face (`textEmptyLines`): its font stack
    * and its single line, per em. */
   emptyFace?: { stack: string; single: number };
@@ -929,6 +1038,7 @@ function ShapeTextLine({
     // An East Asian line and an empty line in its own face keep their CSS,
     // but a line in an East Asian face of Office's own lines.
     (eastAsianLine && !officeEastAsianWinLine(face)) || (emptyFace && !line.text) ? undefined : face,
+    riseEm,
   );
   if (runSize !== undefined && runSize !== fontSize) css.block.fontSize = `${runSize}px`;
   // An Exactly line stands its own height whatever its type (reading row 991).
@@ -939,15 +1049,46 @@ function ShapeTextLine({
     css.block.fontFamily = emptyFace.stack;
     if (!exact) css.block.lineHeight = emptyFace.single * (line.lineSpacing ?? 1);
   }
+  const latinMark = mark && "latin" in mark && !exact && eastAsianLine === null && line.text
+    ? spreadsheetShapeLatinMarkStrut(mark, face, runSize ?? fontSize, single, line.lineSpacing ?? 1)
+    : null;
   return (
-    <span data-spreadsheet-shape-line={line.marker === null ? "plain" : "marked"} style={css.block}>
+    <span
+      data-spreadsheet-shape-line={line.marker === null ? "plain" : "marked"}
+      {...(measuredTabs ? { "data-presentation-paragraph-index": "" } : {})}
+      style={css.block}
+    >
       {line.marker !== null ? (
-        <span aria-hidden="true" style={css.marker}>
+        <span aria-hidden="true" {...(measuredTabs ? { "data-presentation-marker": "" } : {})} style={css.marker}>
           {shapeLineMarkerText(line)}
         </span>
       ) : null}
-      {words ?? (line.text || "\u200b")}
-      {mark && !exact && (line.lineSpacing ?? 1) === 1 && line.text ? (
+      {measuredTabs && line.text.includes("\t") ? (
+        <PresentationMeasuredTabsContext.Provider value>
+          {words ?? withMeasuredTabs(line.text, true)}
+        </PresentationMeasuredTabsContext.Provider>
+      ) : (
+        words ?? (line.text || "\u200b")
+      )}
+      {latinMark ? (
+        // A Latin mark's taller line on the last line only (reading row
+        // 1182): an empty box as tall as the mark's line, standing as far
+        // below the baseline as the line's own words leave plus the mark's
+        // share -- a quarter of the extra for a spaced line, whose words
+        // Excel stands three quarters down (the shift above), else to the
+        // mark's descent (the server's `_hold_paragraph_mark`).
+        <span
+          aria-hidden="true"
+          data-spreadsheet-shape-mark="latin"
+          style={{
+            display: "inline-block",
+            width: 0,
+            height: `${latinMark.height}px`,
+            verticalAlign: `${-latinMark.below}px`,
+          }}
+        />
+      ) : null}
+      {mark && "rise" in mark && !exact && (line.lineSpacing ?? 1) === 1 && line.text ? (
         // The mark's line on the last line only: an empty box as tall as it,
         // its foot the line's quarter and rise below the baseline (the
         // server's `_hold_paragraph_mark`).

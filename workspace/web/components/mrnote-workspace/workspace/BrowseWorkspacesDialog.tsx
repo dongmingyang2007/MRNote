@@ -1,5 +1,17 @@
 "use client";
 
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
@@ -27,8 +39,9 @@ interface Joining {
   readonly can_manage?: boolean;
 }
 
-/** The setting of a 工作区 for who may join it: in the browse dialog, and (look "share") as the share panel's own
- * managers see it; to everyone else it is nothing. */
+
+
+
 export function WorkspaceJoiningSettings({ notebookId, look = "dialog" }: { readonly notebookId: string; readonly look?: "dialog" | "share" }) {
   const t = useTranslations("console-notebooks");
   const [state, setState] = useState<Joining | null>(null);

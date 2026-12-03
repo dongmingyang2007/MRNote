@@ -708,10 +708,10 @@ export function chartWorkbookRange(book: DocumentChartWorkbook): string {
 
 /** Why a histogram's or Pareto chart's source was refused: more than one column. */
 export const CHART_SINGLE_SAMPLE_COLUMN = "chart_single_sample_column";
-/** A chart value past what the chart part stores and the server accepts
- * (`document_charts.MAX_CHART_ABS_VALUE`): refused where it is typed, with its
- * own reason, instead of at the save (PPT-B403). */
-export const MAX_CHART_ABS_VALUE = 1e15;
+
+
+
+
 export const CHART_VALUE_OUT_OF_RANGE = "chart_value_out_of_range";
 /** A formula cell the chart reads has no result stamped yet (never read as 0 or blank). */
 export const CHART_WORKBOOK_RESULT_MISSING = "chart_workbook_result_missing";
@@ -883,7 +883,6 @@ function chartDataOf(
     const n = Number(value);
     if (!Number.isFinite(n) || typeof value === "boolean")
       throw Error("chart_source_formula_error");
-    if (Math.abs(n) > MAX_CHART_ABS_VALUE) throw Error(CHART_VALUE_OUT_OF_RANGE);
     return n;
   };
   const requiredNumber = (r: number, c: number) => {

@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "Mukautettu",
  "zoom.levels": "Zoomaustasot",
+ "webBuild.staleTitle": "Sivusto on päivitetty",
+ "webBuild.reload": "Lataa sivu uudelleen",
  "dialog.close": "Sulje",
  "toast.close": "Sulje ilmoitus",
  "button.confirm": "OK",

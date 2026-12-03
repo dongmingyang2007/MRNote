@@ -6215,6 +6215,27 @@ const DocumentPageSetup = Document.extend<{ waitForSourceFontPlan: boolean }>({
       // The source's Word compatibility mode (15 = Word 2013 and later):
       // read-only layout evidence for rules that differ by mode, JSON-only.
       wordCompatibilityMode: { default: null, rendered: false },
+      // The package's created / last printed dates (docProps/core.xml) that
+      // CREATEDATE and PRINTDATE show on F9; read-only, the package keeps
+      // its core part. Unset (undefined, never null): a page read before
+      // they were, and every page while the import's switch is off. This
+      // build reads the attribute and never states it itself -- an unset
+      // one is no key of the page's body or of its room, where a page of an
+      // older build (web protocol 3) refuses any document attribute it does
+      // not know (collaborationDocumentAttrs ROOM_STATED_DOCUMENT_ATTRS).
+      documentDates: { default: undefined, rendered: false },
+      // Review > Accept All Changes / Reject All Changes given on the whole
+      // document: {decision: "accept" | "reject", source}, source the
+      // resource version of the Word file the page stood on when the command
+      // was given (the page's source_projection_authority
+      // .source_resource_version_id). The save into that file settles with
+      // it the tracked changes the page does not model, as Word's command
+      // settles every one; on any other file it says nothing. Written in
+      // the command's own transaction (reviewAllResolved.ts), so Undo takes
+      // it back with the command. Unset (undefined, never null) and, like
+      // documentDates, read and never stated by this build until the
+      // minimum page knows it (ROOM_STATED_DOCUMENT_ATTRS).
+      reviewAllResolved: { default: undefined, rendered: false },
       // Word's "Adjust line height to grid height in the table"
       // (w:compat/w:adjustLineHeightInTable): table lines take the document
       // grid's pitch too. Read-only layout evidence, JSON-only.

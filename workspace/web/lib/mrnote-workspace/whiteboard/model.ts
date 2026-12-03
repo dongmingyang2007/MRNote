@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 export type BoardElementKind = "card" | "sticky" | "shape" | "connector" | "ink" | "frame" | "group" | "text" | "smartart" | "icon" | "equation" | "image" | "block";
 export type XYWH = [number, number, number, number];
 
@@ -47,10 +50,14 @@ export interface BoardOpResult {
   status: "ok" | "partial" | "conflict" | "missing";
   version?: number;
   skipped?: string[];
+  /** Data keys the server's validation did not keep (written here, not stored): a key on one side only. */
+  dropped?: string[];
   element?: BoardElement & { deleted?: boolean };
 }
 
-export const STICKY_COLORS = ["#ffe58a", "#ffc2a8", "#b8e6b0", "#a9d6ff", "#d9c2ff", "#f2f2f2"] as const;
+/** A sticky note's common colours (the yellow first, the new note's): the ones the colour menus put first, large (Miro's
+ *  and Post-it's pastel set: yellow, orange, green, blue, violet, pink, teal, grey). */
+export const STICKY_COLORS = ["#ffe58a", "#ffc2a8", "#b8e6b0", "#a9d6ff", "#d9c2ff", "#ffc4de", "#a8e6e1", "#f2f2f2"] as const;
 export const SHAPE_TYPES = ["rect", "round_rect", "ellipse", "diamond", "triangle"] as const;
 export type BoardShapeType = (typeof SHAPE_TYPES)[number];
 

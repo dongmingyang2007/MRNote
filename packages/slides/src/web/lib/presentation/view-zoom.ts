@@ -41,7 +41,9 @@ export type PresentationLiveView =
   | "sorter"
   | "notes"
   | "reading"
-  | "master";
+  | "master"
+  | "handoutMaster"
+  | "notesMaster";
 
 export const PRESENTATION_VIEW_ZOOM_BOUNDS: EditorZoomBounds = Object.freeze({
   min: PRESENTATION_VIEW_ZOOM_MIN_PERCENT / 100,

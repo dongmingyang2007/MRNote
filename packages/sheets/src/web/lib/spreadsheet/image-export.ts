@@ -38,13 +38,39 @@ import {
 import { MAX_IMAGE_SRC_LENGTH } from "@mrnote/core/web/lib/spreadsheet/sheet-image.ts";
 import { pictureObjectDisplaySrc } from "@mrnote/core/web/lib/page-picture-objects.ts";
 import {
+  cellIndentEdge,
   distributedLineUnits,
   effectiveVerticalAlign,
   indentPaddingPx,
+  INDENT_STEP_PX,
+  normalizeTextRotation,
   resolveBorderCss,
+  rotatedTextVerticalAnchor,
+  shrinkToFitFontScale,
   SPREADSHEET_WRAP_LINE_HEIGHT,
   type CellBorderStyle,
 } from "@mrnote/core/web/lib/spreadsheet/cell-format.ts";
+import {
+  angledBandStrokes,
+  angledCellHorizontalAlign,
+  angledCellTextBox,
+  spreadsheetAngledCellBand,
+  type AngledBandStroke,
+  type AngledCellBand,
+  type AngledCellEdges,
+} from "./angled-cell";
+import {
+  conditionalIconTextAllowancePx,
+  DATA_BAR_BOX,
+  dataBarFadedColor,
+  type ConditionalDataBar,
+} from "@mrnote/core/web/lib/spreadsheet/conditional-format.ts";
+import {
+  sparklineMarkerDiagonalPx,
+  sparklinePoints,
+  sparklineStrokeWidthPx,
+  type Sparkline,
+} from "@mrnote/core/web/lib/spreadsheet/sparkline.ts";
 import { normalizeCellRuns } from "@mrnote/core/web/lib/spreadsheet/cell-rich-text.ts";
 import type { NumberFormatLayoutPart } from "@mrnote/core/web/lib/spreadsheet/number-format.ts";
 import { nativeFontSizeCss } from "@mrnote/core/web/lib/spreadsheet/native-font-size.ts";
@@ -66,6 +92,7 @@ import {
   type SpreadsheetUnderlineKind,
 } from "@mrnote/core/web/lib/spreadsheet/cell-text-effects.ts";
 import { cssFontFamilyList } from "@mrnote/core/web/lib/css-font-family.ts";
+import { spreadsheetFileFaceName } from "@mrnote/core/web/lib/spreadsheet/file-face-name.ts";
 import { splitBehind } from "@mrnote/core/web/lib/regexp-behind.ts";
 
 // Pieces that each end after white space: `split(/(?<=\s)/)` without the
@@ -169,6 +196,9 @@ export interface ExportCell {
     tableBorderEdges?: CellBorderStyle["borderEdges"];
     /** Wrapped text breaks at the cell's width in the picture as on the grid. */
     wrapText?: boolean;
+    /** Shrink to fit: the text is made to fit its cell, never run over its
+     *  neighbours. */
+    shrinkToFit?: boolean;
     /** The cell's borders, legacy box flags and rich edges alike, drawn in the
      *  picture over the gridlines (live audit B297). */
     border?: boolean;
@@ -193,7 +223,32 @@ export interface ExportCell {
     verticalJustify?: "justify" | "distributed";
     justifyLastLine?: boolean;
     indent?: number;
+    /** Format Cells > Alignment > Orientation: degrees, -90..90 (+ rising),
+     *  and Vertical Text (stacked letters, Excel's textRotation 255). */
+    textRotation?: number;
+    verticalText?: boolean;
+    /** The cell states no horizontal alignment of its own (General): turned
+     *  text then places itself as Excel places it, and an indent counts from
+     *  the left, whatever side `textAlign` (General's resolved side) says. */
+    generalAlign?: boolean;
+    /** Shrink to Fit's fitted size, px, as the grid fitted it; measured at
+     *  draw time when absent. */
+    shrunkFontSize?: number;
   };
+  /** A number (its value is one): it never runs over its neighbours, it fits
+   *  its column or shows #, as Excel draws it. */
+  numeric?: boolean;
+  /** A conditional format's data bar, under the text (Show Bar Only hides
+   *  the value: `showValue` false). */
+  dataBar?: ConditionalDataBar;
+  /** A conditional format's icon-set icon at the cell's left, the value
+   *  past it (Show Icon Only hides the value). */
+  icon?: ExportCellIcon;
+  /** The cell's sparkline, its background, under its text. */
+  sparkline?: ExportSparkline;
+  /** A Table's or AutoFilter's drop-down button on a header cell, as the
+   *  window shows it. */
+  filterButton?: ExportFilterButton;
   /** The picture the cell shows as its value (Place in Cell, or a formula
    *  returning one), drawn in place of its `#VALUE!` fallback text. */
   picture?: ExportCellPicture;
@@ -207,6 +262,35 @@ export interface ExportCell {
    *  before the fill sits at the cell's left edge, what follows it at the
    *  right, as the grid lays it out (live audit S-035). */
   numberLayout?: readonly NumberFormatLayoutPart[];
+}
+
+/** An icon-set icon: its glyph, and the glyph's image when it is drawn
+ *  (the grid's own, ConditionalIconGlyph rendered once; absent while it is
+ *  still being made, when the icon is left out and the layout's fingerprint
+ *  says so). */
+export interface ExportCellIcon {
+  iconSet: string;
+  index: number;
+  count: number;
+  iconOnly?: boolean;
+  image?: CanvasImageSource;
+}
+
+/** A sparkline as the cell draws it: its settings (colours resolved against
+ *  the theme) and the values it plots. */
+export interface ExportSparkline {
+  sparkline: Sparkline;
+  values: ReadonlyArray<number | null>;
+  axisBounds?: { minimum?: number; maximum?: number };
+}
+
+/** A header's filter button: the plain arrow, the funnel of a filtered
+ *  column, or the sort a column is sorted by. */
+export interface ExportFilterButton {
+  state: "arrow" | "filtered" | "ascending" | "descending";
+  /** Drawn in the filtered colours (a Table column sorted by keeps its
+   *  triangle); a funnel or a sort's arrow always is. */
+  active?: boolean;
 }
 
 /** An in-cell picture as the export draws it: fitted in the cell keeping its
@@ -288,6 +372,39 @@ export interface CellLayout {
   /** Vertical Justify (lines from the top edge to the bottom one, a single
    *  line at the top) / Distributed (spread evenly, a single line centred). */
   verticalSpread?: "justify" | "distributed";
+  /** Text that does not wrap runs over the empty cells beside it, as Excel
+   *  draws it on the sheet, in print and in Copy as Picture: the widths (px,
+   *  canvas left and right) of the unbroken empty cells next to it within the
+   *  range. Set on a cell whose text may overflow; the text is drawn at its
+   *  own width, never condensed, cut where these run out. */
+  overflow?: { left: number; right: number };
+  /** The text's own insets past the cell padding, px: the indent on the side
+   *  it counts from and an icon-set icon's room at the left. */
+  indentLeft?: number;
+  indentRight?: number;
+  /** A number: cut at the cell's edges, never run over nor condensed. */
+  numeric?: true;
+  /** Shrink to Fit: the text is drawn at the size that fits the cell
+   *  (`shrunkFontSize` when the caller fitted it, else measured). */
+  shrink?: true;
+  shrunkFontSize?: number;
+  /** Turned text: the angle, -90..90 (+ rising), and how it is placed. */
+  rotation?: number;
+  /** Vertical Text: the letters stacked upright, a column a line. */
+  stacked?: true;
+  /** Where turned or stacked text stands across the cell (General places it
+   *  as Excel does) and down it. */
+  orientedAlign?: "left" | "center" | "right";
+  orientedVerticalAlign?: "top" | "middle" | "bottom";
+  /** An angled cell with a border of its own: Excel's slanted band, its fill
+   *  and edges in place of the cell's (lib/spreadsheet/angled-cell). */
+  band?: { shape: AngledCellBand; strokes: AngledBandStroke[]; fill?: string };
+  dataBar?: ConditionalDataBar;
+  icon?: ExportCellIcon;
+  sparkline?: ExportSparkline;
+  filterButton?: ExportFilterButton;
+  /** The filter button stands at the cell's left (a right-to-left sheet). */
+  filterButtonAtLeft?: true;
 }
 
 /** A cell's phonetic guide with its font resolved for the canvas. */
@@ -375,8 +492,10 @@ export const EXPORT_FONT_FAMILY =
  *  two rules the grid renderer applies (quote + fallback), so the picture and
  *  the screen agree on what an imported face falls back to. */
 export function exportFontStack(face: unknown): string {
-  const trimmed = typeof face === "string" ? face.trim() : "";
-  const safe = trimmed.replace(/["'\\;{}()]/g, "").slice(0, 200).trim();
+  // The file's name whole, parentheses included, as the sheet's CSS names it
+  // (spreadsheetFileFaceName): "Var(--ff-mono)" stays that face, not an
+  // unknown "Var--ff-mono".
+  const safe = typeof face === "string" ? spreadsheetFileFaceName(face.trim()) : "";
   return safe ? `"${safe}", ${EXPORT_FONT_FAMILY}` : EXPORT_FONT_FAMILY;
 }
 
@@ -474,6 +593,14 @@ export interface RangeLayoutInput {
    *  drawn over its cells and cut at its edges, as Excel's Copy as Picture
    *  of a range shows the objects on it. */
   drawings?: ReadonlyArray<RangePictureDrawing>;
+  /** One indent level, px: an imported grid's is its Normal font's three
+   *  spaces ({@link INDENT_STEP_PX} when absent). */
+  indentStepPx?: number;
+}
+
+/** A border edge as the CSS declaration the angled band reads. */
+function borderEdgeCss(edge: BorderEdgeLine | undefined): string | undefined {
+  return edge ? `${edge.width}px ${edge.double ? "double" : "solid"} ${edge.color}` : undefined;
 }
 
 /** The border edges of a cell as the picture draws them: its own, over the
@@ -571,6 +698,34 @@ export function computeRangeLayout(input: RangeLayoutInput): RangeLayout {
       }
     }
   }
+  // Excel's overflow: a cell's text that does not wrap runs over the empty
+  // cells next to it (no value, no picture, not in a merge), left aligned to
+  // the right, right aligned to the left, centred both ways; a hidden column
+  // has no width and is passed over; the range's edge and the first cell with
+  // something in it stop it.
+  const emptyForOverflow = (row: number, col: number): boolean => {
+    const key = `${row}:${col}`;
+    if (covered.has(key) || spanAt.has(key)) return false;
+    const neighbour = cells[key];
+    return !neighbour || (!(neighbour.text ?? "") && !neighbour.picture?.src && !neighbour.checkbox);
+  };
+  const freeWidth = (row: number, col: number, step: 1 | -1): number => {
+    let width = 0;
+    for (let c = col + step; c >= c1 && c <= c2; c += step) {
+      if (!emptyForOverflow(row, c)) break;
+      width += visibleColWidth(c);
+    }
+    return width;
+  };
+  const padX =
+    typeof input.cellPaddingX === "number" && Number.isFinite(input.cellPaddingX) && input.cellPaddingX >= 0
+      ? input.cellPaddingX
+      : EXPORT_CELL_PADDING_X;
+  const indentStep = positive(input.indentStepPx, INDENT_STEP_PX);
+  // Angled cells drawn as Excel's band (a border of their own, not merged):
+  // their neighbours' edges are read once every cell is laid out.
+  const bandCells: Array<{ layout: CellLayout; row: number; col: number; angle: number }> = [];
+  const layoutAt = new Map<string, CellLayout>();
   const cellLayouts: CellLayout[] = [];
   for (let ri = 0; ri <= r2 - r1; ri++) {
     for (let ci = 0; ci <= c2 - c1; ci++) {
@@ -589,7 +744,39 @@ export function computeRangeLayout(input: RangeLayoutInput): RangeLayout {
       // A picture value draws the picture, never its `#VALUE!` fallback.
       const picture = cell?.picture?.src ? cell.picture : undefined;
       const checkbox = cell?.checkbox ? { checked: cell.checkbox.checked === true } : undefined;
-      const text = picture || checkbox ? "" : (cell?.text ?? "");
+      // Show Bar Only and Show Icon Only hide the value (Microsoft Support,
+      // "Use conditional formatting to highlight information").
+      const valueHidden = cell?.dataBar?.showValue === false || cell?.icon?.iconOnly === true;
+      const text = picture || checkbox || valueHidden ? "" : (cell?.text ?? "");
+      // Orientation (Format Cells > Alignment): an angle, a quarter turn, or
+      // Vertical Text's stacked letters; a Fill cell stays level.
+      const stacked = Boolean(text) && style.verticalText === true && !cellHorizontalFill(style);
+      const rotation = text && !stacked && !cellHorizontalFill(style) ? normalizeTextRotation(style.textRotation) : 0;
+      const oriented = stacked || rotation !== 0;
+      const resolvedAlign = style.textAlign ?? "left";
+      const orientedAlign: CellLayout["orientedAlign"] = !oriented
+        ? undefined
+        : Math.abs(rotation) !== 90 && !stacked
+          ? angledCellHorizontalAlign(style.generalAlign ? undefined : resolvedAlign, rotation, resolvedAlign)
+          : style.generalAlign && !style.centerAcross && (stacked || rotation === 90)
+            ? stacked ? "center" : "right"
+            : resolvedAlign;
+      const anchor = oriented && (stacked || Math.abs(rotation) === 90)
+        ? rotatedTextVerticalAnchor({ verticalText: stacked, textRotation: rotation, verticalAlign: style.verticalAlign, verticalJustify: style.verticalJustify })
+        : null;
+      const orientedVerticalAlign: CellLayout["orientedVerticalAlign"] = !oriented
+        ? undefined
+        : anchor === "flex-start" ? "top" : anchor === "center" ? "middle" : anchor === "flex-end" ? "bottom" : effectiveVerticalAlign(style);
+      const spreadAcross = style.horizontalJustify === "justify" || style.horizontalJustify === "distributed";
+      // The indent, from the edge the text is aligned to (General: the
+      // left); Distributed's on both sides is its spread's own. An icon-set
+      // icon takes the cell's left and the value starts past it.
+      const indentPx = text && !oriented && !spreadAcross ? indentPaddingPx(style.indent, indentStep) : 0;
+      const indentEdge = indentPx > 0 ? cellIndentEdge(style.generalAlign ? { ...style, textAlign: undefined } : style) : "none";
+      const iconRoom = text && cell?.icon && !cell.icon.iconOnly ? conditionalIconTextAllowancePx(cell.icon, padX) : 0;
+      const indentLeft = (indentEdge === "left" ? indentPx : 0) + iconRoom;
+      const indentRight = indentEdge === "right" ? indentPx : 0;
+      const shrink = Boolean(text) && Boolean(style.shrinkToFit) && !style.wrapText && !oriented && !spreadAcross;
       const fontSize =
         typeof style.fontSize === "number" &&
         Number.isFinite(style.fontSize) &&
@@ -649,7 +836,7 @@ export function computeRangeLayout(input: RangeLayoutInput): RangeLayout {
             color: guide.font.color ?? textColor,
           }
         : undefined;
-      cellLayouts.push({
+      const layout: CellLayout = {
         // Right to left, the range's first column is on the picture's right.
         x: input.rightToLeft ? totalWidth - colOffsets[ci] - width : colOffsets[ci],
         y: rowOffsets[ri],
@@ -690,8 +877,80 @@ export function computeRangeLayout(input: RangeLayoutInput): RangeLayout {
         ...(text && !runs && (style.verticalJustify === "justify" || style.verticalJustify === "distributed")
           ? { verticalSpread: style.verticalJustify }
           : {}),
-      });
+        ...(() => {
+          const mayOverflow =
+            text !== "" &&
+            !span &&
+            !picture &&
+            !checkbox &&
+            !style.wrapText &&
+            !style.shrinkToFit &&
+            // A number fits its column or shows #, never runs over (Excel).
+            !cell?.numeric &&
+            !oriented &&
+            !cellHorizontalFill(style) &&
+            !(cell?.numberLayout && !runs) &&
+            style.horizontalJustify !== "justify" &&
+            style.horizontalJustify !== "distributed" &&
+            !text.includes("\n");
+          if (!mayOverflow) return {};
+          // after = toward the range's later columns: the canvas's right, or
+          // its left on a right-to-left sheet
+          const before = freeWidth(row, col, -1);
+          const after = freeWidth(row, col, 1);
+          const left = input.rightToLeft ? after : before;
+          const right = input.rightToLeft ? before : after;
+          // (no room either side: the text is still cut at the cell's edge, not condensed)
+          return { overflow: { left, right } };
+        })(),
+        ...(indentLeft > 0 ? { indentLeft } : {}),
+        ...(indentRight > 0 ? { indentRight } : {}),
+        ...(text && cell?.numeric ? { numeric: true as const } : {}),
+        ...(shrink ? { shrink: true as const } : {}),
+        ...(shrink && typeof style.shrunkFontSize === "number" && Number.isFinite(style.shrunkFontSize) && style.shrunkFontSize > 0
+          ? { shrunkFontSize: style.shrunkFontSize }
+          : {}),
+        ...(rotation !== 0 ? { rotation } : {}),
+        ...(stacked ? { stacked: true as const } : {}),
+        ...(orientedAlign ? { orientedAlign } : {}),
+        ...(orientedVerticalAlign ? { orientedVerticalAlign } : {}),
+        ...(cell?.dataBar ? { dataBar: { ...cell.dataBar } } : {}),
+        ...(cell?.icon ? { icon: { ...cell.icon } } : {}),
+        ...(cell?.sparkline ? { sparkline: cell.sparkline } : {}),
+        ...(cell?.filterButton ? { filterButton: { ...cell.filterButton } } : {}),
+        ...(cell?.filterButton && input.rightToLeft ? { filterButtonAtLeft: true as const } : {}),
+      };
+      cellLayouts.push(layout);
+      layoutAt.set(key, layout);
+      if (rotation !== 0 && Math.abs(rotation) !== 90 && !span && !input.rightToLeft &&
+        Object.keys(resolveBorderCss(style)).length > 0) {
+        bandCells.push({ layout, row, col, angle: rotation });
+      }
     }
+  }
+  // The bands: fill and edges slanted, the shared edge drawn once (the right
+  // neighbour's slant when it is a band), level neighbours' tops run out to
+  // the slanted edges' top ends (lib/spreadsheet/angled-cell).
+  const bandAngleAt = new Map(bandCells.map((entry) => [`${entry.row}:${entry.col}`, entry.angle]));
+  for (const { layout, row, col, angle } of bandCells) {
+    const shape = spreadsheetAngledCellBand(angle, layout.width, layout.height);
+    const left = layoutAt.get(`${row}:${col - 1}`);
+    const right = layoutAt.get(`${row}:${col + 1}`);
+    const rightNeighbourAngle = bandAngleAt.get(`${row}:${col + 1}`) ?? null;
+    const edges: AngledCellEdges = {
+      top: borderEdgeCss(layout.borders.top),
+      bottom: borderEdgeCss(layout.borders.bottom),
+      left: borderEdgeCss(layout.borders.left ?? left?.borders.right),
+      right: rightNeighbourAngle !== null ? undefined : borderEdgeCss(layout.borders.right ?? right?.borders.left),
+      leftNeighbourTop: bandAngleAt.has(`${row}:${col - 1}`) ? undefined : borderEdgeCss(left?.borders.top),
+      rightNeighbourTop: rightNeighbourAngle === null ? borderEdgeCss(right?.borders.top) : undefined,
+      rightNeighbourAngle,
+    };
+    layout.band = {
+      shape,
+      strokes: angledBandStrokes(shape, layout.width, edges),
+      ...(layout.backgroundColor ? { fill: layout.backgroundColor } : {}),
+    };
   }
 
   // The drawings over the range, at their frames from its corner (mirrored
@@ -759,6 +1018,7 @@ export function buildExportCellMap(
           fontStack?: string;
           tableBorderEdges?: CellBorderStyle["borderEdges"];
           wrapText?: boolean;
+          shrinkToFit?: boolean;
           underline?: boolean;
           underlineStyle?: "double" | "singleAccounting" | "doubleAccounting";
           superscript?: boolean;
@@ -770,6 +1030,10 @@ export function buildExportCellMap(
           verticalJustify?: "justify" | "distributed";
           justifyLastLine?: boolean;
           indent?: number;
+          textRotation?: number;
+          verticalText?: boolean;
+          generalAlign?: boolean;
+          shrunkFontSize?: number;
           border?: boolean;
           borderTop?: boolean;
           borderRight?: boolean;
@@ -795,6 +1059,9 @@ export function buildExportCellMap(
   /** The check boxes the grid draws, keyed by "row:col": whether each is
    *  checked (its computed value, as the grid reads it). */
   checkboxes: Readonly<Record<string, boolean | undefined>> = {},
+  /** What else the grid draws in each cell, keyed by "row:col": a number's
+   *  mark, a data bar, an icon, a sparkline, a filter button. */
+  paints: Readonly<Record<string, Pick<ExportCell, "numeric" | "dataBar" | "icon" | "sparkline" | "filterButton"> | undefined>> = {},
 ): Record<string, ExportCell> {
   const out: Record<string, ExportCell> = {};
   // Collect all keys from both sources.
@@ -802,6 +1069,7 @@ export function buildExportCellMap(
     ...Object.keys(cells),
     ...Object.keys(displayText),
     ...Object.keys(pictures),
+    ...Object.keys(paints),
   ]);
   for (const key of allKeys) {
     const cell = cells[key];
@@ -825,7 +1093,13 @@ export function buildExportCellMap(
         ? layoutParts
         : undefined;
     const checked = picture ? undefined : checkboxes[key];
+    const paint = paints[key];
     out[key] = {
+      ...(paint?.numeric && !picture ? { numeric: true } : {}),
+      ...(paint?.dataBar ? { dataBar: { ...paint.dataBar } } : {}),
+      ...(paint?.icon ? { icon: { ...paint.icon } } : {}),
+      ...(paint?.sparkline ? { sparkline: paint.sparkline } : {}),
+      ...(paint?.filterButton ? { filterButton: { ...paint.filterButton } } : {}),
       ...(picture ? { picture: { ...picture } } : {}),
       ...(typeof checked === "boolean" ? { checkbox: { checked } } : {}),
       ...(phonetic ? { phonetic } : {}),
@@ -865,6 +1139,7 @@ export function buildExportCellMap(
             fontStack: cell.style.fontStack,
             tableBorderEdges: cell.style.tableBorderEdges,
             wrapText: cell.style.wrapText,
+            shrinkToFit: cell.style.shrinkToFit,
             underline: cell.style.underline,
             underlineStyle: cell.style.underlineStyle,
             superscript: cell.style.superscript,
@@ -876,6 +1151,10 @@ export function buildExportCellMap(
             verticalJustify: cell.style.verticalJustify,
             justifyLastLine: cell.style.justifyLastLine,
             indent: cell.style.indent,
+            textRotation: cell.style.textRotation,
+            verticalText: cell.style.verticalText,
+            generalAlign: cell.style.generalAlign,
+            shrunkFontSize: cell.style.shrunkFontSize,
             border: cell.style.border,
             borderTop: cell.style.borderTop,
             borderRight: cell.style.borderRight,
@@ -915,8 +1194,9 @@ export interface CanvasCtx2D {
   fillRect(x: number, y: number, w: number, h: number): void;
   strokeRect(x: number, y: number, w: number, h: number): void;
   fillText(text: string, x: number, y: number, maxWidth?: number): void;
-  /** Optional: a wrapped cell breaks its lines by measured width. */
-  measureText?(text: string): { width: number };
+  /** Optional: a wrapped cell breaks its lines by measured width; the font's
+   *  line box (ascent and descent) places turned and stacked text. */
+  measureText?(text: string): { width: number; fontBoundingBoxAscent?: number; fontBoundingBoxDescent?: number };
   /** Optional: draws the cells' picture values and the drawings. */
   drawImage?(image: CanvasImageSource, dx: number, dy: number, dw: number, dh: number): void;
   /** Optional: keep a cell's text inside the cell, as the grid clips it. */
@@ -929,6 +1209,16 @@ export interface CanvasCtx2D {
   moveTo?(x: number, y: number): void;
   lineTo?(x: number, y: number): void;
   stroke?(): void;
+  /** Optional: turned text, angled bands, data bars' gradients and axes,
+   *  sparklines and filter buttons. */
+  translate?(x: number, y: number): void;
+  rotate?(angle: number): void;
+  closePath?(): void;
+  fill?(): void;
+  setLineDash?(segments: number[]): void;
+  lineCap?: CanvasLineCap;
+  lineJoin?: CanvasLineJoin;
+  createLinearGradient?(x0: number, y0: number, x1: number, y1: number): CanvasGradient;
 }
 
 /** The side of a drawn check box, the browser control's 13 px. */
@@ -1254,9 +1544,9 @@ function drawRichText(
   ctx: CanvasCtx2D,
   cell: CellLayout,
   runs: readonly LayoutTextRun[],
-  padX = EXPORT_CELL_PADDING_X,
+  insets: { left: number; right: number } = { left: EXPORT_CELL_PADDING_X, right: EXPORT_CELL_PADDING_X },
 ): void {
-  const maxWidth = Math.max(1, cell.width - padX * 2);
+  const maxWidth = Math.max(1, cell.width - insets.left - insets.right);
   const lines = richTextLines(ctx, runs, cell.wrapText, maxWidth);
   const tallest = Math.max(cell.fontSize, ...runs.map((run) => run.fontSize));
   const lineHeight = tallest * SPREADSHEET_WRAP_LINE_HEIGHT;
@@ -1266,16 +1556,17 @@ function drawRichText(
   lines.forEach((line, index) => {
     const widths = line.map((run) => runWidth(ctx, run));
     const total = widths.reduce((sum, width) => sum + width, 0);
-    // As fillText's maxWidth does for a plain cell, a line wider than the
-    // cell is drawn condensed to fit it.
-    const squeeze = total > maxWidth ? maxWidth / total : 1;
+    // A line that may run over its neighbours (cell.overflow) is drawn at its
+    // own width and cut where they end, as Excel draws it; one that may not
+    // (wrapped, shrink to fit) is drawn condensed to fit the cell.
+    const squeeze = !cell.overflow && !cell.shrink && total > maxWidth ? maxWidth / total : 1;
     const drawn = total * squeeze;
     let x =
       cell.textAlign === "right"
-        ? cell.x + cell.width - padX - drawn
+        ? cell.x + cell.width - insets.right - drawn
         : cell.textAlign === "center"
-          ? cell.x + cell.width / 2 - drawn / 2
-          : cell.x + padX;
+          ? cell.x + (insets.left + cell.width - insets.right) / 2 - drawn / 2
+          : cell.x + insets.left;
     const y = firstY + index * lineHeight;
     line.forEach((run, runIndex) => {
       const width = widths[runIndex] * squeeze;
@@ -1327,6 +1618,406 @@ function drawCellUnderline(
   }
 }
 
+/** A cell's canvas font at `size` px. */
+function cellFont(cell: CellLayout, size: number): string {
+  return [cell.italic ? "italic" : "", cell.bold ? "bold" : "", `${size}px`, cell.fontFamily].filter(Boolean).join(" ");
+}
+
+/** The font's line box (the `normal` line height CSS lays a line in) and its
+ *  baseline from the box's top, in the context's current font. */
+function fontLineBox(ctx: CanvasCtx2D, size: number): { height: number; baseline: number } {
+  const metrics = ctx.measureText?.("Hg");
+  const ascent = metrics?.fontBoundingBoxAscent;
+  const descent = metrics?.fontBoundingBoxDescent;
+  if (typeof ascent === "number" && typeof descent === "number" && Number.isFinite(ascent + descent) && ascent + descent > 0) {
+    return { height: ascent + descent, baseline: ascent };
+  }
+  return { height: size * 1.2, baseline: size * 0.95 };
+}
+
+/** Along a span from `start` to `end`, where a block `size` long stands. */
+function placeAlong(start: number, end: number, size: number, at: "start" | "middle" | "end"): number {
+  return at === "start" ? start : at === "end" ? end - size : start + (end - start - size) / 2;
+}
+
+/**
+ * Turned or stacked text, as the grid and the page draw it:
+ * - an angle (1-89 either way) is the turned line box Excel places
+ *   (angledCellTextBox), in the cell or along its band;
+ * - a quarter turn lays the line down the cell (90 reads upward, -90
+ *   downward), placed by the cell's alignment, Wrap Text breaking it at the
+ *   cell's height into columns;
+ * - Vertical Text stacks the letters upright a line apart, a column per line
+ *   (East Asian text right to left).
+ */
+function drawOrientedText(ctx: CanvasCtx2D, cell: CellLayout, padX: number): void {
+  const size = cell.fontSize;
+  ctx.font = cellFont(cell, size);
+  ctx.fillStyle = cell.textColor;
+  const measure = (text: string) => (ctx.measureText ? ctx.measureText(text).width : text.length * size * 0.6);
+  const box = fontLineBox(ctx, size);
+  const turn = Boolean(ctx.save && ctx.restore && ctx.translate && ctx.rotate);
+  const align = cell.orientedAlign ?? cell.textAlign;
+  const across = align === "left" ? "start" : align === "right" ? "end" : "middle";
+  const vertical = cell.orientedVerticalAlign ?? cell.verticalAlign;
+  const down = vertical === "top" ? "start" : vertical === "middle" ? "middle" : "end";
+  const left = cell.x + padX;
+  const right = cell.x + cell.width - padX;
+  const top = cell.y + EXPORT_CELL_PADDING_Y;
+  const bottom = cell.y + cell.height - EXPORT_CELL_PADDING_Y;
+  ctx.textAlign = "left";
+  if (cell.stacked) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const pitch = box.height;
+    const columns = cell.lines.map((line) => Array.from(line.replace(/[ \u3000]+$/u, "")));
+    const eastAsian = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/u.test(cell.text);
+    const blockWidth = columns.length * pitch;
+    const blockHeight = Math.max(0, ...columns.map((chars) => chars.length)) * pitch;
+    const x0 = placeAlong(left, right, blockWidth, across);
+    const y0 = placeAlong(top, bottom, blockHeight, down);
+    columns.forEach((chars, column) => {
+      const columnX = eastAsian ? x0 + blockWidth - (column + 1) * pitch : x0 + column * pitch;
+      chars.forEach((char, at) => ctx.fillText(char, columnX + pitch / 2, y0 + at * pitch + size / 2));
+    });
+    return;
+  }
+  const angle = cell.rotation ?? 0;
+  ctx.textBaseline = "alphabetic";
+  if (Math.abs(angle) === 90) {
+    // Unwrapped, the line is one (its breaks are spaces, nowrap); wrapped, it
+    // breaks at the cell's height.
+    const length = Math.max(1, bottom - top);
+    const lines = cell.wrapText ? cell.lines.flatMap((line) => wrapLine(ctx, line, length)) : [cell.lines.join(" ")];
+    const thick = box.height;
+    const blockWidth = lines.length * thick;
+    const blockLength = Math.max(0, ...lines.map(measure));
+    const x0 = placeAlong(left, right, blockWidth, across);
+    const y0 = placeAlong(top, bottom, blockLength, down);
+    lines.forEach((line, index) => {
+      if (!turn) {
+        ctx.fillText(line, x0, y0 + box.baseline);
+        return;
+      }
+      ctx.save!();
+      if (angle === -90) {
+        // Read downward, the glyphs' tops to the right; the first line on the right.
+        ctx.translate!(x0 + blockWidth - index * thick, y0);
+        ctx.rotate!(Math.PI / 2);
+      } else {
+        // Read upward from the foot, the glyphs' tops to the left; the first line on the left.
+        ctx.translate!(x0 + index * thick, y0 + blockLength);
+        ctx.rotate!(-Math.PI / 2);
+      }
+      ctx.fillText(line, 0, box.baseline);
+      ctx.restore!();
+    });
+    return;
+  }
+  const text = cell.lines.join(" ");
+  const placed = angledCellTextBox({
+    mode: cell.band ? "band" : "rect",
+    angle,
+    width: cell.width,
+    height: cell.height,
+    textWidth: measure(text),
+    fontSize: size,
+    align: cell.orientedAlign ?? "left",
+    verticalAlign: cell.orientedVerticalAlign ?? cell.verticalAlign,
+  });
+  // The line box is placed by its top-left corner before it turns; the
+  // glyphs stand in it as CSS centres them in their line.
+  const baseline = (placed.lineHeight - box.height) / 2 + box.baseline;
+  if (!turn) {
+    ctx.fillText(text, cell.x + placed.x, cell.y + placed.y + baseline);
+    return;
+  }
+  ctx.save!();
+  ctx.translate!(cell.x + placed.x, cell.y + placed.y);
+  ctx.rotate!((placed.rotate * Math.PI) / 180);
+  ctx.fillText(text, 0, baseline);
+  ctx.restore!();
+}
+
+/** Shrink to Fit: the cell at the size its text fits at (Excel shrinks the
+ *  font, never the glyphs' width): the caller's fitted size, else measured
+ *  as the grid fits it, a whole or half pixel; rich text takes every run to
+ *  the one scale. */
+function shrunkCell(ctx: CanvasCtx2D, cell: CellLayout, padX: number): CellLayout {
+  const room = cell.width - 2 * padX - (cell.indentLeft ?? 0) - (cell.indentRight ?? 0);
+  if (cell.runs) {
+    const width = cell.runs.reduce((sum, run) => sum + runWidth(ctx, run), 0);
+    const scale = shrinkToFitFontScale(width, room);
+    if (scale >= 1) return cell;
+    return {
+      ...cell,
+      runs: cell.runs.map((run) => ({
+        ...run,
+        fontSize: run.fontSize * scale,
+        ...(run.baselineShift !== undefined ? { baselineShift: run.baselineShift * scale } : {}),
+      })),
+    };
+  }
+  if (cell.shrunkFontSize !== undefined) return { ...cell, fontSize: cell.shrunkFontSize };
+  const drawSize = cell.script ? cell.fontSize * SPREADSHEET_SCRIPT_FONT_SCALE : cell.fontSize;
+  ctx.font = cellFont(cell, drawSize);
+  const widest = Math.max(0, ...cell.lines.map((line) => (ctx.measureText ? ctx.measureText(line).width : line.length * drawSize * 0.6)));
+  const scale = shrinkToFitFontScale(widest, room);
+  if (scale >= 1) return cell;
+  return { ...cell, fontSize: Math.max(4, Math.floor(cell.fontSize * scale * 2) / 2) };
+}
+
+/** A conditional format's data bar in Excel's box (DATA_BAR_BOX): its place
+ *  and length shares of the box, a gradient fading away from the axis, its
+ *  border, and the dashed zero axis (the grid's canvas draws it so). */
+function drawDataBar(ctx: CanvasCtx2D, cell: CellLayout, bar: ConditionalDataBar): void {
+  const span = Math.max(0, cell.width - 2 * DATA_BAR_BOX.side);
+  const x = cell.x + DATA_BAR_BOX.side + (bar.startPercent / 100) * span;
+  const width = (bar.widthPercent / 100) * span;
+  const y = cell.y + DATA_BAR_BOX.top;
+  const height = Math.max(0, cell.height - DATA_BAR_BOX.top - DATA_BAR_BOX.bottom);
+  if (width > 0 && height > 0) {
+    const gradient = bar.gradient && ctx.createLinearGradient
+      ? ctx.createLinearGradient(bar.direction === "negative" ? x + width : x, 0, bar.direction === "negative" ? x : x + width, 0)
+      : null;
+    if (gradient) {
+      gradient.addColorStop(0, bar.color);
+      gradient.addColorStop(1, dataBarFadedColor(bar.color));
+      ctx.fillStyle = gradient;
+    } else {
+      ctx.fillStyle = bar.color;
+    }
+    ctx.fillRect(x, y, width, height);
+    if (bar.borderColor) {
+      ctx.strokeStyle = bar.borderColor;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+    }
+  }
+  if (bar.axisColor && ctx.beginPath && ctx.moveTo && ctx.lineTo && ctx.stroke) {
+    const axisX = Math.round(cell.x + DATA_BAR_BOX.side + (bar.axisPercent / 100) * span) + 0.5;
+    ctx.strokeStyle = bar.axisColor;
+    ctx.lineWidth = 1;
+    ctx.setLineDash?.([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(axisX, cell.y + 2);
+    ctx.lineTo(axisX, cell.y + cell.height - 2);
+    ctx.stroke();
+    ctx.setLineDash?.([]);
+  }
+}
+
+/** The icon's side, px: the grid's and the page's 15. */
+const EXPORT_ICON_SIZE = 15;
+
+/** An icon-set icon at the cell's left (2 px in), standing by the cell's
+ *  vertical alignment inside its 2 px band, as the grid draws it. */
+function drawCellIcon(ctx: CanvasCtx2D, cell: CellLayout, icon: ExportCellIcon): void {
+  if (!icon.image || !ctx.drawImage) return;
+  const y =
+    cell.verticalAlign === "top"
+      ? cell.y + 2
+      : cell.verticalAlign === "middle"
+        ? cell.y + (cell.height - EXPORT_ICON_SIZE) / 2
+        : cell.y + cell.height - 2 - EXPORT_ICON_SIZE;
+  ctx.drawImage(icon.image, cell.x + 2.5, y, EXPORT_ICON_SIZE, EXPORT_ICON_SIZE);
+}
+
+/** The sparkline palette's defaults (SpreadsheetSparklineGlyph). */
+const SPARKLINE_COLOR = "#0d9488";
+const SPARKLINE_NEGATIVE = "#dc2626";
+
+/**
+ * A sparkline as the cell's background (SparklineGlyph's drawing): a line 4
+ * px in from the top and foot and 2 px from the sides, columns and win/loss
+ * 2 px all round; the plot from the shared geometry (sparklinePoints), the
+ * line at its weight, the markers as diamonds of their own size.
+ */
+function drawSparkline(ctx: CanvasCtx2D, cell: CellLayout, entry: ExportSparkline): void {
+  const { sparkline, values, axisBounds } = entry;
+  const insetY = sparkline.type === "line" ? 4 : 2;
+  const box = { x: cell.x + 2, y: cell.y + insetY, width: cell.width - 4, height: cell.height - 2 * insetY };
+  if (!(box.width > 0) || !(box.height > 0)) return;
+  const W = 80;
+  const H = 18;
+  const model = sparklinePoints([...values], sparkline.type, W, H, {
+    displayEmptyCellsAs: sparkline.displayEmptyCellsAs,
+    includeZero: sparkline.displayXAxis,
+    minimum: axisBounds?.minimum,
+    maximum: axisBounds?.maximum,
+    customMinimum: sparkline.minAxisType === "custom",
+    customMaximum: sparkline.maxAxisType === "custom",
+  });
+  const px = (x: number) => box.x + (x / W) * box.width;
+  const py = (y: number) => box.y + (y / H) * box.height;
+  const color = sparkline.color || SPARKLINE_COLOR;
+  const negative = sparkline.negativeColor || SPARKLINE_NEGATIVE;
+  const plotted = model.type === "line" ? model.pointValues : model.barValues;
+  const minimum = plotted.length ? Math.min(...plotted) : 0;
+  const maximum = plotted.length ? Math.max(...plotted) : 0;
+  // Excel's precedence: high, low, first, last, negative, then markers.
+  const pointColor = (value: number, ordinal: number): string | null => {
+    if (sparkline.high && value === maximum) return sparkline.highColor || color;
+    if (sparkline.low && value === minimum) return sparkline.lowColor || color;
+    if (sparkline.first && ordinal === 0) return sparkline.firstColor || color;
+    if (sparkline.last && ordinal === plotted.length - 1) return sparkline.lastColor || color;
+    if (sparkline.negative && value < 0) return negative;
+    if (sparkline.markers) return sparkline.markerColor || color;
+    return null;
+  };
+  const paths = Boolean(ctx.beginPath && ctx.moveTo && ctx.lineTo && ctx.stroke);
+  if (sparkline.displayXAxis && model.zeroY !== null && paths) {
+    ctx.strokeStyle = sparkline.axisColor || "#94a3b8";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath!();
+    ctx.moveTo!(box.x, py(model.zeroY));
+    ctx.lineTo!(box.x + box.width, py(model.zeroY));
+    ctx.stroke!();
+  }
+  if (model.type === "line") {
+    const strokePx = sparklineStrokeWidthPx(sparkline);
+    if (paths) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = strokePx;
+      const previousJoin = ctx.lineJoin;
+      const previousCap = ctx.lineCap;
+      if (previousJoin !== undefined) ctx.lineJoin = "round";
+      if (previousCap !== undefined) ctx.lineCap = "round";
+      for (const segment of model.segments) {
+        if (segment.length < 2) continue;
+        ctx.beginPath!();
+        segment.forEach((point, index) => (index === 0 ? ctx.moveTo!(px(point.x), py(point.y)) : ctx.lineTo!(px(point.x), py(point.y))));
+        ctx.stroke!();
+      }
+      if (previousJoin !== undefined) ctx.lineJoin = previousJoin;
+      if (previousCap !== undefined) ctx.lineCap = previousCap;
+    }
+    const half = sparklineMarkerDiagonalPx(sparkline) / 2;
+    model.points.forEach((point, index) => {
+      const markerColor = pointColor(model.pointValues[index], index);
+      if (!markerColor && model.points.length !== 1) return;
+      const x = px(point.x);
+      const y = py(point.y);
+      if (!markerColor) {
+        // A lone point with no marker: a dot of twice the line.
+        ctx.fillStyle = color;
+        ctx.fillRect(x - strokePx, y - strokePx, strokePx * 2, strokePx * 2);
+        return;
+      }
+      ctx.fillStyle = markerColor;
+      if (paths && ctx.closePath && ctx.fill) {
+        ctx.beginPath!();
+        ctx.moveTo!(x, y - half);
+        ctx.lineTo!(x + half, y);
+        ctx.lineTo!(x, y + half);
+        ctx.lineTo!(x - half, y);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillRect(x - half / 2, y - half / 2, half, half);
+      }
+    });
+    return;
+  }
+  model.bars.forEach((bar, index) => {
+    ctx.fillStyle = pointColor(model.barValues[index], index) || (sparkline.negative && bar.positive === false ? negative : color);
+    ctx.fillRect(px(bar.x), py(bar.y), (bar.width / W) * box.width, (bar.height / H) * box.height);
+  });
+}
+
+/**
+ * A header's filter button as the window draws it (`.tableFilterButton`,
+ * Excel's AutoFilter button, XLS-A050): an 18 px square 3 px in from the
+ * cell's end and 2 px above its foot, grey-edged on a light gradient, with
+ * the drop-down triangle; a filtered or sorted column's in green with a
+ * funnel or the sort's arrow.
+ */
+function drawFilterButton(ctx: CanvasCtx2D, cell: CellLayout, button: ExportFilterButton, atLeft: boolean): void {
+  const width = Math.max(6, Math.min(18, cell.width - 9));
+  const height = 18;
+  const x = atLeft ? cell.x + 3 : cell.x + cell.width - 3 - width;
+  const y = cell.y + cell.height - 2 - height;
+  const active = button.active === true || button.state !== "arrow";
+  const clipped = Boolean(ctx.save && ctx.restore && ctx.beginPath && ctx.rect && ctx.clip);
+  if (clipped) {
+    ctx.save!();
+    ctx.beginPath!();
+    ctx.rect!(cell.x, cell.y, cell.width, cell.height);
+    ctx.clip!();
+  }
+  const face = !active && ctx.createLinearGradient ? ctx.createLinearGradient(0, y, 0, y + height) : null;
+  if (face) {
+    face.addColorStop(0, "#fdfdfd");
+    face.addColorStop(1, "#ececec");
+    ctx.fillStyle = face;
+  } else {
+    ctx.fillStyle = active ? "#eaf4ed" : "#f4f4f4";
+  }
+  ctx.fillRect(x, y, width, height);
+  ctx.strokeStyle = active ? "#15803d" : "#ababab";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+  const ink = active ? "#116530" : "#444444";
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const paths = Boolean(ctx.beginPath && ctx.moveTo && ctx.lineTo && ctx.closePath && ctx.fill && ctx.stroke);
+  if (paths && button.state === "filtered") {
+    // The funnel (12 px, a 24 px drawing at half scale).
+    const u = 0.5;
+    const ox = cx - 6;
+    const oy = cy - 6;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1;
+    ctx.beginPath!();
+    ctx.moveTo!(ox + 22 * u, oy + 3 * u);
+    ctx.lineTo!(ox + 2 * u, oy + 3 * u);
+    ctx.lineTo!(ox + 10 * u, oy + 12.46 * u);
+    ctx.lineTo!(ox + 10 * u, oy + 19 * u);
+    ctx.lineTo!(ox + 14 * u, oy + 21 * u);
+    ctx.lineTo!(ox + 14 * u, oy + 12.46 * u);
+    ctx.closePath!();
+    ctx.stroke!();
+  } else if (paths && (button.state === "ascending" || button.state === "descending")) {
+    // The sort's arrow beside the drop-down's triangle.
+    const up = button.state === "descending";
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+    ctx.lineWidth = 1;
+    ctx.beginPath!();
+    ctx.moveTo!(cx - 3, cy - 5);
+    ctx.lineTo!(cx - 3, cy + 5);
+    ctx.stroke!();
+    ctx.beginPath!();
+    if (up) {
+      ctx.moveTo!(cx - 5.5, cy - 2.5);
+      ctx.lineTo!(cx - 3, cy - 5.5);
+      ctx.lineTo!(cx - 0.5, cy - 2.5);
+    } else {
+      ctx.moveTo!(cx - 5.5, cy + 2.5);
+      ctx.lineTo!(cx - 3, cy + 5.5);
+      ctx.lineTo!(cx - 0.5, cy + 2.5);
+    }
+    ctx.closePath!();
+    ctx.fill!();
+    ctx.beginPath!();
+    ctx.moveTo!(cx + 0.5, cy - 1.5);
+    ctx.lineTo!(cx + 5.5, cy - 1.5);
+    ctx.lineTo!(cx + 3, cy + 2);
+    ctx.closePath!();
+    ctx.fill!();
+  } else if (paths) {
+    // The drop-down triangle (a 10 px drawing: M2 3.5h6L5 7z).
+    ctx.fillStyle = ink;
+    ctx.beginPath!();
+    ctx.moveTo!(cx - 3, cy - 1.5);
+    ctx.lineTo!(cx + 3, cy - 1.5);
+    ctx.lineTo!(cx, cy + 2);
+    ctx.closePath!();
+    ctx.fill!();
+  }
+  if (clipped) ctx.restore!();
+}
+
 /**
  * Draw a `RangeLayout` onto a canvas context.  PURE in the sense that all
  * geometry is pre-computed; only the 2D API calls live here.
@@ -1351,13 +2042,28 @@ export function drawLayoutToCtx(
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-  // Cell backgrounds + text.
+  // Cell backgrounds, pictures and check boxes first, every cell's: a text
+  // that runs over the empty cells beside it is drawn over their fill.
   for (const cell of cells) {
-    // Background (only when non-null / non-white).
-    if (cell.backgroundColor && cell.backgroundColor !== "#ffffff") {
+    // Background (only when non-null / non-white); an angled band's fill is
+    // the slanted band in place of the cell's rectangle.
+    if (cell.band) {
+      if (cell.band.fill && ctx.beginPath && ctx.moveTo && ctx.lineTo && ctx.closePath && ctx.fill) {
+        ctx.fillStyle = cell.band.fill;
+        ctx.beginPath();
+        cell.band.shape.corners.forEach(([x, y], index) =>
+          index === 0 ? ctx.moveTo!(cell.x + x, cell.y + y) : ctx.lineTo!(cell.x + x, cell.y + y));
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (cell.backgroundColor && cell.backgroundColor !== "#ffffff") {
       ctx.fillStyle = cell.backgroundColor;
       ctx.fillRect(cell.x, cell.y, cell.width, cell.height);
     }
+    // A data bar and a sparkline lie under the text, the icon beside it.
+    if (cell.dataBar) drawDataBar(ctx, cell, cell.dataBar);
+    if (cell.sparkline) drawSparkline(ctx, cell, cell.sparkline);
+    if (cell.icon) drawCellIcon(ctx, cell, cell.icon);
 
     // A picture value, fitted in the cell as the grid shows it.
     const loaded = cell.picture ? pictures?.get(cell.picture.src) : undefined;
@@ -1366,20 +2072,88 @@ export function drawLayoutToCtx(
       if (box) ctx.drawImage(loaded.image, box.x, box.y, box.width, box.height);
     }
     if (cell.checkbox) drawCellCheckbox(ctx, cell, cell.checkbox.checked);
+  }
 
-    // Text, in the cell's own base direction (B397), kept inside the cell
+  // The vertical gridlines a text runs over are not drawn (Excel): the
+  // boundaries, by x and the cell's top, inside the extent each text covers.
+  const gridlineCovered = new Set<string>();
+  const boundaryKey = (x: number, y: number) => `${Math.round(x * 100)}:${Math.round(y * 100)}`;
+  const boundaries = new Map<number, number[]>();
+  for (const cell of cells) {
+    const row = boundaries.get(cell.y) ?? [];
+    row.push(cell.x, cell.x + cell.width);
+    boundaries.set(cell.y, row);
+  }
+  const coverBoundaries = (cell: CellLayout, from: number, to: number) => {
+    for (const x of boundaries.get(cell.y) ?? []) {
+      if (x > from + 0.5 && x < to - 0.5) gridlineCovered.add(boundaryKey(x, cell.y));
+    }
+  };
+  const textMeasure = (cell: CellLayout): number => {
+    if (cell.runs) {
+      return cell.runs.reduce((sum, run) => sum + runWidth(ctx, run), 0);
+    }
+    const drawSize = cell.script ? cell.fontSize * SPREADSHEET_SCRIPT_FONT_SCALE : cell.fontSize;
+    ctx.font = [cell.italic ? "italic" : "", cell.bold ? "bold" : "", `${drawSize}px`, cell.fontFamily].filter(Boolean).join(" ");
+    return ctx.measureText ? ctx.measureText(cell.text).width : cell.text.length * drawSize * 0.6;
+  };
+
+  // Text.
+  for (const laid of cells) {
+    if (!laid.text) continue;
+    if (laid.rotation || laid.stacked) {
+      // Kept in the cell, or along its band (which may lean past it).
+      if (canClip) {
+        ctx.save!();
+        ctx.beginPath!();
+        if (laid.band && ctx.moveTo && ctx.lineTo && ctx.closePath) {
+          laid.band.shape.corners.forEach(([x, y], index) =>
+            index === 0 ? ctx.moveTo!(laid.x + x, laid.y + y) : ctx.lineTo!(laid.x + x, laid.y + y));
+          ctx.closePath();
+        } else {
+          ctx.rect!(laid.x, laid.y, laid.width, laid.height);
+        }
+        ctx.clip!();
+      }
+      drawOrientedText(ctx, laid, padX);
+      if (canClip) ctx.restore!();
+      continue;
+    }
+    // Shrink to Fit draws the text at the size it fits at.
+    const cell = laid.shrink ? shrunkCell(ctx, laid, padX) : laid;
+    // The text's box: the cell less its padding, its indent on the side it
+    // counts from and an icon's room.
+    const insetLeft = padX + (cell.indentLeft ?? 0);
+    const insetRight = padX + (cell.indentRight ?? 0);
+    // The extent the text may take: the cell, and the empty cells beside it
+    // its alignment runs it over, as far as it reaches.
+    let clipLeft = cell.x;
+    let clipRight = cell.x + cell.width;
+    if (cell.overflow) {
+      const excess = textMeasure(cell) - Math.max(1, cell.width - insetLeft - insetRight);
+      if (excess > 0) {
+        const anchor = cell.textAlign;
+        const leftward = anchor === "right" ? excess : anchor === "center" ? excess / 2 : 0;
+        const rightward = anchor === "left" ? excess : anchor === "center" ? excess / 2 : 0;
+        clipLeft = cell.x - Math.min(cell.overflow.left, leftward);
+        clipRight = cell.x + cell.width + Math.min(cell.overflow.right, rightward);
+        coverBoundaries(cell, clipLeft, clipRight);
+      }
+    }
+
+    // Text, in the cell's own base direction (B397), kept inside its extent
     // as the grid keeps it: a line taller than its row is cut at the edges.
-    const clipped = canClip && Boolean(cell.text);
+    const clipped = canClip;
     if (clipped) {
       ctx.save!();
       ctx.beginPath!();
-      ctx.rect!(cell.x, cell.y, cell.width, cell.height);
+      ctx.rect!(clipLeft, cell.y, clipRight - clipLeft, cell.height);
       ctx.clip!();
     }
     const previousDirection = ctx.direction;
     if (cell.direction && cell.text) ctx.direction = cell.direction;
     if (cell.text && cell.runs) {
-      drawRichText(ctx, cell, cell.runs, padX);
+      drawRichText(ctx, cell, cell.runs, { left: insetLeft, right: insetRight });
     } else if (cell.text) {
       // A whole-cell script is drawn smaller, raised or lowered (B399).
       const drawSize = cell.script ? cell.fontSize * SPREADSHEET_SCRIPT_FONT_SCALE : cell.fontSize;
@@ -1399,11 +2173,11 @@ export function drawLayoutToCtx(
 
       const textX =
         textAlign === "right"
-          ? cell.x + cell.width - padX
+          ? cell.x + cell.width - insetRight
           : textAlign === "center"
-            ? cell.x + cell.width / 2
-            : cell.x + padX;
-      const maxWidth = Math.max(1, cell.width - padX * 2);
+            ? cell.x + (insetLeft + cell.width - insetRight) / 2
+            : cell.x + insetLeft;
+      const maxWidth = Math.max(1, cell.width - insetLeft - insetRight);
       const measure = (text: string) =>
         ctx.measureText ? ctx.measureText(text).width : text.length * drawSize * 0.6;
       // A hard line break stays a line break in the picture, and a wrapped
@@ -1457,7 +2231,7 @@ export function drawLayoutToCtx(
           drawSpreadLine(
             ctx,
             line,
-            cell.x + padX + spreadIndent,
+            cell.x + insetLeft + spreadIndent,
             spreadWidth,
             lineY(index) + shift,
             spread === "distributed",
@@ -1466,17 +2240,22 @@ export function drawLayoutToCtx(
           return;
         }
         if (cell.numberLayout && lines.length === 1) {
-          drawNumberLayoutLine(ctx, cell.numberLayout, cell.x + padX, cell.x + cell.width - padX, lineY(index) + shift, measure);
+          drawNumberLayoutLine(ctx, cell.numberLayout, cell.x + insetLeft, cell.x + cell.width - insetRight, lineY(index) + shift, measure);
           ctx.textAlign = textAlign as CanvasTextAlign;
           return;
         }
-        ctx.fillText(line, textX, lineY(index) + shift, maxWidth);
+        // A text that may run over its neighbours is never condensed: it is
+        // cut where they end (Excel), as are a number and a shrunk text
+        // (fitted to the cell, cut at its smallest); a wrapped one keeps the
+        // cell's width.
+        if (cell.overflow || cell.shrink || cell.numeric) ctx.fillText(line, textX, lineY(index) + shift);
+        else ctx.fillText(line, textX, lineY(index) + shift, maxWidth);
       });
       drawCellUnderline(
         ctx,
         cell,
         lines.map((line, index) => {
-          const width = Math.min(measure(line), maxWidth);
+          const width = cell.overflow ? Math.min(measure(line), clipRight - clipLeft) : Math.min(measure(line), maxWidth);
           return {
             x: textAlign === "right" ? textX - width : textAlign === "center" ? textX - width / 2 : textX,
             y: firstY + index * lineHeight,
@@ -1495,7 +2274,30 @@ export function drawLayoutToCtx(
   ctx.strokeStyle = EXPORT_GRID_LINE_COLOR;
   ctx.lineWidth = 0.5;
   for (const cell of cells) {
-    ctx.strokeRect(cell.x + 0.5, cell.y + 0.5, cell.width - 1, cell.height - 1);
+    const leftOpen = gridlineCovered.has(boundaryKey(cell.x, cell.y));
+    const rightOpen = gridlineCovered.has(boundaryKey(cell.x + cell.width, cell.y));
+    if ((!leftOpen && !rightOpen) || !ctx.beginPath || !ctx.moveTo || !ctx.lineTo || !ctx.stroke) {
+      ctx.strokeRect(cell.x + 0.5, cell.y + 0.5, cell.width - 1, cell.height - 1);
+      continue;
+    }
+    const x0 = cell.x + 0.5;
+    const x1 = cell.x + cell.width - 0.5;
+    const y0 = cell.y + 0.5;
+    const y1 = cell.y + cell.height - 0.5;
+    ctx.beginPath!();
+    ctx.moveTo!(x0, y0);
+    ctx.lineTo!(x1, y0);
+    ctx.moveTo!(x0, y1);
+    ctx.lineTo!(x1, y1);
+    if (!leftOpen) {
+      ctx.moveTo!(x0, y0);
+      ctx.lineTo!(x0, y1);
+    }
+    if (!rightOpen) {
+      ctx.moveTo!(x1, y0);
+      ctx.lineTo!(x1, y1);
+    }
+    ctx.stroke!();
   }
 
   // The cells' own borders, over the gridlines, as bands along each edge: a
@@ -1516,11 +2318,33 @@ export function drawLayoutToCtx(
     ctx.fillRect(x, y, w, h);
   };
   for (const cell of cells) {
+    if (cell.band) {
+      // The band's edges, slanted, in place of the cell's own.
+      if (ctx.beginPath && ctx.moveTo && ctx.lineTo && ctx.stroke) {
+        for (const stroke of cell.band.strokes) {
+          ctx.strokeStyle = stroke.color;
+          ctx.lineWidth = stroke.width;
+          ctx.setLineDash?.(stroke.dash ? stroke.dash.split(/\s+/).map(Number) : []);
+          ctx.beginPath();
+          ctx.moveTo(cell.x + stroke.x1, cell.y + stroke.y1);
+          ctx.lineTo(cell.x + stroke.x2, cell.y + stroke.y2);
+          ctx.stroke();
+        }
+        ctx.setLineDash?.([]);
+      }
+      continue;
+    }
     const { top, right, bottom, left } = cell.borders;
     if (top) band(top, cell.x, cell.y, cell.width, top.width);
     if (bottom) band(bottom, cell.x, cell.y + cell.height - bottom.width, cell.width, bottom.width);
     if (left) band(left, cell.x, cell.y, left.width, cell.height);
     if (right) band(right, cell.x + cell.width - right.width, cell.y, right.width, cell.height);
+  }
+
+  // Header filter buttons, over the cells' text and borders (the window's
+  // button stands over them).
+  for (const cell of cells) {
+    if (cell.filterButton) drawFilterButton(ctx, cell, cell.filterButton, Boolean(cell.filterButtonAtLeft));
   }
 
   // The drawings over the range, on top of the cells, bottom first; the
@@ -1544,6 +2368,29 @@ export function drawLayoutToCtx(
  * mutation. Every browser/canvas failure is fail-closed, including tainted
  * canvases and oversized data URLs rejected by the sheet-image model.
  */
+/**
+ * A short digest of everything a layout draws (its cells' text, runs, fills, borders, sizes, pictures' sources):
+ * two layouts with the same digest are the same picture. Objects other than plain ones and arrays are read as their
+ * text (an image element as its source).
+ */
+export function rangeLayoutFingerprint(layout: RangeLayout): string {
+  let text: string;
+  try {
+    text = JSON.stringify(layout, (_key, value: unknown) => {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+      const proto = Object.getPrototypeOf(value);
+      if (proto === Object.prototype || proto === null) return value;
+      const source = (value as { src?: unknown }).src;
+      return typeof source === "string" ? source : String(value);
+    });
+  } catch {
+    return "";
+  }
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) { hash ^= text.charCodeAt(index); hash = Math.imul(hash, 16777619); }
+  return `L${(hash >>> 0).toString(36)}.${text.length}`;
+}
+
 export function rangeLayoutToPngDataUrl(
   layout: RangeLayout,
   scale = 2,

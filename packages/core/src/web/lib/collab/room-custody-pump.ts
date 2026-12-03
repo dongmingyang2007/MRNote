@@ -48,6 +48,10 @@ export interface RoomCustodyPumpOptions<E extends RoomCustodyEdits = RoomCustody
 export interface RoomCustodyPump {
   /** The document changed (any transaction): looked at on the next tick. */
   noteChange: () => void;
+  /** The room says this member may write (again). A pump stopped by a refusal
+   * for want of access goes on with what the window holds; stopped for any
+   * other reason it stays so. */
+  resume: () => void;
   /** Stop: no further request is made. */
   dispose: () => void;
   /** For tests and diagnostics. */
@@ -222,6 +226,14 @@ export function createRoomCustodyPump<E extends RoomCustodyEdits = RoomCustodyEd
       if (stopped) return;
       dirty = true;
       unsettledSince ??= now();
+      schedule();
+    },
+    resume: () => {
+      if (stopped !== "refused:403") return;
+      stopped = null;
+      // Refused, so not held: the same document goes again.
+      lastSent = null;
+      dirty = true;
       schedule();
     },
     dispose: () => {

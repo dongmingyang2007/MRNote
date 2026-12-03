@@ -46,6 +46,8 @@ function note(label: string) {
   if (trace) console.debug("[inert]", label);
 }
 
+const EMPTY_LIST: readonly never[] = Object.freeze([]);
+
 function emptyOf(kind: ReturnKind, label: string): unknown {
   switch (kind) {
     case "promise":
@@ -59,7 +61,9 @@ function emptyOf(kind: ReturnKind, label: string): unknown {
     case "number":
       return 0;
     case "array":
-      return [];
+      // the same empty list every time: a stand-in read as an external
+      // store's snapshot (useSyncExternalStore) must not change between reads
+      return EMPTY_LIST;
     case "null":
       return null;
     case "unsubscribe":

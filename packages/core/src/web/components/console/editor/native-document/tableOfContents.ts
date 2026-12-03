@@ -1084,11 +1084,34 @@ function docNodeHoldsInlineObject(node: HeadingSourceNode): boolean {
   return found;
 }
 
+/**
+ * The ids of the entries {@link collectTocEntriesFromDoc} lists whose heading
+ * is a right-to-left paragraph (its `dir`). A table this editor made draws
+ * such an entry in a right-to-left row, and its Word file says so
+ * (`append_docx_table_of_contents`): the heading's direction decides, not
+ * the letter its words begin with. Not part of the entries themselves: they
+ * are stored as the table's rows, whose keys the server reads strictly.
+ */
+export function collectTocRightToLeftIdsFromDoc(
+  doc: HeadingSourceDoc,
+  normalizeLevel: TocLevelNormalizer = normalizeTocHeadingLevel,
+): Set<string> {
+  const rtlAt = new Set<number>();
+  const headings = walkDocHeadings(doc, normalizeLevel, () => true, null, rtlAt);
+  const ids = new Set<string>();
+  for (const index of rtlAt) {
+    const id = headings[index]?.id;
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
 function walkDocHeadings(
   doc: HeadingSourceDoc,
   normalizeLevel: TocLevelNormalizer,
   shouldDescend: HeadingTraversalPolicy,
   emptyAt: Set<number> | null,
+  rtlAt: Set<number> | null = null,
 ): TocHeading[] {
   const headings: TocHeading[] = [];
   const seeds: HeadingAnchorSeed[] = [];
@@ -1172,6 +1195,7 @@ function walkDocHeadings(
     if (emptyAt && text === "" && !docNodeHoldsInlineObject(node)) {
       emptyAt.add(headings.length);
     }
+    if (rtlAt && node.attrs?.dir === "rtl") rtlAt.add(headings.length);
     const entry: TocHeading = { level, text, id: "", pageNumber: Math.max(1, pageNumber) };
     const number = numberAt.get(pos);
     if (number) entry.number = number;

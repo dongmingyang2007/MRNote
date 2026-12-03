@@ -4,7 +4,7 @@
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
 import { withScriptFallbacks } from "./office-fonts/script-fallbacks";
-import { inlinePresentationDeckReceipts } from "./presentation-deck-receipts";
+import { inlinePresentationDeckReceipts, presentationDeckContentsEqual } from "./presentation-deck-receipts";
 import { apiPost } from "./api";
 import { pageDocumentJsonEquals } from "./page-save-acknowledgement";
 import { presentationNativeSavedContentMatches } from "./presentation-native-save";
@@ -233,7 +233,7 @@ export function presentationFontResolutionSavedMatches(
 export function presentationFontRefreshedSnapshot(refresh: {
   generation: number; before: Record<string, unknown>; after: Record<string, unknown>; saved: unknown;
 } | null, generation: number, snapshot: Record<string, unknown>, current: Record<string, unknown>, saved: unknown): Record<string, unknown> | undefined {
-  return refresh?.generation === generation && pageDocumentJsonEquals(refresh.before, snapshot) &&
-    pageDocumentJsonEquals(refresh.after, current) && pageDocumentJsonEquals(refresh.saved, saved)
+  return refresh?.generation === generation && presentationDeckContentsEqual(refresh.before, snapshot) &&
+    presentationDeckContentsEqual(refresh.after, current) && pageDocumentJsonEquals(refresh.saved, saved)
     ? structuredClone(refresh.after) : undefined;
 }

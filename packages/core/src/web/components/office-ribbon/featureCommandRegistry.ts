@@ -370,7 +370,26 @@ function normalizeSemanticContractEntries(
  * An exact canonical encoding, not a lossy short hash. Keeping the complete
  * canonical JSON string avoids collision-based proof substitution.
  */
+// The digests are compared by value; each binding issued built its own copy
+// of the same JSON, kept with the binding as long as it lives (a PDF window's
+// authorities re-issued on its edits: 132 copies of one command's digest after
+
+const internedSemanticDigests = new Map<string, string>();
+function internSemanticDigest(digest: string): string {
+  const known = internedSemanticDigests.get(digest);
+  if (known !== undefined) return known;
+  if (internedSemanticDigests.size >= 4096) internedSemanticDigests.clear();
+  internedSemanticDigests.set(digest, digest);
+  return digest;
+}
+
 function semanticDigest(
+  entries: readonly FeatureCommandSemanticContractEntry[],
+): string {
+  return internSemanticDigest(semanticDigestOf(entries));
+}
+
+function semanticDigestOf(
   entries: readonly FeatureCommandSemanticContractEntry[],
 ): string {
   return JSON.stringify(
@@ -550,9 +569,9 @@ function semanticDigestForBoundBindings(
           : (["value", binding.unavailableReasonKey] as const),
     ]);
   }
-  return JSON.stringify(
+  return internSemanticDigest(JSON.stringify(
     selected.sort((left, right) => compareRegistryIds(left[0], right[0])),
-  );
+  ));
 }
 
 function bindingIdentitiesEqual(

@@ -17,6 +17,8 @@
  */
 
 import { PresentationTextEngineSurfaceContext } from "./PresentationEngineTextBody";
+import { placeholderInheritedKerningPt, placeholderInheritedLetterSpacing } from "../../../../lib/presentation-office-body-ladder";
+import { POWERPOINT_DEFAULT_KERNING_PT, presentationRunKerningCss } from "../../../../lib/presentation/presentation-text-shaping";
 import { useAutofitMeasureVersion } from "../../../../lib/presentation/autofit-measure-store";
 import { isTextBoxBlock } from "@mrnote/core/web/lib/presentation-slide-buttons.ts";
 import { textBoxFillCss, resolveTextBoxFill, textBoxNativeGeometry } from "@mrnote/core/web/lib/presentation-text-fill.ts";
@@ -39,7 +41,8 @@ import {
 import { presentationDesktopShortcutFor } from "../../../../lib/presentation-desktop-shortcuts";
 import { normalizeParagraphsWithRuns, type SlideParagraphWithRuns } from "@mrnote/core/web/lib/presentation-text-buttons.ts";
 import { resolvePresentationTextStyle } from "../../../../lib/presentation-text-style-resolve";
-import { restoreTextareaSelectionAfterCommit, layoutPlaceholderPrompt, isEmptyContentPlaceholder } from "../../../../lib/presentation/text-editing-host";
+import { restoreTextareaSelectionAfterCommit, layoutPlaceholderPrompt, isEmptyContentPlaceholder, emptyPlaceholderPromptBlock } from "../../../../lib/presentation/text-editing-host";
+import { emptyPicturePlaceholderKind } from "@mrnote/core/web/lib/presentation-placeholder-picture.ts";
 import { paragraphIndexAtOffset } from "@mrnote/core/web/lib/presentation-paragraphs.ts";
 import {
   textStyleWithUniformIndent,
@@ -56,7 +59,8 @@ import {
   textBlockLineBreakCss,
   type PresentationFontSizeUnit,
 } from "../../../../lib/presentation/text-layout-css";
-import type { SlideMaster } from "@mrnote/core/web/lib/presentation-master.ts";
+import { isLayoutGraphicOnSlide, type SlideMaster } from "@mrnote/core/web/lib/presentation-master.ts";
+import { usePresentationEditRefusals } from "../../../../lib/presentation/edit-refused";
 import presentationChrome from "@mrnote/core/web/lib/presentation/presentation-window-shell.module.css";
 import {
   Image as ImageIcon,
@@ -177,6 +181,10 @@ export interface PresentationCanvasTextBlockCtl {
   blockAriaName: (block: PresentationBlock) => string;
   handleFindRevealedKey: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, target: string) => boolean;
   fillContentPlaceholder: (placeholderId: string, kind: "image" | "chart" | "table" | "media") => void;
+  /** A picture file dropped on an empty layout placeholder fills it (GAP K9q). */
+  fillPlaceholderWithFile: (placeholderId: string, file: File) => void;
+  /** A picture copied in the deck, pasted with the caret in an empty placeholder, fills it (GAP K9q/K9r). */
+  pasteCopiedPictureIntoPlaceholder: (placeholderId: string) => boolean;
   block: PresentationTextBlock | PresentationTextBoxBlock;
   /**
    * The box's words as drawn while an equation is written in them (the
@@ -328,63 +336,6 @@ function useRichPreviewFocusHandover(
   return { ref, host };
 }
 
-/**
- * An empty box read as if its first row held `words`: the prompt, drawn where
- * the typed words will be, and the empty row the caret is put in take their
- * row's formatting (its own first paragraph's, else the layout's) from it.
- */
-function emptyPlaceholderPromptBlock(block: PresentationTextBlock, words: string): PresentationTextBlock {
-  const own = (block as { paragraphs?: unknown }).paragraphs;
-  const prompt = {
-    ...block,
-    text: words,
-    runs: undefined,
-    ...(Array.isArray(own) && own.length > 0 && own[0] && typeof own[0] === "object"
-      ? { paragraphs: [{ ...(own[0] as Record<string, unknown>), text: words, runs: undefined }] }
-      : {}),
-  } as PresentationTextBlock;
-  return smartArtPromptFitted(prompt, words);
-}
-
-/**
- * An empty SmartArt shape's `[Text]` prompt on one line inside its shape. The
- * layout sizes an empty shape's words for no words (the largest size its
- * rules allow), and drawn at that size the prompt broke inside the word
- * ("[文" over "本]") and was cut off by the shape. PowerPoint shows the
- * prompt whole; it is the editor's drawing only, never the slide's words.
- */
-function smartArtPromptFitted(block: PresentationTextBlock, words: string): PresentationTextBlock {
-  const record = block as unknown as Record<string, unknown>;
-  const style = (record.style ?? {}) as Record<string, unknown>;
-  const size = style.fontSize;
-  const width = record.width;
-  const height = record.height;
-  if (
-    record.smartArtRole !== "label" ||
-    typeof size !== "number" ||
-    typeof width !== "number" ||
-    typeof height !== "number" ||
-    !(width > 0) ||
-    !(height > 0)
-  ) {
-    return block;
-  }
-  // The prompt's width in ems: an ideograph is one, anything else about half.
-  const ems = [...words].reduce((sum, ch) => sum + (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 1 : 0.56), 0);
-  const fit = Math.min((width / 12700) * 0.86 / Math.max(1, ems), (height / 12700) * 0.8 / 1.2);
-  if (!(fit < size)) return block;
-  const fitted = Math.max(1, Math.floor(fit * 2) / 2);
-  const paragraphs = (record.paragraphs as Record<string, unknown>[] | undefined)?.map((paragraph) => {
-    const own = paragraph.style as Record<string, unknown> | undefined;
-    return own && typeof own.fontSize === "number" ? { ...paragraph, style: { ...own, fontSize: fitted } } : paragraph;
-  });
-  return {
-    ...block,
-    style: { ...style, fontSize: fitted },
-    ...(paragraphs ? { paragraphs } : {}),
-  } as unknown as PresentationTextBlock;
-}
-
 function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextBlockCtl }) {
   // Shrink text on overflow measured on the slide's drawing: draw again when it lands.
   useAutofitMeasureVersion();
@@ -427,6 +378,8 @@ function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextB
     blockAriaName,
     handleFindRevealedKey,
     fillContentPlaceholder,
+    fillPlaceholderWithFile,
+    pasteCopiedPictureIntoPlaceholder,
     block,
     previewBlock,
     isSelected,
@@ -464,6 +417,10 @@ function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextB
   // the input: the selected host keeps its key while its words change, the
   // browser's own edits put back before React draws the words
   // (`usePresentationRichTypingKey`, its commit guard rendered below).
+  const editRefusals = usePresentationEditRefusals(
+    richPreviewHost.host,
+    ((previewBlock ?? block) as PresentationTextBlock).text ?? "",
+  );
   const { key: richTypingKey, commitGuard: richTypingCommitGuard } = usePresentationRichTypingKey({
     blockId: block.id,
     text: ((previewBlock ?? block) as PresentationTextBlock).text,
@@ -521,6 +478,54 @@ function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextB
                       // Words drawn turned in 3-D: a host hit-tested where they
                       // are drawn finds them here (`data-hit-where-drawn`).
                       data-words-turned={boxEffects?.hostTurn ? "" : undefined}
+                      // A picture file dropped on an empty picture or content
+                      // placeholder fills it, as the icon's picker does (GAP
+                      // K9q); anything else dropped is left to the page.
+                      onDragOver={
+                        emptyPicturePlaceholderKind(block)
+                          ? (event) => {
+                              if (Array.from(event.dataTransfer.types).includes("Files")) {
+                                event.preventDefault();
+                                event.dataTransfer.dropEffect = "copy";
+                              }
+                            }
+                          : undefined
+                      }
+                      onPasteCapture={
+                        emptyPicturePlaceholderKind(block as unknown as Record<string, unknown>)
+                          ? (event) => {
+                              // A picture pasted with the caret in the empty
+                              // placeholder fills it, as PowerPoint's paste
+                              // into an active placeholder does (GAP K9q/K9r).
+                              const file = Array.from(event.clipboardData?.files ?? []).find((candidate) =>
+                                candidate.type.startsWith("image/"),
+                              );
+                              if (!file) {
+                                if (pasteCopiedPictureIntoPlaceholder(block.id)) {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                }
+                                return;
+                              }
+                              event.preventDefault();
+                              event.stopPropagation();
+                              fillPlaceholderWithFile(block.id, file);
+                            }
+                          : undefined
+                      }
+                      onDrop={
+                        emptyPicturePlaceholderKind(block)
+                          ? (event) => {
+                              const file = Array.from(event.dataTransfer.files).find((candidate) =>
+                                candidate.type.startsWith("image/"),
+                              );
+                              if (!file) return;
+                              event.preventDefault();
+                              event.stopPropagation();
+                              fillPlaceholderWithFile(block.id, file);
+                            }
+                          : undefined
+                      }
                       // The text-box FILL / OUTLINE shows through in the editor so
                       // the author sees the background + border they applied. An
                       // un-styled block adds nothing (byte-stable render).
@@ -558,7 +563,12 @@ function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextB
                         // under it (lib/presentation/remote-caret-hold).
                         ref={(element) => { keepRemoteCaret(element, block.id, { composing: composingTextRef.current }); }}
                         value={(block as PresentationTextBlock).text}
-                        readOnly={equationBox || undefined}
+                        // A master's or layout's graphic on the slide is typed
+                        // in by nothing (`isTextEditLocked`), and its field is
+                        // no Tab stop: the browser's Tab focused it, the box was
+                        
+                        readOnly={equationBox || isLayoutGraphicOnSlide(block) || undefined}
+                        tabIndex={isLayoutGraphicOnSlide(block) ? -1 : undefined}
                         data-equation-box={equationBox ? "true" : undefined}
                         onPointerDown={(event) => {
                           textSelectionIntentRef.current += 1;
@@ -903,6 +913,12 @@ function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextB
                             // means "mixed", and must not erase the block style.
                             if (value !== undefined) blockStyle[key] = value;
                           }
+                          // An Office theme placeholder's characters at the spacing its layout gives them, as its
+                          // preview draws them, so the caret and the selection stand on the drawn letters (K9g).
+                          if (blockStyle.letterSpacing === undefined && block.type === "text") {
+                            const inheritedLetter = placeholderInheritedLetterSpacing(block as PresentationTextBlock, activeSlide, theme);
+                            if (inheritedLetter !== undefined) blockStyle.letterSpacing = inheritedLetter;
+                          }
                           // AUTOFIT: shrink the body font to fit when the block is
                           // in `shrink` mode + overflows (byte-stable otherwise).
                           const styled = textBlockStyleCss(
@@ -918,7 +934,7 @@ function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextB
                           // A SmartArt label's Chinese lines at PowerPoint's line, as its preview draws them.
                           const labelLine = presentationSmartArtLabelLineHeight(block, theme);
                           const base = labelLine === undefined ? styled : { ...styled, lineHeight: labelLine };
-                          const rendered = {
+                          const autofitted = {
                             ...withAutofitFontSize(
                               base,
                               autofitRenderForBlock(
@@ -933,6 +949,17 @@ function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextB
                             // A SmartArt label's WordArt (PPT-A010).
                             ...shapeTextPaintCss(block),
                           };
+                          // Kerned as its preview draws it (GAP K9m): at or above the box's kern size in its face's
+                          // kerned twin, else unkerned, so the caret and the line ends stand where the words do.
+                          const ownKerning = (block.source as { nativeKerning?: unknown } | null | undefined)?.nativeKerning;
+                          const editKerning = ownKerning !== undefined
+                            ? ownKerning
+                            : block.type === "text"
+                              ? placeholderInheritedKerningPt(block as PresentationTextBlock, activeSlide, theme) ?? POWERPOINT_DEFAULT_KERNING_PT
+                              : POWERPOINT_DEFAULT_KERNING_PT;
+                          const rendered = typeof editKerning === "number" && Number.isFinite(editKerning)
+                            ? presentationRunKerningCss(autofitted, { thresholdPt: editKerning })
+                            : autofitted;
                           if (!importedPptxText && !importedTextHasPreview) {
                             // An authored box's margins pad its text.
                             return textBlockDrawsInsets(block)
@@ -1020,6 +1047,29 @@ function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextB
                             </button>
                           ))}
                         </div>
+                      ) : emptyPicturePlaceholderKind(block) === "picture" ? (
+                        // An empty picture placeholder's one icon, at its
+                        // centre, as PowerPoint draws it: the picker's file
+                        // fills the placeholder, cropped to Fill (GAP K9q).
+                        <div
+                          className={`${presentationChrome.contentPlaceholderActions} ${presentationChrome.picturePlaceholderAction}`}
+                          role="toolbar"
+                          aria-label={t("presentation.layoutPlaceholder.picture")}
+                          data-testid="presentation-picture-placeholder-actions"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            title={t("presentation.addImageBlock")}
+                            aria-label={t("presentation.addImageBlock")}
+                            data-testid="presentation-picture-placeholder-image"
+                            data-kind="image"
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={() => fillContentPlaceholder(block.id, "image")}
+                          >
+                            <ImageIcon size={18} aria-hidden="true" />
+                          </button>
+                        </div>
                       ) : null}
                       {(() => {
                         // Non-editing preview: the textarea above edits raw lines
@@ -1037,7 +1087,10 @@ function PresentationCanvasTextBlockBody({ ctl }: { ctl: PresentationCanvasTextB
                         );
                         // The selected host's key: its words, kept across a
                         // letter typed in place (usePresentationRichTypingKey).
-                        const importedRichEditorKey = richTypingKey;
+                        // A refused edit rebuilds the host from the window's
+                        // words (`usePresentationEditRefusals`): the browser had
+                        // already changed its nodes, and nothing was drawn back.
+                        const importedRichEditorKey = editRefusals ? `${richTypingKey}:refused${editRefusals}` : richTypingKey;
                         // Local previews also own native text selection. Without
                         // this marker the object's click handler focuses its
                         // border and collapses the user's highlighted list text.

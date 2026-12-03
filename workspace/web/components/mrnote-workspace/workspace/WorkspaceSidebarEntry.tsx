@@ -1,5 +1,21 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
@@ -17,6 +33,13 @@ export {
   WORKSPACE_SIDEBAR_MIN_WIDTH,
   readWorkspaceSidebarWidth,
 } from "@/lib/mrnote-workspace/workspace/sidebar-width";
+
+
+
+
+
+
+
 
 export function useWorkspaceSidebarRevealClass(enabled: boolean): string | undefined {
   // the host calls this hook unconditionally: with the lab off it must ask for nothing (main's requests)
@@ -55,7 +78,7 @@ function load(): Promise<SidebarModule | null> {
     loaded = module;
     gaveUp = false;
     waiting.forEach((tell) => tell());
-
+    // ⌘K's AI answer (AI-3, CONTRACTS 15.5): its module, at a quiet moment once the sidebar is in
     loadQuickAnswerWhenQuiet();
     return module;
   }).catch(() => {
@@ -84,10 +107,10 @@ let asked = false;
 function askAfterFirstPaint(): void {
   if (asked || typeof window === "undefined") return;
   asked = true;
-
+  // after the open page's first screen (CONTRACTS 11.2.2: an editor drawing its first screen holds it; the reader's
   // first input, or the cap, lets it through at once), not 300 ms after the first frame: the full sidebar (inbox,
   // quick find, favourites, credits, calendar) came before a deck's first slide -- 56 more modules than main on a
-
+  
   afterFirstScreen(() => void load());
 }
 

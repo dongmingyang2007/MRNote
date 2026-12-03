@@ -172,6 +172,7 @@ import type {
 } from "@mrnote/core/web/components/office-ribbon/featureCommandRegistry.ts";
 import type { useTranslations } from "@mrnote/core/host/next-intl.tsx";
 import { PdfRibbonToolButton } from "../PdfRibbonButton";
+import { pdfRibbonLabControlId } from "../pdfRibbonControlIds";
 import { PdfSurfaceRibbonGroup } from "../PdfSurfaceRibbon";
 import surfaceStyles from "../PdfSurfaceRibbon.module.css";
 
@@ -476,6 +477,9 @@ export interface PdfViewerRibbonModel {
   /** Reflow: the text as one column at a size of the reader's own (PdfReflowView). */
   reflowOpen: boolean;
   setReflowOpen: Dispatch<SetStateAction<boolean>>;
+   
+  labReadView?: boolean;
+  onToggleLabReadView?: () => void;
   readMode: PdfReadMode;
   cycleReadMode: () => void;
   lineNumbersVisible: boolean;
@@ -678,7 +682,7 @@ export interface PdfViewerRibbonModel {
    * was over a page, as WPS pastes; from the ribbon it is nudged instead). */
   nativeVectorClipboardCommands: Readonly<{ copy: () => void; paste: () => void }>;
   runOrQueueNativeVectorCommand: (run: (handlers: { rotate: (degrees: number) => Promise<void>; duplicate: () => Promise<void>; arrange: (action: ShapeGeometryTransform) => Promise<void>; align: (command: PdfShapeAlignCommand) => Promise<void>; reorder: (direction: PdfNativeVectorLayerMove) => Promise<void>; resize: (axis: "width" | "height", valuePoints: number, lockAspectRatio?: boolean | undefined) => Promise<void>; remove: () => Promise<void>; merge: (operation: import("../../../../../lib/pdf/native-vector-selection-edit").PdfNativeVectorMergeOperation) => Promise<void>; style: (change: Readonly<{ outlineColor?: string | undefined; lineWidth?: number | undefined; lineStyle?: "solid" | "dashed" | "dotted" | undefined; lineStart?: "none" | "openArrow" | "closedArrow" | "circle" | "square" | undefined; lineEnd?: "none" | "openArrow" | "closedArrow" | "circle" | "square" | undefined; fillColor?: string | null | undefined; fillOpacity?: number | undefined; opacity?: number | undefined; blendMode?: "screen" | "normal" | "color" | "multiply" | "overlay" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" | "luminosity" | undefined; cornerRadius?: number | undefined; lineCap?: PdfShapeLineCap | undefined; lineJoin?: PdfShapeLineJoin | undefined; }>) => void; }) => unknown) => void;
-  annotationContextModel: { deleteDisabledReason?: string | undefined; deleteEnabled: boolean; duplicateDisabledReason?: string | undefined; duplicateEnabled: boolean; pasteDisabledReason?: string | undefined; pasteEnabled: boolean; copyDisabledReason?: string | undefined; copyEnabled: boolean; arrangeDisabledReason?: string | undefined; arrangeEnabled: boolean; styleDisabledReason?: string | undefined; styleEnabled: boolean; sizeDisabledReason?: string | undefined; busy: boolean; sizeEnabled: boolean; kind: PdfAnnotationContextKind; nativeSource: boolean; page: number; width: number; height: number; widthPoints?: number | undefined; heightPoints?: number | undefined; pointAnchor?: boolean | undefined; outlineColor?: string | undefined; lineWidth?: number | undefined; fillSupported?: boolean | undefined; fillColor?: string | null | undefined; fillOpacity?: number | undefined; attachment?: { name: string; mimeType: string; sizeBytes: number; saveEnabled: boolean; saveDisabledReason?: string | undefined; } | undefined; } | PdfAnnotationFormatContextRibbonModel | null;
+  annotationContextModel: { visualMask?: boolean | undefined; deleteDisabledReason?: string | undefined; deleteEnabled: boolean; duplicateDisabledReason?: string | undefined; duplicateEnabled: boolean; pasteDisabledReason?: string | undefined; pasteEnabled: boolean; copyDisabledReason?: string | undefined; copyEnabled: boolean; arrangeDisabledReason?: string | undefined; arrangeEnabled: boolean; styleDisabledReason?: string | undefined; styleEnabled: boolean; sizeDisabledReason?: string | undefined; busy: boolean; sizeEnabled: boolean; kind: PdfAnnotationContextKind; nativeSource: boolean; page: number; width: number; height: number; widthPoints?: number | undefined; heightPoints?: number | undefined; pointAnchor?: boolean | undefined; outlineColor?: string | undefined; lineWidth?: number | undefined; fillSupported?: boolean | undefined; fillColor?: string | null | undefined; fillOpacity?: number | undefined; attachment?: { name: string; mimeType: string; sizeBytes: number; saveEnabled: boolean; saveDisabledReason?: string | undefined; } | undefined; } | PdfAnnotationFormatContextRibbonModel | null;
   effectiveAnnotationContextLabels: PdfAnnotationFormatContextRibbonLabels;
   formFieldContextLabels: PdfFormFieldContextRibbonLabels;
   formFieldContextModel: { name: string; kind: PdfFormFieldContextKind; required: boolean; readOnly: boolean; width: number; height: number; busy: boolean; geometryEnabled: boolean; geometryDisabledReason: string | undefined; appearanceStyle: { backgroundColor: string; borderColor: string; borderWidth: number; } | undefined; appearanceStyleEnabled: boolean; appearanceStyleDisabledReason: string | undefined; quickPropertiesEnabled: boolean; quickPropertiesDisabledReason: string | undefined; propertiesEnabled: boolean; propertiesDisabledReason: string | undefined; optionsEnabled: boolean; optionsDisabledReason: string | undefined; actionsEnabled: boolean; actionsDisabledReason: string; } | null;
@@ -1322,12 +1326,15 @@ export function PdfViewerRibbon({ ribbon }: { ribbon: PdfViewerRibbonModel }) {
                 icon: "textBox",
                 label: t("pdfComment.textComment"),
                 onInvoke: () => void executeFreeTextActivation("annotate"),
+                controlId: pdfRibbonLabControlId("pdf-insert-text-comment"),
                 testId: "pdf-insert-text-comment",
               }
             : undefined,
           more: {
             disabled: loading,
-            icon: "moreComments",
+            
+            icon: pdfRibbonLabControlId("pdf-insert-more-comments") ? "comment" : "moreComments",
+            controlId: pdfRibbonLabControlId("pdf-insert-more-comments"),
             label: t("pdf.viewer.moreComments"),
             onInvoke: () => selectRibbonTab("annotate"),
             testId: "pdf-insert-more-comments",
@@ -1812,6 +1819,7 @@ export function PdfViewerRibbon({ ribbon }: { ribbon: PdfViewerRibbonModel }) {
             onInvoke: () => setReflowOpen((open) => !open),
             testId: "pdf-home-reflow",
           },
+          ...({}),
           // WPS: Home's 编辑内容 opens the Edit tab with the mode on.
           editContent: {
             active: contentEditModeActive,

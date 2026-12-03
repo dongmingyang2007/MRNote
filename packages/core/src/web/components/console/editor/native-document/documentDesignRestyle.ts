@@ -645,6 +645,13 @@ function blockWearsRecipe(node: ProseMirrorNode, recipe: DocumentStyleRecipe, se
 
 
 
+
+
+
+
+
+
+
 export function restyleFromRecipeStyleSets(tr: Transaction): Transaction | null {
   if (!wordStyleSetsServed()) return null;
   const doc = tr.doc;

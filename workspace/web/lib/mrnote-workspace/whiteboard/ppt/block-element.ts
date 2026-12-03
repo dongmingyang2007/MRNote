@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { PresentationBlock } from "@/components/console/editor/native-document/documentCommands";
 
 import { mergeRuns, runsFromText, textFromRuns, type TextRun } from "@/lib/presentation-runs";
@@ -32,13 +35,31 @@ export function boardLegacyView(): boolean {
   return searchFlag("board-legacy") === "1";
 }
 
+
+
+
+
+
+
+
 export function boardConnectorUpgrade(): boolean {
   return searchFlag("board-connector-upgrade") !== "0";
 }
 
+
+
+
+
+
+
 export function boardPictureUpgrade(): boolean {
   return searchFlag("board-picture-upgrade") !== "0";
 }
+
+
+
+
+
 
 export function boardSmartArtUpgrade(): boolean {
   return searchFlag("board-smartart-upgrade") !== "0";
@@ -128,6 +149,13 @@ export function blockRuns(element: BoardElement): TextRun[] {
 export function blockWordsPatch(element: BoardElement, runs: readonly TextRun[]): Record<string, unknown> {
   const { paragraphs: _paragraphs, ...block } = (element.data.block ?? {}) as Record<string, unknown>;
   void _paragraphs;
+  // the words of a text box made in a WordArt style take the paint it kept for them: on its runs from here, where the
+  // canvas ribbon reads and writes a text box's WordArt
+  if (block.type === "text" && block.textPaint && runs.length) {
+    const { textPaint, ...plain } = block;
+    const worn = runs.map((run) => (run.style?.textPaint ? run : ({ ...run, style: { ...(run.style ?? {}), textPaint } } as TextRun)));
+    return { block: { ...plain, id: element.id, text: textFromRuns(worn), runs: worn } };
+  }
   return { block: { ...block, id: element.id, text: textFromRuns([...runs]), runs: [...runs] } };
 }
 
@@ -138,6 +166,39 @@ export function withoutWords(element: BoardElement): BoardElement {
   void _runs;
   void _paragraphs;
   return { ...element, data: { ...element.data, block: { ...block, text: "" } } };
+}
+
+/** The look a text box keeps for the words it has none of yet (a WordArt style picked before typing), as a run's style;
+ *  undefined for any other block. */
+export function blockWordsStyle(element: BoardElement): TextRun["style"] {
+  const block = (element.data.block ?? {}) as { type?: unknown; textPaint?: unknown; style?: { bold?: unknown } };
+  if (block.type !== "text" || !block.textPaint) return undefined;
+  return { ...(block.style?.bold === true ? { bold: true } : {}), textPaint: block.textPaint } as TextRun["style"];
+}
+
+
+
+
+
+
+
+
+export function blockWritingLook(element: BoardElement): { style: TextRun["style"]; align: "left" | "center" | "right" | "justify"; middle: boolean } {
+  const block = (element.data.block ?? {}) as { type?: unknown; style?: Record<string, unknown> };
+  const style = block.style ?? {};
+  const shape = block.type === "shape";
+  const own: Record<string, unknown> = {};
+  if (typeof style.color === "string" && style.color) own.color = style.color;
+  if (typeof style.fontFamily === "string" && style.fontFamily) own.fontFamily = style.fontFamily;
+  if (style.bold === true) own.bold = true;
+  if (style.italic === true) own.italic = true;
+  if (style.underline === true) own.underline = true;
+  if (style.caps === "all" || style.caps === "small") own.caps = style.caps;
+  const kept = blockWordsStyle(element);
+  const merged = { ...own, ...(kept ?? {}) } as TextRun["style"];
+  const align = style.align === "center" || style.align === "right" || style.align === "justify" || style.align === "left" ? style.align : shape ? "center" : "left";
+  const anchor = typeof style.verticalAlign === "string" ? style.verticalAlign : shape ? "middle" : "top";
+  return { style: Object.keys(merged ?? {}).length ? merged : undefined, align, middle: anchor === "middle" };
 }
 
 /** The size its words are written at, CSS px (a block states points with `textFontSizeUnit: "point"`, else design px;

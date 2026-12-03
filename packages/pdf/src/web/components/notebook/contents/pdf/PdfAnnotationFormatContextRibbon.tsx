@@ -66,6 +66,9 @@ export interface PdfAnnotationFormatContextRibbonModel {
    * the moves in that direction grey out and say so, as Office does. */
   reorderAtFront?: boolean;
   reorderAtBack?: boolean;
+  /** The selected shape is itself such a cover (purpose visual_mask): it
+   * hides what is under it and removes nothing from the file. */
+  visualMask?: boolean;
   /** Cover the source vector with an appearance-only visual mask. */
   maskEnabled?: boolean;
   maskDisabledReason?: string;

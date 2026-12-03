@@ -1,5 +1,22 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -51,6 +68,9 @@ export interface MeetingNotesPanelProps {
   autoStart: boolean;
   /** The ask to start is taken (once the block starts it). */
   onAutoStarted?(): void;
+  
+
+
 
   mode: MeetingMode;
   /** The meeting's page (title, filed in, date, attendees, event), for "page" and "embedded". */
@@ -61,7 +81,7 @@ export interface MeetingNotesPanelProps {
   /** "删除": the meeting taken out of this place (and, for a meeting page, the meeting to the trash with its row);
    * `withEvent`: its calendar event deleted too (else only the link goes). */
   onDelete(withEvent: boolean): void;
-
+  /** Its time and attendees set: the calendar event made or changed (CONTRACTS 15.3.1 v1.3). */
   onSchedule?(patch: { start?: string; end?: string; allDay?: boolean; people?: MeetingPerson[] }): void;
   /** The notebook its attendees are picked from. */
   notebookId?: string | null;
@@ -69,7 +89,7 @@ export interface MeetingNotesPanelProps {
   partText(part: "summary" | "notes"): string;
   /** The area under the parts and transcript where the footer goes. */
   footerHost: HTMLElement;
-
+   
   canOpenPage?: boolean;
   /** 关联日历: the event picked (null: let go) -- a meeting page's link, or an inline block's own attribute. */
   onEvent?(event: MeetingEvent | null): void;
@@ -79,6 +99,11 @@ export interface MeetingNotesPanelProps {
 
 const K = (key: string) => `mrnoteWorkspace.meeting.${key}`;
 const LANGUAGES = ["", "zh", "en", "ja", "ko", "es", "fr", "de", "ru", "pt", "it", "ar"];
+
+
+
+
+
 
 const MEETING_STARTS_AT_ONCE = true;
 
@@ -176,10 +201,10 @@ function useRecording(meetingId: string, pollEvery: (recording: MeetingRecording
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meetingId, nudge, set]);
   // (stable: the panel's effects that read the meeting again must not restart with every render -- the other
-
+  
   const reread = useCallback(() => setNudge((value) => value + 1), []);
   // (the block's meeting changed -- an upload after a refused microphone: the last one's recording, failed, is never
-
+  
   return [recording && recording.id === meetingId ? recording : null, set, reread];
 }
 
@@ -309,7 +334,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
     if (previousView.current !== "done" && state.view === "done" && hasSummary) onTab("summary");
     previousView.current = state.view;
   }, [hasSummary, onTab, state.view]);
-
+  
   const shownSummary = useRef(attrs.summaryVersion);
   useEffect(() => {
     if (attrs.summaryVersion > shownSummary.current) onTab("summary");
@@ -327,6 +352,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
     }
   }, [pageId]);
 
+
   const begin = useCallback(
     async (input: { consent: boolean; system: boolean; language: string }) => {
       if (!pageId || busy) return;
@@ -339,6 +365,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
           capture: input.system ? "mic_system" : "mic",
           language: input.language,
           consent_acknowledged: input.consent,
+          
           template: (MEETING_TEMPLATES as readonly string[]).includes(attrs.template) && attrs.template !== "custom" ? attrs.template : "auto",
         });
         onAttrs({ meetingId: made.id, status: "recording" });
@@ -380,10 +407,12 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
       if (read) setSettings(read);
     }
     if (read?.require_consent) return openConsent();
+    
     if (!consentChoiceMade()) {
       setChoosing(true);
       return;
     }
+    
     if (consentAutoplay()) await speakConsent(read?.consent_message?.trim() || t(K("consent.defaultMessage")), language || props.locale);
     void begin({ consent: false, system: systemAudioOffered(), language });
   }, [begin, busy, language, openConsent, pageId, props.locale, settings, t]);
@@ -437,7 +466,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
         pagePick = picked.id;
       }
       setError(null);
-
+      
       // and asked again once (the server makes one summary however many times it is asked)
       const before = recording;
       setRecording({ ...recording, summary_status: "pending", segments_from: 0 });
@@ -474,7 +503,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
       case "summarizing":
         return <span className="mr-meeting__status" data-testid="meeting-status"><span className="mr-meeting__spinner" />{t(K(`status.${state.view}`))}</span>;
       case "done":
-
+        
         return (
           <span className="mr-meeting__status" data-testid="meeting-status" data-summary-failed={recording?.summary_status === "failed" || undefined}>
             {t(K(recording?.summary_status === "failed" ? "status.summaryFailed" : "status.done"))}{state.elapsedMs ? ` · ${clockOf(state.elapsedMs)}` : ""}
@@ -504,7 +533,8 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
       );
     }
     if (state.canStart && !consentOpen) {
-
+      
+      
       return (
         <MeetingSplitStart
           t={t}
@@ -521,6 +551,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
     return null;
   })();
 
+  
   // the link was lost -- the meetingId never reached the page -- and the block showed nothing)
   const [unlinked, setUnlinked] = useState<{ id: string; status: string; started_at: string | null } | null>(null);
   useEffect(() => {
@@ -530,6 +561,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
     return () => { live = false; };
   }, [attrs.meetingId, editable, pageId]);
 
+  
   // show until the finished one is in the page; failed, what was written stays with 重新生成
   // (`remote`: another window's 重新生成 heard by the light state read below -- its draft is read at once, before
   // this window's own read of the meeting says so)
@@ -544,7 +576,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
   // shows it as it comes (the light state read; only while this window is in sight)
   const shownVersion = recording?.summary_version ?? 0;
   useEffect(() => {
-
+    
     if (!attrs.meetingId || state.view !== "done" || state.summaryToApply !== null) return undefined;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -583,13 +615,13 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
       </div>,
     );
   }
-
+  
   // marked it failed, else the code a request was refused with
   // A start this window could not make for want of a microphone is said as that: its recording, ended at once with
-
+  
   const microphoneRefused = error === "microphone_denied" || error === "microphone_unavailable";
   // (while a new recording is being made in its place -- an upload after a refused microphone -- the failed one's
-
+  
   const failureCode = state.view === "failed" && !microphoneRefused && !busy ? (recording?.error_code ?? error ?? "unknown") : error;
   if (failureCode && !ERRORS.has(failureCode)) {
     notes.push(
@@ -627,7 +659,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
   if (state.recordingHere && recorder?.link === "offline") notes.push(<div key="offline" className="mr-meeting__note mr-meeting__note--warn">{t(K("error.liveUnavailable"))}</div>);
   if (tab === "summary" && recording && state.view === "done") {
     if (recording.summary_status === "too_short") {
-
+      
       notes.push(
         <div key="short" className="mr-meeting__note mr-meeting__note--action" data-testid="meeting-summary-too-short">
           <span>{t(K(recording.summary_error === "nothing_said" ? "summary.nothingSaid" : "summary.tooShort"))}</span>
@@ -640,12 +672,13 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
       );
     }
     else if (recording.summary_status === "failed") notes.push(<div key="failed" className="mr-meeting__note mr-meeting__note--error">{t(K("summary.failed"))}</div>);
-
+    
     else if (recording.summary_status === "done" && recording.summary?.partial) notes.push(<div key="partial" className="mr-meeting__note mr-meeting__note--warn" data-testid="meeting-summary-partial">{t(K("summary.partial"))}</div>);
   }
   // (once the draft shows what is being written, the status beside the title says the rest)
   if (tab === "summary" && !(draftShown && draft.summary) && (state.view === "summarizing" || (state.view === "done" && state.summaryToApply))) notes.push(<div key="writing" className="mr-meeting__note" data-testid="meeting-summary-writing"><span className="mr-meeting__spinner" />{t(K("summary.writing"))}</div>);
   if (tab === "summary" && !hasSummary && (state.view === "idle" || state.live || state.view === "transcribing")) notes.push(<div key="pending" className="mr-meeting__note">{t(K("summary.pending"))}</div>);
+
 
   const mode = props.mode;
   const meeting = props.meeting;
@@ -669,7 +702,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
   const consentMessage = settings?.consent_message?.trim() || t(K("consent.defaultMessage"));
   const speak = () => void speakConsent(consentMessage, language || props.locale);
   const [autoplay, setAutoplay] = useState(consentAutoplay);
-
+  
   const [askDelete, setAskDelete] = useState(false);
   const [askDeleteMedia, setAskDeleteMedia] = useState(false);
   const inlineEvent = mode === "inline" ? readEventLink(attrs.event) : null;
@@ -747,6 +780,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
         ) : null}
       </div>
       {mode === "page" ? (
+        
         <MeetingProperties t={t} locale={props.locale} meeting={meeting} editable={editable && !!meeting?.can_edit} onPatch={props.onMeetingPatch}
           onPickEvent={pickEvent} onRefile={props.onRefile} onSchedule={props.onSchedule} />
       ) : null}
@@ -763,7 +797,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
       ) : null}
       {notes}
       <div className="mr-meeting__tabs">
-        {/* */}
+        { }
         <SlidingSegmentedControl
           value={tab}
           semantic="tabs"
@@ -789,7 +823,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
         {editable && (inlineEvent || meeting?.event) && state.canStart && !attrs.meetingId && pageId && props.insertAgenda ? (
           // before the meeting, the block offers the agenda drafted by AI -- asked only when pressed, from what the
           // page holds (the event, its description, the carried-over to-dos); it appears in the notes at once, with no
-
+          
           <GlassButton size="compact" variant="secondary" data-testid="meeting-draft-agenda" disabled={drafting} aria-busy={drafting || undefined}
             onClick={() => void draftAgenda()}>
             <WandSparkles size={14} aria-hidden="true" />
@@ -811,7 +845,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
         />
       </div>
       {tab !== "notes" && state.view === "done" && recording?.audio_url ? (
-
+        
         // the transcript); a transcript line's time plays from there
         <MeetingAudio key={recording.id} t={t} meetingId={recording.id} url={recording.audio_url} />
       ) : null}
@@ -845,7 +879,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
           }}
           onRename={async (speaker, value) => {
             if (!recording) return;
-
+            
             const before = recording;
             const speakers = { ...recording.speakers };
             if (value && value.name.trim()) speakers[speaker] = { name: value.name.trim(), ...(value.user_id ? { user_id: value.user_id } : {}) };
@@ -886,6 +920,7 @@ export function MeetingNotesPanel(props: MeetingNotesPanelProps) {
           <span className="mr-meeting__consent-line" data-testid="meeting-consent-line">{consentLine}</span>
           <span className="mr-meeting__foot-tools">
             {editable && hasSummary && state.view === "done" && pageId && props.notebookId ? (
+              
               // decisions and action items, as an editable draft at the end of the page -- asked only when pressed
               <GlassButton size="compact" variant="secondary" data-testid="meeting-draft-recap"
                 onClick={() => askAiQuestion(props.notebookId as string, t(K("draftRecapPrompt"), { title: meetingTitle || titlePlaceholder, link: pageHref() }), { open: true, send: true })}>
@@ -1073,6 +1108,9 @@ function MeetingAudio({ t, meetingId, url }: { t: Translate; meetingId: string; 
   );
 }
 
+
+
+
 function ShareSummary({ t, title, pageHref, text, to, page }: { t: Translate; title: string; pageHref(): string; text(): string; to: readonly string[]; page: { notebookId: string; pageId: string } | null }) {
   const [copied, setCopied] = useState(false);
   const mail = (link = pageHref()) => {
@@ -1205,6 +1243,7 @@ function PublicMinutesAsk({ t, page, attendees, onMail }: { t: Translate; page: 
   );
 }
 
+ 
 function ConsentChoice({ t, onPick, onCancel }: { t: Translate; onPick(autoplay: boolean): void; onCancel(): void }) {
   return (
     <div className="mr-meeting__consent mr-meeting__choice" data-testid="meeting-consent-choice" role="group" aria-label={t(K("consent.title"))}>
@@ -1369,14 +1408,14 @@ function Transcript(props: {
   }, []);
 
   const empty = !turns.length && !partial;
-
+  
   const gaps = props.view === "done" && recording && !(recorder && recorder.phase !== "finished") ? recording.coverage_gaps ?? [] : [];
   const gapRow = (gap: { start_ms: number; end_ms: number }) => (
     <div key={`gap-${gap.start_ms}`} className="mr-meeting__gap" data-testid="meeting-transcript-gap">
       {t(K("transcript.gap"), { from: clockOf(gap.start_ms), to: clockOf(gap.end_ms) })}
     </div>
   );
-
+  
   // 说话人 2 where the summary said 刘总)
   const guesses = props.editable && recording && props.view === "done"
     ? (recording.summary?.speakers ?? []).flatMap((guess) => {

@@ -15,13 +15,14 @@
 import { isFormulaError, type SheetEvaluator, type SpillOverlay } from "@mrnote/core/web/lib/spreadsheet/formula-engine.ts";
 import { EXPLICIT_DEFAULT_BLANK_CELL, type CellMap, type SpreadsheetCell } from "@mrnote/core/web/lib/spreadsheet/cell-buttons.ts";
 import { recordCellMapEdit, recordCellMapRowPermutation } from "@mrnote/core/web/lib/spreadsheet/cell-map-lineage.ts";
-import { lineStyleAt, sameLineStyle, storedColumnStyles, type LineStyle, type LineStyleMap } from "@mrnote/core/web/lib/spreadsheet/line-styles.ts";
+import { lineLookOf, lineProtectionOf, lineStyleAt, sameLineStyle, storedColumnStyles, type LineStyle, type LineStyleMap } from "@mrnote/core/web/lib/spreadsheet/line-styles.ts";
 import { remapMergesByRowPermutation, type MergeSpan } from "@mrnote/core/web/lib/spreadsheet/merge-cells.ts";
 import type { SortFormatPlacement, SortLevel, SortOn } from "./multi-sort";
 import { parseA1Range } from "@mrnote/core/web/lib/spreadsheet/print-settings.ts";
 import { normalizeManualHidden } from "@mrnote/core/web/lib/spreadsheet/manual-hidden.ts";
 import { hiddenRowsFromGroups, type OutlineGroup } from "@mrnote/core/web/lib/spreadsheet/outline-groups.ts";
 import { relocateSortedCell } from "./sort";
+import { tablesWithRowIdsPermuted } from "@mrnote/core/web/lib/spreadsheet/data-table.ts";
 import { chartsAfterRowSort, objectsAfterRowSort, type SortObjectsGrid } from "./sort-objects";
 import type { DrawingObjectLike } from "./object-buttons";
 
@@ -42,6 +43,9 @@ export interface SortButtonSheet extends SortObjectsGrid {
   sortState?: SpreadsheetSortState;
   /** Drawings: one inside a single sorted row travels with it (Excel). */
   objects?: DrawingObjectLike[];
+  /** The file's controls past the page's placeholder cap, by their anchors
+   * (reading 1179): they travel as `objects` do. */
+  unpagedObjects?: DrawingObjectLike[];
   /** The sheet's own charts, by their cell anchors (lib/spreadsheet/chart-anchor). */
   charts?: Array<{ id: string; drawingAnchor?: unknown }>;
   /** Tables: a sort that moves part of one is refused (rowSortCutsTable). */
@@ -49,6 +53,8 @@ export interface SortButtonSheet extends SortObjectsGrid {
     range: { r1: number; c1: number; r2: number; c2: number };
     headerRow?: boolean;
     totalsRow?: boolean;
+    /** Body rows' identities: a sort keeps each with its row (DataTable.rowIds). */
+    rowIds?: unknown;
   }>;
 }
 
@@ -205,7 +211,14 @@ export function regionHasHeaderRow(
   if (regionFirstRowHasInnerBlank((column) => kindAt(region.r1, column) === "empty", region)) return false;
   if (region.r2 <= region.r1) return false;
   for (let column = region.c1; column <= region.c2; column += 1) {
-    if (kindAt(region.r1, column) === "string" && kindAt(region.r1 + 1, column) === "number") return true;
+    const top = kindAt(region.r1, column);
+    const below = kindAt(region.r1 + 1, column);
+    if (top === "string" && below === "number") return true;
+    // A blank on either side tells nothing, its format neither: R533-X51's
+    // houe0006 heading A4:E4 (top border) over blank A5:E5 (none), sorted from
+    // A5, is sorted as data by Windows Excel (xlsx-rounds night/n140/x51/truth,
+    // Range.Sort Header:=xlGuess). The xlsx-rounds oracle skips such columns too.
+    if (top === "empty" || below === "empty") continue;
     if (formatAt && formatAt(region.r1, column) !== formatAt(region.r1 + 1, column)) return true;
   }
   return false;
@@ -742,7 +755,8 @@ export function sourceOrderAmongVisibleRows(
   return order;
 }
 
-const AREA_LINK_FIELDS = ["hyperlink", "hyperlinkTooltip", "hyperlinkDisplay", "hyperlinkInArea", "hyperlinkRank"] as const;
+
+const AREA_LINK_FIELDS = ["hyperlink", "inertHyperlink", "hyperlinkTooltip", "hyperlinkDisplay", "hyperlinkInArea", "hyperlinkRank"] as const;
 const LINK_FIELDS = ["hyperlink", "hyperlinkTooltip", "hyperlinkDisplay", "hyperlinkRank"] as const;
 
 type LinkLayer = { hyperlink?: unknown; hyperlinkTooltip?: unknown; hyperlinkDisplay?: unknown; hyperlinkRank?: unknown };
@@ -933,9 +947,8 @@ function withSortedLineFormatBlanks(
       if (sheet.cells[`${source}:${col}`] !== undefined || sorted[key] !== undefined) continue;
       const shown = lineStyleAt(rowStyles, columnStyles, source, col) ?? {};
       if (sameLineStyle(shown, lineStyleAt(rowStyles, columnStyles, destination, col) ?? {})) continue;
-      const { locked, ...look } = shown as LineStyle & { locked?: unknown };
       out ??= { ...sorted };
-      out[key] = { ...EXPLICIT_DEFAULT_BLANK_CELL, style: { ...look }, ...(locked === false ? { locked: false } : {}) } as SpreadsheetCell;
+      out[key] = { ...EXPLICIT_DEFAULT_BLANK_CELL, style: lineLookOf(shown as LineStyle), ...lineProtectionOf(shown as LineStyle) } as SpreadsheetCell;
       keys.push(key);
     }
   });
@@ -1011,5 +1024,13 @@ export function rowSortedSheet<S extends SortButtonSheet>(
   const charts = chartsAfterRowSort(sheet.charts, sheet, { r1: dataR1, r2, c1, c2 }, (row) => destinations.get(row));
   if (charts !== sheet.charts) (next as SortButtonSheet).charts = charts;
   if (objects !== sheet.objects) (next as SortButtonSheet).objects = objects;
+  // The controls the page holds no placeholder for go by the same rule
+  // (Windows Excel moves all 193 of R518-X06's check boxes in the row, the
+  
+  const unpaged = objectsAfterRowSort(sheet.unpagedObjects, sheet, { r1: dataR1, r2, c1, c2 }, (row) => destinations.get(row));
+  if (unpaged !== sheet.unpagedObjects) (next as SortButtonSheet).unpagedObjects = unpaged;
+  // A table's rows keep their identities through the sort (CONTRACTS §12.1.2).
+  const tables = tablesWithRowIdsPermuted(sheet.dataTables as { range: Rect; headerRow?: boolean; rowIds?: unknown }[] | undefined, span, sourceOrder);
+  if (tables !== sheet.dataTables) (next as SortButtonSheet).dataTables = tables;
   return next;
 }

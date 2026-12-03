@@ -9,11 +9,5 @@
 /* eslint-disable */
 import { inertClass, inertComponent, inertFunction, inertHook, inertValue } from "@mrnote/core/host/inert.ts";
 
-export const buildVibeWidgetHtml: any = inertFunction("cut#buildVibeWidgetHtml", "unknown");
-export type buildVibeWidgetHtml = any;
-export const currentVibeWidgetAccent: any = inertFunction("cut#currentVibeWidgetAccent", "string");
-export type currentVibeWidgetAccent = any;
-export const currentVibeWidgetLocale: any = inertFunction("cut#currentVibeWidgetLocale", "string");
-export type currentVibeWidgetLocale = any;
-export const currentVibeWidgetTheme: any = inertFunction("cut#currentVibeWidgetTheme", "unknown");
-export type currentVibeWidgetTheme = any;
+export const then: any = inertFunction("cut#then", "unknown");
+export type then = any;

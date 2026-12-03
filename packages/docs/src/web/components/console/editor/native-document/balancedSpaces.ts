@@ -7,6 +7,7 @@ import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { carryMovedBlockDecorations, isLedgerMove, movedBlockCarryOn } from "@mrnote/core/web/components/console/editor/native-document/paged/movedBlockDecorations.ts";
 
 /**
  * Word's "Balance SBCS characters and DBCS characters"
@@ -184,7 +185,10 @@ export const BalancedSpaces = Extension.create({
           apply: (tr, previous) => {
             const measured = tr.getMeta(balancedSpacesKey) as DecorationSet | undefined;
             if (measured) return measured;
-            return tr.docChanged ? previous.map(tr.mapping, tr.doc) : previous;
+            if (!tr.docChanged) return previous;
+            const mapped = previous.map(tr.mapping, tr.doc);
+            // A paragraph the page ledger moved keeps its balanced spaces.
+            return isLedgerMove(tr) && movedBlockCarryOn() ? carryMovedBlockDecorations(tr, previous, mapped).set : mapped;
           },
         },
         props: {

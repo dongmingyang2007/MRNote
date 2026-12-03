@@ -20,6 +20,11 @@ import { columnResizingPluginKey, TableMap } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 
 import borderDragStyles from "./DocumentTableBorderDrag.module.css";
+import {
+  beginDocumentLiveGesture,
+  registerDocumentLiveTarget,
+  type DocumentLiveGesture,
+} from "./documentLiveTransform";
 import { nativeTableGridWidths } from "./nativeTableGridView";
 import { noWrapSlots } from "./tableNoWrap";
 import { logicalTableFragmentsAt } from "./paged/tableFragmentGroups";
@@ -135,7 +140,7 @@ function noWrapEveryColumn(node: ProseMirrorNode, columns: number): boolean {
 }
 
 function syncNativeGridDisplay(table: HTMLTableElement, colgroup: HTMLTableColElement, node: ProseMirrorNode, view?: EditorView | null): void {
-  if (readWordTableLayout(node.attrs)?.bidiVisual) table.dataset.wordBidiVisual = "true";
+  if (node.attrs.tableRightToLeft === true || readWordTableLayout(node.attrs)?.bidiVisual) table.dataset.wordBidiVisual = "true";
   else delete table.dataset.wordBidiVisual;
   const nativeWidths = nativeTableGridWidths(node);
   // A table inside a cell that states no native grid (an imported nested
@@ -903,6 +908,13 @@ export class StableTableColumnResizeView extends TableView {
   private touchGuardCleanup: (() => void) | null = null;
   private renderedAttributeNames = new Set<string>();
   private renderedStyleNames = new Set<string>();
+  /** This desk's column drag as the others see it (documentLiveTransform). */
+  private live: DocumentLiveGesture | null = null;
+  /** Another member's column drag on this table: the widths it streams, by column. */
+  private readonly peerWidths = new Map<number, number>();
+  /** The geometry under a peer's widths, put back when they go. */
+  private peerStyles: ReturnType<typeof snapshotInlineStyles> | null = null;
+  private readonly releaseLiveTarget: () => void;
 
   constructor(
     node: ProseMirrorNode,
@@ -943,6 +955,56 @@ export class StableTableColumnResizeView extends TableView {
       }
     });
     tableResizeViews.set(this.table, this);
+    // Another member dragging a column border: its widths are drawn here
+    // while the hand is down, as this desk draws its own drag.
+    this.releaseLiveTarget = registerDocumentLiveTarget(this.dom, {
+      rest: () => ({ w: this.table.offsetWidth, h: this.table.offsetHeight, r: 0 }),
+      // The table itself is not moved by these gestures.
+      show: () => undefined,
+      param: (name, value) => {
+        const column = /^c(\d+)$/.exec(name);
+        if (!column) return;
+        if (value === null) this.peerWidths.delete(Number(column[1]));
+        else this.peerWidths.set(Number(column[1]), value);
+        this.drawPeerWidths();
+      },
+    });
+  }
+
+  /** Draws the widths another member drags, or puts the table back when none. */
+  private drawPeerWidths(): void {
+    // This desk's own hand wins; its drag starts from the document's geometry.
+    if (this.gesture) return;
+    let width = 0;
+    try {
+      width = TableMap.get(this.node).width;
+    } catch {
+      width = 0;
+    }
+    const widths: number[] = [];
+    for (let column = 0; column < width; column += 1) {
+      const value = this.peerWidths.get(column);
+      if (value === undefined || !(value > 0)) break;
+      widths.push(value);
+    }
+    if (width > 0 && widths.length === width) {
+      this.peerStyles ??= snapshotInlineStyles(this.table, this.colgroup);
+      previewColumnWidths(this.table, this.colgroup, widths);
+      return;
+    }
+    this.clearPeerWidths();
+  }
+
+  private clearPeerWidths(): void {
+    if (!this.peerStyles) return;
+    restoreInlineStyles(this.table, this.colgroup, this.peerStyles);
+    this.peerStyles = null;
+  }
+
+  private endLive(): void {
+    const live = this.live;
+    this.live = null;
+    live?.end();
   }
 
   override update(node: ProseMirrorNode): boolean {
@@ -971,6 +1033,12 @@ export class StableTableColumnResizeView extends TableView {
       syncTablePositioningProjection(this.dom, this.table, node, this.editorView);
       this.syncWordTableOutdent(node);
       syncNativeGridDisplay(this.table, this.colgroup, node, this.editorView);
+      if (this.peerStyles) {
+        // The new node drew its own geometry: that is what the peer's widths
+        // go back to, and they go on top of it again.
+        this.peerStyles = null;
+        this.drawPeerWidths();
+      }
     }
     const current = this.gesture;
     if (current && current.tableNode !== node) {
@@ -1030,6 +1098,7 @@ export class StableTableColumnResizeView extends TableView {
   destroy(): void {
     this.table.removeEventListener(NATIVE_GRID_RESYNC_EVENT, this.onGridResync);
     this.cancelGesture();
+    this.releaseLiveTarget();
     this.dom.removeEventListener("mousedown", this.onMouseDown, true);
     this.touchGuardCleanup?.();
     if (tableResizeViews.get(this.table) === this) tableResizeViews.delete(this.table);
@@ -1300,6 +1369,8 @@ export class StableTableColumnResizeView extends TableView {
     if (!view?.editable || this.gesture) return false;
     const ownerWindow = this.dom.ownerDocument.defaultView;
     if (!ownerWindow) return false;
+    // A peer's drag drawn here gives way: this drag starts from the document.
+    this.clearPeerWidths();
 
     const startWidths = measuredColumnWidths(
       view,
@@ -1353,6 +1424,11 @@ export class StableTableColumnResizeView extends TableView {
     gesture.onKeyDown = (keyEvent) => this.onGestureKeyDown(gesture, keyEvent);
     this.gesture = gesture;
     this.attachGesture(gesture);
+    // Every page piece of the table takes the widths, on the others' desks too.
+    this.live = beginDocumentLiveGesture(
+      view,
+      logicalTableFragmentsAt(view.state.doc, context.tableStart - 1).map((fragment) => fragment.pos),
+    );
     event.preventDefault();
     event.stopImmediatePropagation();
     return true;
@@ -1398,6 +1474,11 @@ export class StableTableColumnResizeView extends TableView {
       if (gesture.indentPx !== null) {
         this.table.style.marginLeft = `${gesture.marginLeftPx + plan.indentDeltaPx}px`;
       }
+      const view = this.editorView;
+      const pieces = view ? logicalTableFragmentsAt(view.state.doc, gesture.tableStart - 1) : [];
+      this.live?.params(
+        pieces.flatMap((piece) => plan.widths.map((value, index) => ({ pos: piece.pos, name: `c${index}`, value }))),
+      );
     }
     event.preventDefault();
     event.stopPropagation();
@@ -1425,6 +1506,7 @@ export class StableTableColumnResizeView extends TableView {
       !plan ||
       (sameWidths(gesture.startWidths, plan.widths) && plan.indentDeltaPx === 0)
     ) {
+      this.endLive();
       return;
     }
     // A fitted DOM is a local projection. Start the persisted resize from
@@ -1455,6 +1537,8 @@ export class StableTableColumnResizeView extends TableView {
       }
     }
     this.commitColumnWidths(view, gesture, committedWidths, plan.indentDeltaPx);
+    // After the commit: the others hold the last widths until it reaches them.
+    this.endLive();
   }
 
   /**
@@ -1711,5 +1795,6 @@ export class StableTableColumnResizeView extends TableView {
     this.detachGesture(gesture);
     if (gesture.kind === "row") gesture.preview.clear();
     else restoreInlineStyles(this.table, this.colgroup, gesture.styles);
+    this.endLive();
   }
 }

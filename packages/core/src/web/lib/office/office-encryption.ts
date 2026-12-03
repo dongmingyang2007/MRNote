@@ -165,6 +165,27 @@ export async function decryptOfficeFile(file: File, password: string, signal?: A
   return new File([blob], file.name, { type, lastModified: file.lastModified });
 }
 
+/** A PDF's password rule: the PDF editor's writer (`app/services/pdf_encrypt.py`: 6 to 127 characters, no space at
+ *  either end), which `/office/encryption/encrypt` uses for a PDF. */
+export const PDF_PASSWORD_MIN_CHARS = 6;
+export const PDF_PASSWORD_MAX_CHARS = 127;
+
+export function pdfPasswordAcceptable(password: string): boolean {
+  return (
+    password.length >= PDF_PASSWORD_MIN_CHARS &&
+    password.length <= PDF_PASSWORD_MAX_CHARS &&
+    password === password.trim() &&
+    !Array.from(password).some((char) => char.charCodeAt(0) < 0x20)
+  );
+}
+
+/** A PDF encrypted with `password` (AES-256): Save as PDF > Options > Encrypt the document with a password. The
+ *  password travels in the request body only, as a Word package's does. */
+export async function encryptPdfFile(blob: Blob, password: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await send(OFFICE_ENCRYPT_PATH, password, blob, signal);
+  return new Blob([await response.arrayBuffer()], { type: "application/pdf" });
+}
+
 /** A Word package encrypted with `password` the way Word 2010+ encrypts. */
 export async function encryptWordPackage(blob: Blob, password: string, signal?: AbortSignal): Promise<Blob> {
   const response = await send(OFFICE_ENCRYPT_PATH, password, blob, signal);
@@ -177,8 +198,12 @@ export async function encryptWordPackage(blob: Blob, password: string, signal?: 
 export type OfficePasswordRequest =
   /** Open an encrypted file: one field; `incorrect` after a wrong attempt. */
   | { readonly mode: "open"; readonly fileName: string; readonly incorrect?: boolean }
-  /** Encrypt Document: the password and the same again (Word's two fields). */
-  | { readonly mode: "set"; readonly fileName?: string; readonly change?: boolean };
+  /** Encrypt Document: the password and the same again (Word's two fields). `pdf`: Save as PDF > Options > Encrypt
+   *  the document with a password, held to the PDF writer's rule (`PDF_PASSWORD_MIN_CHARS`..`PDF_PASSWORD_MAX_CHARS`). */
+  | { readonly mode: "set"; readonly fileName?: string; readonly change?: boolean; readonly pdf?: boolean; readonly modify?: boolean }
+  /** A file with a password to modify (PowerPoint's "Password" dialog on open): the password, or Read Only (null).
+   *  Advisory: nothing is decrypted, and the reader who chooses Read Only can still download a copy. */
+  | { readonly mode: "modify"; readonly fileName: string; readonly incorrect?: boolean };
 
 /** The typed password, or null when the person cancelled. */
 export type OfficePasswordAsker = (request: OfficePasswordRequest) => Promise<string | null>;
@@ -295,7 +320,7 @@ export async function unlockEncryptedOfficeFiles(
 /** The Word-family formats written encrypted with a page's password. */
 const ENCRYPTED_EXPORT_FORMATS: ReadonlySet<string> = new Set(["docx", "xlsx", "pptx"]);
 /** The files a page marked Encrypt with Password asks a password for. */
-const MARKED_EXPORT_FORMATS: ReadonlySet<string> = new Set(["docx", "xlsx"]);
+const MARKED_EXPORT_FORMATS: ReadonlySet<string> = new Set(["docx", "xlsx", "pptx"]);
 
 function pageEncryptionPath(pageId: string): string {
   return `/api/v1/pages/${encodeURIComponent(pageId)}/office-encryption`;

@@ -60,7 +60,7 @@ import {
   MAX_GRID_ROWS,
   type SizeMap,
 } from "./grid-sizing";
-import { lineStyleAt, materializeLineStyles, patchLineStyles, writeLineBlanksIn, type LineStyleMap } from "./line-styles";
+import { defaultCellProtectionAt, lineLookOf, lineProtectionOf, lineStyleAt, materializeLineStyles, patchLineStyles, writeLineBlanksIn, type DefaultProtectionSheet, type LineStyleMap } from "./line-styles";
 import { styleWithOwnEdgeUnderTable } from "./table-own-borders";
 import { nativeFontSizeAfterPatch, nativeFontSizeCss, type NativeFontSize } from "./native-font-size";
 import { officePixelsToPoints } from "../../components/office-ribbon/officeTypographyCatalog";
@@ -632,6 +632,10 @@ export function updateCellValue<S extends CellButtonsSheet>(
     if (inherited) {
       const written = nextCells[`${row}:${col}`];
       nextCells[`${row}:${col}`] = withLineFormat(written, inherited);
+    } else {
+      // No line format: the new cell is xf 0's, unlocked where the
+      
+      nextCells[`${row}:${col}`] = withDefaultProtection(nextCells[`${row}:${col}`], sheet, row, col);
     }
   }
   let next: S = {
@@ -679,6 +683,8 @@ export function updateCellValues<S extends CellButtonsSheet>(
       const inherited = lineStyleAt(sheet.rowStyles, sheet.columnStyles, row, col);
       if (inherited) {
         nextCells[key] = withLineFormat(nextCells[key], inherited);
+      } else {
+        nextCells[key] = withDefaultProtection(nextCells[key], sheet, row, col);
       }
     }
     rowCount = Math.max(rowCount, Math.min(MAX_GRID_ROWS, row + 1));
@@ -743,7 +749,9 @@ export function updateCellStyle<S extends CellButtonsSheet>(
 ): S {
   const key = `${row}:${col}`;
   const nextCells = copyCellMap(sheet.cells);
-  const previous = nextCells[key] || { value: "", kind: "text" as const };
+  // A cell the format opens where no line format reaches is xf 0's, its
+  
+  const previous = nextCells[key] || { value: "", kind: "text" as const, ...defaultCellProtectionAt(sheet as DefaultProtectionSheet, row, col) };
   const nextStyle = {
     ...(previous.style || {}),
     ...patch,
@@ -1186,11 +1194,35 @@ export function fontSizeStepPlan(
  *  reads it the same way). Spread into the style, an unlocked column's
  *  `locked: false` came back from the file as the cell's own flag and the
  *  saved page disagreed with its re-read (xlsx-rounds R3-X02). */
-function withLineFormat<C extends { style?: unknown; locked?: unknown }>(written: C, inherited: Record<string, unknown>): C {
-  const { locked, ...visual } = JSON.parse(JSON.stringify(inherited)) as Record<string, unknown>;
+/** `written` with xf 0's protection where no line format reaches (row, col)
+ *  ({@link defaultCellProtectionAt}); its own flags win. */
+function withDefaultProtection<C extends { locked?: unknown; formulaHidden?: unknown }>(
+  written: C,
+  sheet: object,
+  row: number,
+  col: number,
+): C {
+  const { locked, formulaHidden } = defaultCellProtectionAt(sheet as DefaultProtectionSheet, row, col);
+  if (locked === undefined && formulaHidden === undefined) return written;
   return {
     ...written,
-    style: { ...visual, ...((written.style as Record<string, unknown> | undefined) ?? {}) },
     ...(locked === false && written.locked === undefined ? { locked: false } : {}),
+    ...(formulaHidden === true && written.formulaHidden === undefined ? { formulaHidden: true } : {}),
+  } as C;
+}
+
+function withLineFormat<C extends { style?: unknown; locked?: unknown; formulaHidden?: unknown }>(
+  written: C,
+  inherited: Record<string, unknown>,
+): C {
+  const line = JSON.parse(JSON.stringify(inherited)) as Record<string, unknown>;
+  // A line hiding its formulas hides the new cell's too (reading row 1198,
+  
+  const { locked, formulaHidden } = lineProtectionOf(line);
+  return {
+    ...written,
+    style: { ...lineLookOf(line), ...((written.style as Record<string, unknown> | undefined) ?? {}) },
+    ...(locked === false && written.locked === undefined ? { locked: false } : {}),
+    ...(formulaHidden === true && written.formulaHidden === undefined ? { formulaHidden: true } : {}),
   } as C;
 }

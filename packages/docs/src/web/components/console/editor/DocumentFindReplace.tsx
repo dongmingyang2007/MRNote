@@ -92,7 +92,12 @@ import {
 import { isDocumentEquationNode } from "@mrnote/core/web/components/console/editor/native-document/equationNodeFormat.ts";
 import { DOCUMENT_FIELD_NODE_NAME } from "@mrnote/core/web/components/console/editor/native-document/documentFieldValues.ts";
 import { FOOTNOTE_MARK_NAME, resolveFootnoteMode } from "@mrnote/core/web/components/console/editor/native-document/footnotes.ts";
-import { DELETION_MARK_NAME } from "@mrnote/core/web/components/console/editor/native-document/trackChanges.ts";
+import {
+  DELETION_MARK_NAME,
+  FORMAT_REVISION_MARK_NAME,
+  INSERTION_MARK_NAME,
+  TRACK_CHANGES_REDELETE_META,
+} from "@mrnote/core/web/components/console/editor/native-document/trackChanges.ts";
 import { charBefore, execBehind, lookbehindSupported, type TextBehind } from "@mrnote/core/web/lib/regexp-behind.ts";
 
 /**
@@ -793,7 +798,16 @@ function firstReplacedCharacterMarks(
   doc.nodesBetween(from, to, (node) => {
     if (marks) return false;
     if (node.isText) {
-      marks = node.marks.filter((mark) => mark.type.name !== DELETION_MARK_NAME);
+      // Deleted text replaced: the replacement is the replacer's insertion in
+      // the deleted run's own direct formatting, without the run's tracked
+      // formatting or anyone's insertion (Word, office-truth bl20-wrep: the
+      // w:ins carries the run's highlight, no w:rPrChange).
+      const deleted = node.marks.some((mark) => mark.type.name === DELETION_MARK_NAME);
+      marks = node.marks.filter(
+        (mark) =>
+          mark.type.name !== DELETION_MARK_NAME &&
+          !(deleted && (mark.type.name === FORMAT_REVISION_MARK_NAME || mark.type.name === INSERTION_MARK_NAME)),
+      );
       return false;
     }
     return true;
@@ -1615,6 +1629,9 @@ export function replaceDocumentTextMatches(
   },
 ): Transaction {
   const { replacement, marks = [], paragraphFormat = null, wordSyntax = null, paragraphStyle = null } = options;
+  // Deleted text a match runs over is deleted again by the replacer
+  // (trackChangesExtension, Word's bl20-wrep record).
+  transaction.setMeta(TRACK_CHANGES_REDELETE_META, true);
   // Text an object shows (a citation) is found, never rewritten.
   const targets = requested.filter((target) => !target.readOnly);
   for (const match of [...targets].reverse()) {

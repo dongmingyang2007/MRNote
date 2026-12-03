@@ -6,10 +6,11 @@
 import type { JSONContent } from "@tiptap/core";
 import * as Y from "yjs";
 
-import { DOCUMENT_ATTRIBUTE_CAPABILITIES } from "../document-feature-capabilities";
 import {
   COLLABORATIVE_DOCUMENT_ATTRS_MAP,
+  isUnknownDocumentAttr,
   readCollaborativeDocumentAttrs,
+  readPassedThroughDocumentAttrs,
 } from "../../components/console/editor/native-document/collaborationDocumentAttrs";
 import { serializeWhiteboardScenes } from "../../components/console/editor/extensions/whiteboardScene";
 import { jsonEquals, type JsonValue } from "./json-crdt";
@@ -18,11 +19,13 @@ import nullDefaults from "./document-canonical-null-attributes.json";
 import { yDocRevision, yTypeRevision } from "./y-doc-revision";
 import { holdsForeignCanonicalXmlAttributes } from "./canonical-xml-attributes";
 import { writeUndefinedAsNull } from "./y-json-values";
+import { ROOM_MARKS_ATTR, atomRoomMarks, isRoomMarksCarrier, withoutAtomMarks } from "./atom-room-marks";
 
 const PRIVATE_LAYOUT = new Set(["pageBlockSizes", "pageBlockLayoutKey", "pageRegionLayoutReceipt"]);
 const ROOTS = new Set(["default", COLLABORATIVE_DOCUMENT_ATTRS_MAP]);
 const nullSets = (entries: Record<string, string[]>) =>
   new Map(Object.entries(entries).map(([name, keys]) => [name, new Set(keys)]));
+
 const NULL_DEFAULTS = nullSets(nullDefaults.nodes);
 // A mark attribute is an attribute: ProseMirror fills a missing one with the
 // schema default, so an explicit null and an absent key are the same mark. An
@@ -73,11 +76,14 @@ export function documentCausalSemanticContent(value: unknown): Record<string, Js
 
 const SEMANTIC_BUDGET = 1_200_000;
 
+
+
+
+
 function requireDocumentRoot(value: unknown): asserts value is Record<string, unknown> {
   if (!record(value) || value.type !== "doc" || !Array.isArray(value.content) ||
       Object.keys(value).some(key => !["type", "content", "attrs"].includes(key)) ||
-      (value.attrs !== undefined && (!record(value.attrs) ||
-        Object.keys(value.attrs).some(key => !Object.hasOwn(DOCUMENT_ATTRIBUTE_CAPABILITIES, key))))) fail();
+      (value.attrs !== undefined && !record(value.attrs))) fail();
 }
 
 /** The semantic form of one node and everything in it; each node visited
@@ -87,6 +93,18 @@ function semanticNormalizer(budget: { left: number }) {
     if (--budget.left < 0 || depth > 256 || !record(raw) || typeof raw.type !== "string" || raw.type === "pageBlock") return fail();
     const node = { ...raw } as JSONContent;
     if (node.type === "text" && (typeof node.text !== "string" || node.text.length === 0)) fail();
+    // An inline atom's own marks: stated as `marks` by a page and the editor,
+    // as the `roomMarks` attribute by the room (atom-room-marks.ts). Both
+    // read as the marks (the editor's own `marks` first: it keeps the
+    // attribute equal to them); the attribute itself is no part of the body.
+    const carrier = isRoomMarksCarrier(node.type!);
+    const atomMarks = carrier
+      ? atomRoomMarks(node.type!, Array.isArray(raw.marks) ? raw.marks : record(raw.attrs) ? raw.attrs[ROOM_MARKS_ATTR] : null)
+      : null;
+    if (carrier && record(node.attrs) && Object.hasOwn(node.attrs, ROOM_MARKS_ATTR)) {
+      const { [ROOM_MARKS_ATTR]: _carried, ...attrs } = node.attrs;
+      node.attrs = attrs;
+    }
     if (node.attrs !== undefined) {
       if (!record(node.attrs)) fail();
       // An attribute the editor holds as `undefined` (a schema default the
@@ -98,13 +116,17 @@ function semanticNormalizer(budget: { left: number }) {
         !(value === null && NULL_DEFAULTS.get(node.type!)?.has(key))));
       if (!Object.keys(node.attrs).length) delete node.attrs;
     }
-    // The shared document carries a mark as a format of text. A mark the
-    // editor leaves on an inline node (a hard break or an inline object inside
-    // a selection that was underlined) has no place there, so the room never
-    // says it; counting it refused every save of a page after Shift+Enter and
-    // a format across the break.
+    // The shared document carries a mark as a format of text, and an inline
+    // atom's own marks as its `roomMarks` (above). Any other mark left on a
+    // node (a hard break inside a selection that was underlined: its format
+    // rides on docxRunMarks) has no place there, so the room never says it;
+    // counting it refused every save of a page after Shift+Enter and a format
+    // across the break.
     if (node.type !== "text" && Array.isArray(node.marks)) delete node.marks;
-    if (node.marks !== undefined) {
+    if (atomMarks !== null) {
+      // Already in canonical form and the API's order (atomRoomMarks).
+      node.marks = atomMarks;
+    } else if (node.marks !== undefined) {
       if (!Array.isArray(node.marks) || node.marks.some(mark => !record(mark) ||
           typeof mark.type !== "string" || (mark.attrs !== undefined && !record(mark.attrs)))) fail();
       // Each mark's key is built once, not once per comparison.
@@ -249,7 +271,10 @@ function readDocumentAttrs(map: Y.Map<unknown>): Readonly<Record<string, unknown
   const revision = yTypeRevision(map);
   const known = documentAttrsReads.get(map);
   if (revision !== null && known?.revision === revision) return known.attrs;
-  const attrs = readCollaborativeDocumentAttrs(map);
+  const own = readCollaborativeDocumentAttrs(map);
+  // ... and the ones a newer build wrote, as the room states them.
+  const passed = readPassedThroughDocumentAttrs(map);
+  const attrs = Object.keys(passed).length ? Object.freeze({ ...own, ...passed }) : own;
   if (revision !== null && yTypeRevision(map) === revision) documentAttrsReads.set(map, { revision, attrs });
   return attrs;
 }
@@ -257,7 +282,9 @@ function readDocumentAttrs(map: Y.Map<unknown>): Readonly<Record<string, unknown
 function readProjectionBlocks(doc: Y.Doc): { root: Record<string, JsonValue>; blocks: JSONContent[] } {
   if ([...doc.share.keys()].some(key => !ROOTS.has(key))) fail();
   const attrsMap = doc.getMap(COLLABORATIVE_DOCUMENT_ATTRS_MAP);
-  if ([...attrsMap.keys()].some(key => PRIVATE_LAYOUT.has(key) || !Object.hasOwn(DOCUMENT_ATTRIBUTE_CAPABILITIES, key))) fail();
+  // A view's own pagination records are never a room's. A key this build
+  // does not know is a newer build's attribute: read and carried, not refused.
+  if ([...attrsMap.keys()].some(key => PRIVATE_LAYOUT.has(key))) fail();
   const cache = projectionCache(doc);
   const reuse = cache.open.size === 0 && !(doc as unknown as { _transaction: unknown })._transaction;
   const children = doc.getXmlFragment("default").toArray();
@@ -409,7 +436,7 @@ export function documentContentSaysProjection(content: unknown, projection: unkn
   if (!record(projection) || !Array.isArray(projection.content) ||
       blocks.some(block => !record(block) || block.type === "text")) {
     // Not a document of blocks: compared whole, as ever.
-    return jsonEquals(documentCausalSemanticContent(content), projection as JsonValue);
+    return documentSemanticAgrees(documentCausalSemanticContent(content) as JsonValue, projection as JsonValue);
   }
   const room = projection.content as JsonValue[];
   const budget = { left: SEMANTIC_BUDGET };
@@ -425,7 +452,7 @@ export function documentContentSaysProjection(content: unknown, projection: unkn
     const semantic = semanticBlock(blocks[index], budget);
     if (!equal) continue;
     if (provenEqual.get(semantic) === room[index]) continue;
-    if (!jsonEquals(semantic as JsonValue, room[index])) { equal = false; continue; }
+    if (!documentSemanticAgrees(semantic as JsonValue, room[index])) { equal = false; continue; }
     if (Object.isFrozen(room[index])) provenEqual.set(semantic, room[index] as object);
   }
   return equal;
@@ -462,6 +489,19 @@ function sameDocumentRoot(semantic: Record<string, unknown>, projection: Record<
 }
 const provenEqualValue = new WeakMap<object, unknown>();
 
+/**
+ * Whether two semantic bodies (or blocks) say the same thing: equal, or equal
+ * once no node but text has marks. An inline atom's marks ride in the room as
+ * its `roomMarks` (atom-room-marks.ts), which a room seeded or rewritten
+ * before that does not hold while the editor's body states the marks; such a
+ * body is no different document, and its save is never refused for it (the
+ * API compares the same way: document_page_causal_crdt._semantic_agrees).
+ * What is stored is the room's own read, marks and all.
+ */
+export function documentSemanticAgrees(a: JsonValue, b: JsonValue): boolean {
+  return jsonEquals(a, b) || jsonEquals(withoutAtomMarks(a), withoutAtomMarks(b));
+}
+
 /** Semantic blocks by the JSON text of the editor's block, kept for the last
  * two comparisons (what one save cycle compares again). */
 let semanticBlocks = new Map<string, { node: JSONContent; normalized: number }>();
@@ -482,7 +522,7 @@ export function warmMirroredBlock(editorBlock: unknown, roomBlock: unknown): voi
   try {
     const semantic = semanticBlock(editorBlock, { left: SEMANTIC_BUDGET });
     if (provenEqual.get(semantic) === roomBlock) return;
-    if (jsonEquals(semantic as JsonValue, roomBlock as JsonValue)) provenEqual.set(semantic, roomBlock);
+    if (documentSemanticAgrees(semantic as JsonValue, roomBlock as JsonValue)) provenEqual.set(semantic, roomBlock);
   } catch {
     // The save compares it as before.
   }
@@ -553,15 +593,36 @@ export function withRoomOnlyAttributes<T>(content: T, projection: unknown): T {
     return next;
   };
   if (!record(content) || !record(projection) || !Array.isArray(content.content)) return content;
+  const rooted = withRoomOnlyDocumentAttributes(content, projection);
   const blocks = content.content as unknown[], room = elements(projection.content);
-  if (blocks.length !== room.length) return content;
+  if (blocks.length !== room.length) return rooted as T;
   let changed = false;
   const grafted = blocks.map((block, index) => {
     const result = graft(block, room[index]);
     if (result !== block) changed = true;
     return result;
   });
-  return (changed ? { ...content, content: grafted } : content) as T;
+  return (changed ? { ...rooted, content: grafted } : rooted) as T;
+}
+
+/**
+ * ``content`` with the document's own attributes the room holds and this
+ * build does not know (a newer build's; the editor's JSON cannot state them):
+ * carried as the room states them, a null one too. The same object when the
+ * room holds none.
+ */
+export function withRoomOnlyDocumentAttributes<T>(content: T, projection: unknown): T {
+  if (!record(content) || !record(projection) || !record(projection.attrs)) return content;
+  const own = record(content.attrs) ? content.attrs : {};
+  const missing = Object.entries(projection.attrs).filter(([key, value]) =>
+    value !== undefined && isUnknownDocumentAttr(key) && !Object.hasOwn(own, key));
+  if (!missing.length) return content;
+  return { ...content, attrs: { ...own, ...Object.fromEntries(missing) } } as T;
+}
+
+/** Whether the room's projection holds a document attribute this build does not know. */
+function holdsUnknownDocumentAttributes(projection: unknown): boolean {
+  return record(projection) && record(projection.attrs) && Object.keys(projection.attrs).some(isUnknownDocumentAttr);
 }
 
 /** Projections of rooms holding passed-through attributes, and the body each
@@ -575,7 +636,8 @@ export function documentSaveBodyFor<T>(requested: T, projection: unknown): T {
   if (record(requested) && mirroredBy.get(requested) === projection && mirroredBodies.has(requested)) {
     return mirroredBodies.get(requested) as T;
   }
-  return record(projection) && foreignProjections.has(projection) ? withRoomOnlyAttributes(requested, projection) : requested;
+  return record(projection) && (foreignProjections.has(projection) || holdsUnknownDocumentAttributes(projection))
+    ? withRoomOnlyAttributes(requested, projection) : requested;
 }
 
 /** The codec's mirror predicate: the editor's own JSON and the shared document
@@ -583,7 +645,7 @@ export function documentSaveBodyFor<T>(requested: T, projection: unknown): T {
 export function documentCausalContentMirrors(content: unknown, doc: Y.Doc): boolean {
   try {
     const projection = readSharedDocumentCausalProjection(doc);
-    const foreign = holdsForeignCanonicalXmlAttributes(doc);
+    const foreign = holdsForeignCanonicalXmlAttributes(doc) || holdsUnknownDocumentAttributes(projection);
     if (foreign) foreignProjections.add(projection);
     const body = foreign ? withRoomOnlyAttributes(content, projection) : content;
     // A copy this module made of a body proven to mirror this very

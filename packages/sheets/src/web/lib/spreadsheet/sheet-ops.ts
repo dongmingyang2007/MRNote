@@ -129,6 +129,16 @@ function isCanonicalArrayIndex(key: string, length: number): boolean {
  * into null. Repeated acyclic references are independently materialized, which
  * matches a save/reload boundary and prevents aliases between clone branches.
  */
+/**
+ * The value lists of a chart's series (`chartV2.data`): a gap in them is NaN in
+ * memory and null in the page (lib/spreadsheet/chart spreadsheetChartWithStoredGaps,
+ * normalizeSpreadsheetChartV2 reads null back as the gap).
+ */
+const CHART_GAP_LISTS = new Set(["values", "xValues", "yValues", "bubbleSizes"]);
+
+/** Where the clone is: anywhere, inside a chart's `chartV2`, or in its value list. */
+type SheetCloneSpot = "plain" | "chart" | "gapList" | "gapPoint";
+
 function cloneSheetSnapshot<T>(root: T): SheetCloneSnapshot<T> {
   if (root === null || typeof root !== "object" || Array.isArray(root)) {
     rejectSheetClone("invalid_identity");
@@ -143,6 +153,7 @@ function cloneSheetSnapshot<T>(root: T): SheetCloneSnapshot<T> {
     current: unknown,
     depth: number,
     inArray: boolean,
+    spot: SheetCloneSpot,
   ): unknown => {
     if (depth > SHEET_CLONE_LIMITS.maxDepth) {
       rejectSheetClone("limit_exceeded");
@@ -162,6 +173,12 @@ function cloneSheetSnapshot<T>(root: T): SheetCloneSnapshot<T> {
       return current;
     }
     if (typeof current === "number") {
+      // A chart's gap is copied in its stored form, as a save and reload would
+      // give it: a chart inserted this session over a range with blank or text
+      // cells holds NaN there, and Move or Copy > Create a copy, Duplicate and
+      // Paste Worksheet of its sheet were refused until a reload (R527-X59
+      // WALK2: Insert Chart over B1:C14, then a copy, not_applicable).
+      if (Number.isNaN(current) && spot === "gapPoint") return null;
       if (!Number.isFinite(current)) rejectSheetClone("non_finite_number");
       return current;
     }
@@ -231,7 +248,17 @@ function cloneSheetSnapshot<T>(root: T): SheetCloneSnapshot<T> {
         if (!descriptor || !("value" in descriptor) || !descriptor.enumerable) {
           rejectSheetClone("unsafe_property");
         }
-        const child = visit(descriptor.value, depth + 1, isArray);
+        const childSpot: SheetCloneSpot =
+          spot === "gapList"
+            ? "gapPoint"
+            : spot === "plain"
+              ? (!isArray && key === "chartV2" ? "chart" : "plain")
+              : spot === "chart" && !isArray && CHART_GAP_LISTS.has(key) && Array.isArray(descriptor.value)
+                ? "gapList"
+                : spot === "gapPoint"
+                  ? "plain"
+                  : "chart";
+        const child = visit(descriptor.value, depth + 1, isArray, childSpot);
         Object.defineProperty(clone, key, {
           value: child,
           enumerable: true,
@@ -245,7 +272,7 @@ function cloneSheetSnapshot<T>(root: T): SheetCloneSnapshot<T> {
     return clone;
   };
 
-  return { value: visit(root, 0, false) as T, usage };
+  return { value: visit(root, 0, false, "plain") as T, usage };
 }
 
 function isValidSheetIdentity(value: unknown): value is string {

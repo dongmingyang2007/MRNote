@@ -17,33 +17,7 @@
 // --office-faux-bold-stroke (0 until measured, and everywhere synthesis works).
 
 import { stackPrimaryFamily } from "./hangul-em";
-
-const NO_BOLD_FAMILIES: ReadonlySet<string> = new Set([
-  "Abadi MT Condensed Extra Bold", "Arial Rounded MT Bold", "Avenir Next LT Pro Demi", "Baskerville Old Face", "Batang",
-  "BatangChe", "Bauhaus 93", "Bernard MT Condensed", "Bookshelf Symbol 7", "Braggadocio",
-  "Britannic Bold", "Cambria Math", "Century", "Colonna MT", "Cooper Black",
-  "Copperplate Gothic Bold", "Curlz MT", "Desdemona", "Dotum", "DotumChe", "Edwardian Script ITC",
-  "FangSong", "Franklin Gothic Book", "Franklin Gothic Demi", "Franklin Gothic Demi Cond",
-  "Franklin Gothic Heavy", "Gabriola", "Gill Sans MT Condensed", "Gill Sans MT Ext Condensed Bold",
-  "Gill Sans Ultra Bold", "Gloucester MT Extra Condensed", "Gulim", "GulimChe", "Gungsuh",
-  "GungsuhChe", "HGGothicE", "HGMaruGothicMPRO", "HGMinchoE", "HGPGothicE", "HGPMinchoE",
-  "HGPSoeiKakugothicUB", "HGP創英角ｺﾞｼｯｸUB", "HGP明朝E", "HGPｺﾞｼｯｸE", "HGSGothicE", "HGSMinchoE",
-  "HGSSoeiKakugothicUB", "HGSoeiKakugothicUB", "HGS創英角ｺﾞｼｯｸUB", "HGS明朝E", "HGSｺﾞｼｯｸE",
-  "HG丸ｺﾞｼｯｸM-PRO", "HG創英角ｺﾞｼｯｸUB", "HG明朝E", "HGｺﾞｼｯｸE", "Haettenschweiler", "Harrington",
-  "Helvetica Neue Condensed",
-  "Imprint MT Shadow", "KaiTi", "Kino MT", "Lucida Blackletter", "Lucida Calligraphy",
-  "Lucida Console", "Lucida Handwriting", "Lucida Sans Unicode", "MS Gothic", "MS Mincho",
-  "MS PGothic", "MS PMincho", "MS Reference Sans Serif", "MS Reference Specialty", "MS UI Gothic",
-  "MT Extra", "Marlett", "Matura MT Script Capitals", "Microsoft Himalaya", "Microsoft Yi Baiti",
-  "MingLiU", "MingLiU-ExtB", "MingLiU_HKSCS", "MingLiU_HKSCS-ExtB", "Mistral", "Modern No. 20", "Monaco",
-  "Mongolian Baiti", "Monotype Corsiva", "Monotype Sorts", "NSimSun", "Nyala", "Onyx", "PMingLiU",
-  "PMingLiU-ExtB", "STHupo", "STLiti", "STXingkai", "STXinwei", "STZhongsong", "Segoe UI Historic",
-  "Segoe UI Symbol", "SimHei", "SimSun", "SimSun-ExtB", "Stencil", "Symbol",
-  "Tw Cen MT Condensed Extra Bold", "Webdings", "Wide Latin", "Wingdings", "Wingdings 2",
-  "Wingdings 3", "仿宋", "华文中宋", "华文新魏", "华文琥珀", "华文行楷", "华文隶书", "宋体", "新宋体", "新細明體", "新細明體-ExtB",
-  "楷体", "細明體", "細明體-ExtB", "細明體_HKSCS", "細明體_HKSCS-ExtB", "黑体", "굴림", "굴림체", "궁서", "궁서체", "돋움",
-  "돋움체", "바탕", "바탕체", "ＭＳ ゴシック", "ＭＳ 明朝", "ＭＳ Ｐゴシック", "ＭＳ Ｐ明朝",
-].map((family) => family.toLowerCase()));
+import { NO_BOLD_FAMILIES } from "./no-bold-families";
 
 /** The families the list holds (for the test that derives it again). */
 export const OFFICE_NO_BOLD_FAMILIES: readonly string[] = [...NO_BOLD_FAMILIES];
@@ -53,6 +27,21 @@ export const OFFICE_FAUX_BOLD_STROKE_WIDTH = "var(--office-faux-bold-stroke, 0px
 
 /** About one pixel at 11pt, as Office's emboldening thickens the regular strokes. */
 const FAUX_BOLD_STROKE = "0.06em";
+
+/**
+ * PowerPoint's simulated bold, as its own PDFs print it: the glyphs filled and
+ * stroked in their fill (`2 Tr`) with a line one thirty-fifth of the em wide.
+ * Measured, not estimated: the `w` of every 2 Tr text object over its em in
+ * PowerPoint 365's Export to PDF of tpl-v3-look3 kickoff-en
+ * (office-truth/probes/tpl-v3-look3-fetched/out/kickoff-en.pdf) -- 41 of 41
+ * bold Franklin Gothic Demi runs at 0.0286 em, at six sizes from 12 to
+ * 22.6 pt (1/35 = 0.02857). The slide draws it so in every browser, the
+ * browser's own bold synthesis off on those runs alone
+ * (PresentationEngineTextBody engineFauxBoldPaint), as the deck's PDF export
+ * does (presentation_pdf.FAUX_BOLD_STROKE_EM).
+ */
+export const POWERPOINT_FAUX_BOLD_STROKE_EM = 1 / 35;
+export const POWERPOINT_FAUX_BOLD_STROKE_WIDTH = `${Number(POWERPOINT_FAUX_BOLD_STROKE_EM.toFixed(5))}em`;
 
 /** The first family of a CSS font-family list, unquoted. */
 function primaryFamily(fontFamily: string): string {

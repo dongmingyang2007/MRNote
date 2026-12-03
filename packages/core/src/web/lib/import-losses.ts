@@ -43,7 +43,14 @@ export const PAGE_HEADER_FOOTER_NEW_SLIDE_KEY = "headerFooterNewSlide";
 
 
 
-export const SERVER_OWNED_PAGE_ROOT_KEYS: readonly string[] = [PAGE_IMPORT_LOSSES_KEY, PAGE_HEADER_FOOTER_NEW_SLIDE_KEY];
+export const SERVER_OWNED_PAGE_ROOT_KEYS: readonly string[] = [
+  PAGE_IMPORT_LOSSES_KEY,
+  PAGE_HEADER_FOOTER_NEW_SLIDE_KEY,
+  // The languages a run stating none is in (reading row 1322): read for the PDF's /Lang, never shown nor written.
+  "defaultLanguages",
+  // Not `handoutMaster` / `notesMaster` (reading row 1319, GAP 15): the editor authors them (View > Handout Master /
+  // Notes Master), so a member's publish states them; the server carries them only for an editor older than that.
+];
 
 export interface ImportLossEntry {
   readonly code: string;

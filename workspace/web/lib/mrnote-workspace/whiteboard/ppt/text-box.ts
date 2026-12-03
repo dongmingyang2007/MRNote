@@ -1,3 +1,8 @@
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 /**
  * A deck text box on the canvas, formatted by the canvas ribbon's Font and Paragraph groups (CANVAS-PPT-PORT P5): the
  * ribbon reads the box as a canvas text box (`deckTextView`) and its patches are done the deck's way on the text box

@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 export interface SidePanelSaveState {
   save: "saving" | "saved" | "unsaved" | "failed";
   reason?: string;
@@ -12,6 +15,11 @@ export interface SidePanelSaveEventDetail {
 }
 
 export const SIDE_PANEL_SAVE_EVENT = "mr-side-panel-save";
+
+
+
+
+
 
 export function saveStatusOf(status: unknown, detail?: { reason?: string; message?: string }): SidePanelSaveState | null {
   if (status && typeof status === "object" && "save" in status) {

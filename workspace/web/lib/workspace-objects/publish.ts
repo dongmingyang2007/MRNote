@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiGet, apiPost } from "@/lib/api";
 import { getApiHttpBaseUrl } from "@/lib/env";
 import { toast } from "@/hooks/use-toast";
@@ -30,7 +33,7 @@ function pageOnly(address: ObjectAddress): string {
 }
 
 export function publishedPageUrl(path: string): string {
-  // a link the server gives whole (published pages served apart from the app, MRNOTE_WORKSPACE_PUBLISH_ORIGIN) is the link
+  
   if (/^https?:\/\//u.test(path)) return path;
   // The API's own address when the browser talks to it directly; else this
   // site's (which passes /api through to it): a link to paste anywhere needs one.

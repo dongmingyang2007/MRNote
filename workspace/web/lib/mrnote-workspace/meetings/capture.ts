@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 export type SystemAudioState = "on" | "unavailable" | "denied" | "off";
 
 export interface MeetingFrame {
@@ -64,7 +67,7 @@ async function systemAudioStream(): Promise<{ stream: MediaStream | null; state:
     if (!prepared?.ok) return { stream: null, state: prepared?.reason === "denied" ? "denied" : "unavailable" };
     // getDisplayMedia must ask for video; the app answers with its own window and drops nothing else in
     // the app's own sound (a video playing in MR Note, its own alerts) stays out of the computer's sound:
-
+    
     // was not in the loopback); `restrictOwnAudio` asks the same of the platforms that honour it (Windows)
     const display = await navigator.mediaDevices.getDisplayMedia({
       video: true,

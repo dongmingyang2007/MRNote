@@ -1,5 +1,15 @@
 "use client";
 
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
+/**
+ * The window title bar's art-direction switch (CONTRACTS 19.3): one press opens the eight directions, a pick
+ * re-themes the window at once (only its theme variables; nothing is generated again).
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { Palette } from "lucide-react";
 

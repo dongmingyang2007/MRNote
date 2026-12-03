@@ -31,7 +31,7 @@ import {
   spansOverlap,
   type MergeSpan,
 } from "@mrnote/core/web/lib/spreadsheet/merge-cells.ts";
-import { isMaterializedLineStyleBlank } from "@mrnote/core/web/lib/spreadsheet/line-styles.ts";
+import { isMaterializedLineStyleBlank, lineStyleAt, storedColumnStyles, type LineStyleMap } from "@mrnote/core/web/lib/spreadsheet/line-styles.ts";
 
 type Rect = { r1: number; c1: number; r2: number; c2: number };
 
@@ -180,7 +180,11 @@ export function sheetAfterMergeButton<S extends CellButtonsSheet & { merges?: Me
     // (xlsx-rounds R16-X02 E15).
     next = updateCellStyle(next, spans[0].row, spans[0].col, cellHorizontalChoicePatch("center"));
   }
-  const covered = cellsCoveredInTheAnchorsFormat(next.cells, sheet.cells, spans);
+  const lineRows = (sheet as { rowStyles?: LineStyleMap }).rowStyles;
+  const lineColumns = storedColumnStyles(sheet);
+  const covered = cellsCoveredInTheAnchorsFormat(next.cells, sheet.cells, spans, (row, col) =>
+    lineRows || lineColumns ? lineStyleAt(lineRows, lineColumns, row, col) : undefined,
+  );
   const lined = mergedAreaLinesAsExcelLeavesThem(covered, sheet.cells, spans);
   let merged: S = {
     ...next,
@@ -549,6 +553,7 @@ function cellsCoveredInTheAnchorsFormat(
   cells: CellMap,
   before: CellMap,
   spans: readonly MergeSpan[],
+  lineStyleOf: (row: number, col: number) => Record<string, unknown> | undefined = () => undefined,
 ): CellMap {
   const isBorder = (key: string) => key.startsWith("border");
   let next = cells;
@@ -561,11 +566,22 @@ function cellsCoveredInTheAnchorsFormat(
         if (r === 0 && c === 0) continue;
         const key = `${span.row + r}:${span.col + c}`;
         const own = Object.entries(before[key]?.style ?? {}).filter(([field]) => isBorder(field));
+        // The anchor's General is said where the covered cell's own format,
+        // or the row's or column's it reads, has a number format of its own:
+        // a cell of a tiled sheet the file has no record of saves its look
+        // over its line's format, and the anchor's unsaid General read as the
+        
+        const general =
+          anchor.style.numberFormat === undefined &&
+          (before[key]?.style?.numberFormat !== undefined ||
+            lineStyleOf(span.row + r, span.col + c)?.numberFormat !== undefined)
+            ? [["numberFormat", "General"] as const]
+            : [];
         if (next === cells) next = { ...cells };
         next[key] = {
           value: "",
           kind: "text",
-          style: Object.fromEntries([...format, ...own]) as NonNullable<typeof anchor.style>,
+          style: Object.fromEntries([...format, ...general, ...own]) as NonNullable<typeof anchor.style>,
           ...(anchor.locked === false ? { locked: false } : {}),
         };
       }

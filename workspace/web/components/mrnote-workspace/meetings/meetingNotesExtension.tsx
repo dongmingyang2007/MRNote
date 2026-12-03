@@ -1,5 +1,22 @@
 "use client";
 
+
+
+
+
+
+
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { Extension, type AnyExtension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
@@ -60,7 +77,7 @@ class MeetingNotesView implements NodeView {
   private transcript: HTMLElement;
   private footer: HTMLElement;
   private root: Root;
-
+  /** Where the block is (CONTRACTS 15.3.1): known once the page's meeting header is read. */
   private mode: MeetingMode = "inline";
   private meeting: MeetingPageInfo | null = null;
   private meetingFor: string | null = null;
@@ -166,6 +183,11 @@ class MeetingNotesView implements NodeView {
     }
   };
 
+  /**
+   * Its time and attendees set on the meeting: its calendar event made (or changed) through the calendar's own API, then
+   * held as the meeting's -- an inline block's `event` attribute (out of Undo: the calendar has no undo), a meeting
+   * page's link (its row then follows the event, on the server). CONTRACTS 15.3.1 v1.3.
+   */
   private schedule = async (patch: { start?: string; end?: string; allDay?: boolean; people?: MeetingPerson[] }) => {
     const t = this.words();
     const inline = this.mode === "inline" || !this.meeting;
@@ -186,7 +208,7 @@ class MeetingNotesView implements NodeView {
     } else {
       if (start.length === 10) start = `${start}T09:00`;
       if (!end || end.length === 10) end = localNow(new Date(new Date(start).getTime() + 3_600_000));
-
+      
       const range = meetingRange(start.slice(0, 10), start.slice(11, 16), end.slice(11, 16), end.slice(0, 10));
       start = range.start;
       end = range.end;
@@ -209,7 +231,7 @@ class MeetingNotesView implements NodeView {
         this.render();
       }
     } catch (error) {
-
+      
       toast({ title: t("mrnoteWorkspace.meeting.error.schedule"), description: t(`mrnoteWorkspace.meeting.${scheduleFailureKey(error)}`) });
     }
   };
@@ -291,7 +313,7 @@ class MeetingNotesView implements NodeView {
 
   private deleteMeeting = async (withEvent = false) => {
     const t = this.words();
-
+    
     const eventId = this.mode === "inline" || !this.meeting ? readEventLink(this.node.attrs.event)?.id : this.meeting.event?.id;
     if (withEvent && eventId) await deleteCalendarEvent(eventId).catch(() => toast({ title: t("mrnoteWorkspace.meeting.error.schedule") }));
     if (this.mode === "inline" || !this.meeting) {
@@ -506,6 +528,13 @@ function meetingCount(doc: ProseMirrorNode): number {
   return count;
 }
 
+
+
+
+
+
+
+
 export function meetingBlockKept(): Plugin {
   return new Plugin({
     key: new PluginKey("mrMeetingBlockKept"),
@@ -555,6 +584,10 @@ export function meetingBlockKept(): Plugin {
   });
 }
 
+
+
+
+
 export function notesPlaceholder(runtime: Pick<MeetingNotesRuntime, "translate">): Plugin {
   let words: ((key: string) => string) | null = null;
   return new Plugin({
@@ -571,7 +604,7 @@ export function notesPlaceholder(runtime: Pick<MeetingNotesRuntime, "translate">
         // (no space after a full-width stop or colon: "使用方法：1. …。2. …")
         const text = pieces.reduce((all, piece) => (!all ? piece : /[。：:！？]$/u.test(all) ? all + piece : `${all} ${piece}`), "");
         // a block past its start (a microphone refused, a recording made): its button is no longer 开始转写, so the
-
+        
         const started = K("tips.notes");
         let status = "";
         const found: Decoration[] = [];
@@ -611,10 +644,10 @@ function tabFollowsCaret(runtime: MeetingNotesRuntime): Plugin {
         }
         if (previous && previous.selection.eq(view.state.selection)) return;
         // only a caret the person moved: a change of the document maps the selection too (the summary written
-
+        
         if (previous && !previous.doc.eq(view.state.doc)) return;
         // ...and only in an editor the person is in (a press on the block's own buttons leaves a DOM selection the
-
+        
         if (!view.hasFocus()) return;
         const { $from } = view.state.selection;
         for (let depth = $from.depth; depth > 0; depth -= 1) {
@@ -707,6 +740,11 @@ function removeEmbedOf(blockEditorDom: Element, meeting: MeetingPageInfo): void 
   const at = found as { pos: number; size: number } | null;
   if (at) host.view.dispatch(host.state.tr.delete(at.pos, at.pos + at.size));
 }
+
+
+
+
+
 
 async function insertMeeting(editor: Editor): Promise<void> {
   const host = documentHostAddress(editor.view.dom);

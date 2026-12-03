@@ -32,10 +32,25 @@ export interface PresentationPrintSettings {
   /** Print Hidden Slides: absent = PowerPoint's default (on); stated only
    * when explicit (see {@link printHiddenSlidesAnswer}). */
   printHiddenSlides?: boolean;
+  /**
+   * The handout's order where its grid has columns (4, 6 and 9 a page): PowerPoint's Print > Handouts
+   * Horizontal / Vertical (PrintOptions.HandoutOrder). Absent = horizontal, PowerPoint's default (truth
+   * handout-grid-pdf: HandoutOrder 2 on a deck that states none); stated only when vertical. MRAI's own setting:
+   * a file's p:prnPr holds no order.
+   */
+  handoutOrder?: PresentationHandoutOrder;
+  /**
+   * PowerPoint's Print > Frame Slides for handouts: an explicit on or off from Print Settings; absent = the deck's
+   * own p:prnPr/@frameSlides (its `source` receipt), else off -- the schema's default, and what PowerPoint prints for
+   * a deck it saved (truth handout-grid-pdf: a new deck writes no p:prnPr and its handouts have no frames).
+   */
+  frameSlides?: boolean;
   /** The imported `p:prnPr` (its attributes), kept for the deck written
    * whole; opaque to the editor. */
   source?: PresentationPrintSettingsSource;
 }
+
+export type PresentationHandoutOrder = "horizontal" | "vertical";
 
 export interface PresentationPrintSettingsSource {
   readonly prnPr: Readonly<Record<string, string>>;
@@ -128,11 +143,24 @@ export function normalizePresentationPrintSettings(
   // Three-way: an explicit on or off is kept, absent is the default (on).
   if (typeof r.printHiddenSlides === "boolean") out.printHiddenSlides = r.printHiddenSlides;
 
+  // Vertical only; horizontal is the default and stated by nothing.
+  if (r.handoutOrder === "vertical") out.handoutOrder = "vertical";
+
+  // Explicit either way (it overrides the file's own p:prnPr/@frameSlides).
+  if (typeof r.frameSlides === "boolean") out.frameSlides = r.frameSlides;
+
   // The imported p:prnPr, carried as it came.
   const source = normalizePrintSettingsSource(r.source);
   if (source) out.source = source;
 
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** The deck's own p:prnPr/@frameSlides (xsd:boolean, default false), from its import receipt. */
+function sourceFrameSlides(source: unknown): boolean {
+  const prnPr = source && typeof source === "object" ? (source as { prnPr?: unknown }).prnPr : undefined;
+  const value = prnPr && typeof prnPr === "object" ? (prnPr as Record<string, unknown>).frameSlides : undefined;
+  return value === "1" || value === "true";
 }
 
 /**
@@ -152,6 +180,8 @@ export function resolvePresentationPrintSettings(
     scale: normalizePrintScale(r.scale),
     // PowerPoint's Print prints hidden slides unless turned off.
     printHiddenSlides: r.printHiddenSlides !== false,
+    handoutOrder: r.handoutOrder === "vertical" ? "vertical" : "horizontal",
+    frameSlides: typeof r.frameSlides === "boolean" ? r.frameSlides : sourceFrameSlides(r.source),
   };
 }
 

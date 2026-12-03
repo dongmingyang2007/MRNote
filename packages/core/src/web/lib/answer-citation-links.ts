@@ -40,6 +40,8 @@ export interface OpenCitedPlaceDetail {
   notebookId: string;
   pageId: string;
   target: PageLocateTarget;
+  /** Open the page's window beside this window (its id): the window the place was opened from. */
+  besideWindowId?: string;
 }
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -220,6 +222,41 @@ export function parseCitationHref(href: string, origin?: string): OpenCitedPlace
   const place = readCitationPlaceToken(pageId, token);
   if (!place) return null;
   return { notebookId, pageId, target: locateTargetForLocator(place.locator, place.snippet) };
+}
+
+
+
+
+
+export function parseAppPageHref(href: string, origin?: string): OpenCitedPlaceDetail | null {
+  let url: URL;
+  try {
+    url = new URL(href, origin ?? (typeof window !== "undefined" ? window.location.origin : "http://localhost"));
+  } catch {
+    return null;
+  }
+  const here = origin ?? (typeof window !== "undefined" ? window.location.origin : null);
+  if (here && url.origin !== here) return null;
+  const path = /^(?:\/[a-z]{2}(?:-[A-Za-z0-9]{2,4})?)?\/(?:app|workspace)\/notebooks\/([^/?#]+)\/?$/.exec(url.pathname);
+  const pageId = url.searchParams.get("openPage") ?? "";
+  if (!path || !ID.test(pageId) || url.searchParams.has(CITE_PARAM)) return null;
+  const notebookId = decodeURIComponent(path[1]);
+  if (!ID.test(notebookId)) return null;
+  return {
+    notebookId,
+    pageId,
+    target: { pageId, blockId: null, paragraphIndex: null, snippet: null },
+  };
+}
+
+/** Opens a page link the app made, as `openCitationHref` opens a citation. */
+export function openAppPageHref(href: string): boolean {
+  const detail = parseAppPageHref(href);
+  if (!detail) return false;
+  const event = new CustomEvent<OpenCitedPlaceDetail>(OPEN_CITED_PLACE_EVENT, { detail, cancelable: true });
+  if (!window.dispatchEvent(event)) return true;
+  window.location.assign(href);
+  return true;
 }
 
 /**

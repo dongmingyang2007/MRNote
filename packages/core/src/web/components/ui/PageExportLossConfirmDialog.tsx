@@ -44,6 +44,20 @@ const PAGE_EXPORT_LOSS_MESSAGE_KEYS: Readonly<Record<string, string>> =
       "toolbar.exportLossCode.document_declined_changes_not_in_file",
     xlsx_declined_changes_not_in_file:
       "toolbar.exportLossCode.document_declined_changes_not_in_file",
+    // Only charts were declined: the file is the saved package, each of
+    // those charts in it as the imported file had it (named below the list).
+    xlsx_declined_charts_kept_as_in_file:
+      "toolbar.exportLossCode.xlsx_declined_charts_kept_as_in_file",
+    // A workbook rebuilt from its page: each part of the saved file the
+    // rebuild leaves out or writes again, named.
+    xlsx_rebuild_custom_xml_not_kept:
+      "toolbar.exportLossCode.xlsx_rebuild_custom_xml_not_kept",
+    xlsx_rebuild_custom_properties_not_kept:
+      "toolbar.exportLossCode.xlsx_rebuild_custom_properties_not_kept",
+    xlsx_rebuild_conditional_formats_may_change:
+      "toolbar.exportLossCode.xlsx_rebuild_conditional_formats_may_change",
+    xlsx_rebuild_charts_may_change:
+      "toolbar.exportLossCode.xlsx_rebuild_charts_may_change",
     document_vml_object_rewritten:
       "toolbar.exportLossCode.document_vml_object_rewritten",
     document_content_control_not_kept:
@@ -122,6 +136,8 @@ const PAGE_EXPORT_LOSS_MESSAGE_KEYS: Readonly<Record<string, string>> =
     presentation_animation_preserve_only_not_exported:
       "toolbar.exportLossCode.presentation_animation_preserve_only_not_exported",
     presentation_animation_effect_visual_not_reproduced:
+      "toolbar.exportLossCode.presentation_animation_preserve_only_not_exported",
+    presentation_animation_paragraph_build_written_whole:
       "toolbar.exportLossCode.presentation_animation_preserve_only_not_exported",
     presentation_animation_sound_preserve_only_not_exported:
       "toolbar.exportLossCode.presentation_animation_sound_preserve_only_not_exported",

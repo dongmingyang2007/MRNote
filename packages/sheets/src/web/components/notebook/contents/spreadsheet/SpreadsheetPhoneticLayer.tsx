@@ -10,6 +10,7 @@ import {
   type PhoneticGuideLayout,
 } from "@mrnote/core/web/lib/spreadsheet/cell-phonetic.ts";
 import { cssFontFamilyOrUndefined } from "@mrnote/core/web/lib/css-font-family.ts";
+import { spreadsheetFileFaceCss } from "@mrnote/core/web/lib/spreadsheet/file-face-name.ts";
 
 /**
  * Show Phonetic Field: the cell's readings in their own font in the band
@@ -50,7 +51,8 @@ export function SpreadsheetPhoneticLayer({
   const { font, alignment, segments } = guide;
   const baseCss = typeof textStyle.fontSize === "number" ? textStyle.fontSize : undefined;
   const rubyFont: CSSProperties = {
-    fontFamily: cssFontFamilyOrUndefined(font.family || textStyle.fontFamily),
+    // The guide's face as the file names it: a literal name, never CSS syntax.
+    fontFamily: spreadsheetFileFaceCss(font.family) ?? cssFontFamilyOrUndefined(textStyle.fontFamily),
     fontSize: phoneticRubyFontPx(font, cellFontSize, baseCss) * scale,
     fontWeight: font.bold ? 700 : 400,
     fontStyle: font.italic ? "italic" : "normal",

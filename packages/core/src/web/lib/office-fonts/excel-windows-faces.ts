@@ -63,6 +63,14 @@ export function excelFontRecordOf(value: unknown): ExcelFontRecordClass | undefi
 type Table = Record<string, Record<string, ExcelWindowsFaces>>;
 const DRAWN: ReadonlyMap<string, string> = new Map(Object.entries((data as { drawn: Record<string, string> }).drawn));
 const LACKING: ReadonlySet<string> = new Set((data as { lacking: string[] }).lacking);
+/** Whether Windows lacks the face `key` (lower case) names: one the probe
+ * found missing, or a name carrying a double quote, which no face's name does
+ * (a Google Sheets export writes `"Times New Roman"` with its quotes, and
+ * Windows Excel prints it in Arial, the face of a record that states no
+ * class: xlsx-rounds R502-X73, look-win 132; the API's _is_lacking). */
+function lackingFace(key: string): boolean {
+  return LACKING.has(key) || key.includes('"');
+}
 const RECORDLESS: ReadonlyMap<string, string> = new Map(Object.entries((data as { recordless?: Record<string, string> }).recordless ?? {}));
 const IMPLIED_FAMILY: ReadonlyMap<string, number> = new Map(
   Object.entries((data as { impliedFamily?: Record<string, number> }).impliedFamily ?? {}),
@@ -92,7 +100,7 @@ export function excelWindowsDrawnFaces(
   const key = name.toLowerCase();
   // A face it lacks, with the record's own class: GDI's pick for that class
   // (a record that states none, `{}`, is Arial's).
-  if (LACKING.has(key) && record) {
+  if (lackingFace(key) && record) {
     // A Mac PostScript name stating no class: GDI's pick by the name (lookwin
     // p234-lw: TimesNewRomanPSMT alone is Times New Roman; with family 2, as
     // Excel for Mac writes it, Arial, R462-X17).

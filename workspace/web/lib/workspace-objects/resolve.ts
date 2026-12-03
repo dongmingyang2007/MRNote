@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiPost } from "@/lib/api";
 import { NOTEBOOK_PAGES_CHANGED_EVENT, PAGE_REMOTE_SAVED_EVENT } from "@/lib/notebook-events";
 
@@ -31,7 +34,7 @@ export interface ServerObjectResolution {
   page_variant?: string | null;
   /** The box an embedded object of this address holds, CSS px, when the server knows it (a PDF page's recorded size). */
   box?: { width: number; height: number } | null;
-
+   
   window?: boolean;
 }
 
@@ -40,10 +43,13 @@ export interface ResolvedObject extends ObjectResolution {
   /** False: the server confirmed the page only; the editor's adapter confirms the anchor. */
   anchorChecked: boolean;
   blockType?: string | null;
-
+  /** The object's own size in CSS px, when the server keeps it (CONTRACTS 11.6 rule 4): exact, known before anything is drawn. */
   box?: { width: number; height: number } | null;
   /** The page is an AI window's definition: its embed is the running window, not its source. */
   window?: boolean;
+  
+
+
 
   meeting?: boolean;
 }
@@ -84,7 +90,7 @@ function fromServer(item: ServerObjectResolution, address: ObjectAddress): Resol
     blockType: item.block_type ?? null,
     ...(status === "ok" && item.window === true ? { window: true } : {}),
     ...(status === "ok" && item.page_variant === "meeting" ? { meeting: true } : {}),
-
+    // (a box with a height only -- code lines fill the column's width: width 0 = the column's, CONTRACTS 11.7 note 3)
     box: status === "ok" && item.box && item.box.height >= 16 && (item.box.width >= 16 || !item.box.width)
       ? { width: item.box.width >= 16 ? Math.round(item.box.width) : 0, height: Math.round(item.box.height) }
       : null,
@@ -110,6 +116,11 @@ function offlineAnswer(address: ObjectAddress): ResolvedObject {
 
 /** How long a batch waits for the server before its addresses are answered "not synced". */
 export const RESOLVE_DEADLINE_MS = 8000;
+
+
+
+
+
 
 const inFlight = new Map<string, Array<(value: ResolvedObject) => void>>();
 
@@ -180,7 +191,7 @@ export function resolveObject(value: ObjectAddress | string, options: { fresh?: 
     const waiting = queue.get(key);
     if (waiting) waiting.push(resolve);
     else queue.set(key, [resolve]);
-
+    
     // wait): the batch goes at once, with whatever is in it, not after BATCH_MS
     if (options.now) queueMicrotask(() => void flush());
   });
@@ -208,6 +219,7 @@ export function peekObjectBox(value: ObjectAddress | string): { width: number; h
   const key = serializeObjectAddress(address);
   return peekPrimedObjectBox(key) ?? peekResolvedObject(address)?.box ?? keptBox(key);
 }
+
 
 // lays its embeds out in their boxes from the first frame, before resolving answers (it corrects a size that changed
 // since). Only sizes -- never a title or content. Bounded; a storage that refuses is simply not used.

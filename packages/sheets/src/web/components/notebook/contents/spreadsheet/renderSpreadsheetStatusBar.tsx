@@ -9,7 +9,7 @@ import { SpreadsheetSelectionStatistics } from "./SpreadsheetSelectionStatistics
 import { useSpreadsheetBackgroundCalculation } from "./useSpreadsheetBackgroundCalculation";
 import { type CellMap } from "@mrnote/core/web/lib/spreadsheet/cell-buttons.ts";
 import { useTranslations } from "@mrnote/core/host/next-intl.tsx";
-import { OfficeStatusProgress, type OfficeStatusPhase } from "@mrnote/core/web/components/office-ribbon/OfficeStatusBar.tsx";
+import { OfficeStatusProgress, officeStatusViewGroup, type OfficeStatusPhase } from "@mrnote/core/web/components/office-ribbon/OfficeStatusBar.tsx";
 import spreadsheetHomeStyles from "./SpreadsheetHomeRibbon.module.css";
 import { SpreadsheetViewModeIcon } from "./SpreadsheetViewModeIcons";
 import { type CellValue } from "@mrnote/core/web/lib/spreadsheet/formula-engine.ts";
@@ -89,43 +89,13 @@ export interface RenderSpreadsheetStatusBarInputs {
 }
 
 /** Moved verbatim from SpreadsheetWindow's JSX: a render function (not a component), so the element tree React reconciles is unchanged. */
-export function renderSpreadsheetStatusBar({
-  activeCell,
-  activeCellDisplayLabel,
-  chromeReveal = false,
-  backgroundCalculation,
-  tiledCalculatesOnSave,
-  backgroundPlanBusy,
-  editingCell,
-  endMode,
-  executeVisibleCommand,
-  explicitCalculationBusy,
-  exportStatus,
-  exportWarmup,
-  filterVisibility,
-  macroRecording,
-  openRecordMacroDialog,
-  renderSpreadsheetZoomDial,
-  selectionStatisticsSource,
-  sheet,
-  spreadsheetViewMode,
-  stopMacroRecording,
-  t,
-  validatedDraftPending,
-  validationAlert,
-  visibleCommandState,
-  workbookDate1904,
-}: RenderSpreadsheetStatusBarInputs) {
-  return (
-      <footer
-        className="native-page-window__footer !gap-3 !px-3 !py-1.5"
-        data-testid="spreadsheet-statusbar"
-        data-office-chrome-reveal={chromeReveal ? "bottom" : undefined}
-        // Right-click anywhere here opens Customize Status Bar (Excel); the
-        // selection statistics own that menu and listen on this element.
-        data-spreadsheet-status-bar=""
-        style={{ minHeight: 40 }}
-      >
+export function renderSpreadsheetStatusBar({ activeCell, activeCellDisplayLabel, chromeReveal = false, backgroundCalculation, tiledCalculatesOnSave, backgroundPlanBusy, editingCell, endMode, executeVisibleCommand, explicitCalculationBusy, exportStatus, exportWarmup, filterVisibility, macroRecording, openRecordMacroDialog, renderSpreadsheetZoomDial, selectionStatisticsSource, sheet, spreadsheetViewMode: windowViewMode, stopMacroRecording, t, validatedDraftPending, validationAlert, visibleCommandState, workbookDate1904 }: RenderSpreadsheetStatusBarInputs) {
+  
+  const spreadsheetViewMode = windowViewMode;
+  // Excel's status bar, left to right: the mode, End, macro recording, the cell, the selection's statistics and
+  // the calculation / export state; then the view shortcuts and the zoom.
+  const leftItems = (
+    <>
         {/* Excel's mode indicator at the status bar's left end: Ready, Enter
           (typing over a cell) or Edit (F2, double-click, the formula bar). */}
         <span
@@ -240,8 +210,38 @@ export function renderSpreadsheetStatusBar({
             testId="spreadsheet-export-status"
           />
         ) : null}
+    </>
+  );
+  const zoomGroup = (
+        <div
+          role="group"
+          aria-label={t("spreadsheet.zoomLabel")}
+          className={`${spreadsheetHomeStyles.zoomStatusControls} ml-auto`}
+          data-testid="spreadsheet-statusbar-zoom"
+        >
+          {renderSpreadsheetZoomDial(
+            "spreadsheet-status",
+            "top",
+            "end",
+            "XLSCTL.WINDOW.STATUS.ZOOM.DIALOG_ENTRY",
+          )}
+        </div>
+  );
+  return (
+      <footer
+        className="native-page-window__footer !gap-3 !px-3 !py-1.5"
+        data-testid="spreadsheet-statusbar"
+        data-office-chrome-reveal={chromeReveal ? "bottom" : undefined}
+        // Right-click anywhere here opens Customize Status Bar (Excel); the
+        // selection statistics own that menu and listen on this element.
+        data-spreadsheet-status-bar=""
+        style={{ minHeight: 40 }}
+      >
+        {leftItems}
         <span
-          className={spreadsheetHomeStyles.viewModeSwitcher}
+          
+          // class name alone, as it was)
+          {...officeStatusViewGroup(spreadsheetHomeStyles.viewModeSwitcher)}
           role="group"
           aria-label={t("spreadsheet.uiCopy.workbookViews")}
           data-testid="spreadsheet-statusbar-view-modes"
@@ -314,20 +314,10 @@ export function renderSpreadsheetStatusBar({
           >
             <SpreadsheetViewModeIcon name="pageBreakPreview" />
           </button>
+          {null}
         </span>
-        <div
-          role="group"
-          aria-label={t("spreadsheet.zoomLabel")}
-          className={`${spreadsheetHomeStyles.zoomStatusControls} ml-auto`}
-          data-testid="spreadsheet-statusbar-zoom"
-        >
-          {renderSpreadsheetZoomDial(
-            "spreadsheet-status",
-            "top",
-            "end",
-            "XLSCTL.WINDOW.STATUS.ZOOM.DIALOG_ENTRY",
-          )}
-        </div>
+        {zoomGroup}
+        {null}
       </footer>
   );
 }

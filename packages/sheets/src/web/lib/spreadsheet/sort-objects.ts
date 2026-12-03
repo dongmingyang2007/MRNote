@@ -71,8 +71,24 @@ export function objectsAfterRowSort<O extends DrawingObjectLike>(
       row = Number(anchorRows[0]);
       if (row < span.r1 || row > span.r2) return object;
     } else {
-      while (row <= span.r2 && rowTop(row + 1) <= top + epsilon) row += 1;
-      if (row > span.r2 || top < rowTop(row) - epsilon) return object;
+      // A Move only object goes by its anchor cell's row too, when its row
+      // offset reaches past that row's height: Windows Excel 16.0 sorted
+      // A1:L316 of xlsx-rounds R536-X63 (two shapes from G11/D11 with a
+      // 48.8 pt row offset over 17 pt rows) and both went with row 11, their
+      // drawn top's row 13 staying behind (night/n145/x63). Reading the row
+      // off the drawn top sent them with the wrong row. (One the file places
+      // by two markers keeps the drawn-box rule below.)
+      const fromRow =
+        object.anchor.kind === "oneCell" && object.anchor.fileMarkers !== true && object.anchor.editAs !== "oneCell"
+          ? object.anchor.from?.row
+          : undefined;
+      if (typeof fromRow === "number" && Number.isFinite(fromRow)) {
+        row = fromRow;
+        if (row < span.r1 || row > span.r2) return object;
+      } else {
+        while (row <= span.r2 && rowTop(row + 1) <= top + epsilon) row += 1;
+        if (row > span.r2 || top < rowTop(row) - epsilon) return object;
+      }
       // "Move but don't size" (a one-cell anchor) travels with the row its
       // top-left corner sits in, whatever rows it reaches into (Excel for Mac
       

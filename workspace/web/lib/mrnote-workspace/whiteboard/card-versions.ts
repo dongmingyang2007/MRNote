@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { parseObjectAddress } from "@/lib/workspace-objects/address";
 import { resolveObject } from "@/lib/workspace-objects/resolve";
 import { PAGE_REMOTE_SAVED_EVENT } from "@/lib/notebook-events";

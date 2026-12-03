@@ -25,7 +25,7 @@ import type { Node as ProseMirrorNode, Slice } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 
-type FieldSpan = { role?: unknown; at?: unknown; then?: unknown; thenAt?: unknown };
+type FieldSpan = { role?: unknown; at?: unknown; then?: unknown; thenAt?: unknown; outerAtEnd?: unknown };
 
 function fieldSpanOf(node: ProseMirrorNode): FieldSpan | null {
   const source = node.attrs?.source as { nativeFieldSpan?: unknown } | null | undefined;
@@ -43,6 +43,9 @@ function fieldSpanOf(node: ProseMirrorNode): FieldSpan | null {
 export function fieldSpanAtParagraphEnd(span: FieldSpan | null): FieldSpan | null {
   if (!span) return null;
   if (span.role === "end" && (span.at === null || span.at === undefined || span.at === "end")) return span;
+  // An end at the start that also closes the field around after the words
+  // (docx reading 471, corpus R537-D02): the join keeps that second end.
+  if (span.role === "end" && span.at === "start" && span.outerAtEnd === true) return { role: "end" };
   if (span.role === "begin" && span.at === "end") return span;
   return null;
 }

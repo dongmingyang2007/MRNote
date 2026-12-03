@@ -14,25 +14,8 @@ import WindowNotice from "@mrnote/core/web/components/notebook/WindowNotice.tsx"
 import SandboxedExtensionFrame from "@mrnote/core/web/components/extensions/SandboxedExtensionFrame.tsx";
 import { buildSrcdoc } from "@mrnote/core/web/lib/extensions/sandbox-srcdoc.ts";
 import { hasSharedAppContract } from "@mrnote/core/web/__cut__/md61497f029.ts";
-import { buildVibeWidgetHtml, currentVibeWidgetAccent, currentVibeWidgetLocale, currentVibeWidgetTheme } from "@mrnote/core/web/__cut__/md77f80f3bd.ts";
 
-import {
-  memo,
-  startTransition,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ChangeEvent,
-  type DragEvent,
-  type FormEvent,
-  type RefObject,
-} from "react";
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type DragEvent, type FormEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useTranslations } from "@mrnote/core/host/next-intl.tsx";
 import { EditorSelection } from "@codemirror/state";
@@ -190,6 +173,7 @@ import {
 import { selectRelatedCopilotTests, type CopilotTestSource } from "@mrnote/core/web/__cut__/m35b1dd5935.ts";
 import { isEditorCopilotSurfaceEnabled } from "@mrnote/core/web/__cut__/mc2523d29ba.ts";
 import CodeRunTimelinePanel from "./CodeRunTimelinePanel";
+import { type CodeLabApi, type CodeLabRunTicket } from "@/components/notebook/contents/code-lab/useCodeLab";
 import {
   CodeRibbonAction,
   CodeRibbonGroup,
@@ -629,6 +613,7 @@ import {
 } from "../../../lib/code-runner/code-workspace-intelligence";
 import { offsetToLineCol } from "../../../lib/code-runner/python-source";
 import { useIsDark } from "@mrnote/core/web/lib/theme.ts";
+import { carriedContentMembers, withCarriedContentMembers } from "@mrnote/core/web/lib/page-content-carry.ts";
 
 const MAX_CODE_SAVE_ERROR_PREVIEW_CHARS = 512;
 const CODE_COPILOT_V1_ENABLED = isEditorCopilotSurfaceEnabled("code");
@@ -1512,17 +1497,34 @@ export function CodeHtmlPagePreview({
   fill?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const built = useMemo(() => {
-    const result = buildVibeWidgetHtml("html", source, [], {}, true, currentVibeWidgetTheme(), currentVibeWidgetLocale(), currentVibeWidgetAccent());
-    if (!result.ok) return null;
-    try {
-      // The frame refuses a document carrying its own CSP meta; check here so
-      // the refusal is a message instead of a render error.
-      buildSrcdoc(result.html, "canvas_preview");
-    } catch {
-      return null;
-    }
-    return result.html;
+  // The window builder (its runtime, math and kits) is loaded when an HTML page is first previewed,
+  // never with the code editor itself: opening a code page does not pay for it. undefined = loading.
+  const [built, setBuilt] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void import("@mrnote/core/web/__cut__/md77f80f3bd.ts").then(
+      ({ buildVibeWidgetHtml, currentVibeWidgetAccent, currentVibeWidgetLocale, currentVibeWidgetTheme }) => {
+        if (!live) return;
+        const result = buildVibeWidgetHtml("html", source, [], {}, true, currentVibeWidgetTheme(), currentVibeWidgetLocale(), currentVibeWidgetAccent());
+        let html: string | null = result.ok ? result.html : null;
+        if (html !== null) {
+          try {
+            // The frame refuses a document carrying its own CSP meta; check here so
+            // the refusal is a message instead of a render error.
+            buildSrcdoc(html, "canvas_preview");
+          } catch {
+            html = null;
+          }
+        }
+        setBuilt(html);
+      },
+      () => {
+        if (live) setBuilt(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
   }, [source]);
 
   useEffect(() => {
@@ -1543,6 +1545,16 @@ export function CodeHtmlPagePreview({
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  if (built === undefined) {
+    return (
+      <div
+        data-testid="code-html-preview-loading"
+        className={styles.outputHtmlPreview}
+        style={fill ? { height: "100%", margin: 0, borderRadius: 0, boxShadow: "none" } : undefined}
+        aria-busy="true"
+      />
+    );
+  }
   if (built === null) {
     return (
       <div
@@ -1686,9 +1698,34 @@ export default function CodeWindow({
   guestDemoConsoleEntries,
   onGuestSaveRequest,
   onGuestAiRequest,
+  snippet,
 }: {
   pageId: string;
   windowId?: string;
+  
+
+
+
+
+  snippet?: {
+    readonly lines: { readonly from: number; readonly to: number };
+    readonly readOnly: boolean;
+    readonly onLines?: (lines: { from: number; to: number } | null) => void;
+    
+
+
+
+
+    readonly place?: "block" | "panel";
+    readonly select?: boolean;
+    
+
+
+
+
+    readonly onSave?: (state: { save: "saving" | "saved" | "unsaved" | "failed"; reason?: string }) => void;
+    readonly onSaveControl?: (control: { flush(): Promise<boolean>; retry(): void } | null) => void;
+  };
   /**
    * When true: disables autosave/SDK fetching (enabled=false on the hook),
    * seeds the editor state from `initialCode` / `initialLanguage`, and makes
@@ -2329,6 +2366,9 @@ export default function CodeWindow({
   // Cmd/Ctrl+Enter gestures in the same render frame from starting overlapping
   // executions against one sandbox/kernel namespace.
   const runningRef = useRef(false);
+  
+  // by the save and the run paths that are declared before it.
+  const codeLabRef = useRef<CodeLabApi | null>(null);
   // Set by Recompile from scratch for the compile it starts.
   const latexFreshBuildRef = useRef(false);
   const activePageExecutionClaimRef = useRef<PageExecutionClaim | null>(null);
@@ -3392,12 +3432,21 @@ export default function CodeWindow({
       // A binary file's window never authors, but whatever it might save
       // keeps naming the file's attachment.
       const binary = binaryAssetRef.current;
+      const contentWithAsset =
+        binary && nextContent === ""
+          ? { ...contentJson, [WORKSPACE_BINARY_ASSET_KEY]: binary }
+          : contentJson;
       return {
         title: titleRef.current,
+        
+        // same save (the lab's own values). Off, what a newer client keeps in
+        // this page beside what this window writes (`mrLab`) is saved back as
+        // it was taken in (lib/page-content-carry).
         content_json:
-          binary && nextContent === ""
-            ? { ...contentJson, [WORKSPACE_BINARY_ASSET_KEY]: binary }
-            : contentJson,
+          withCarriedContentMembers(
+                contentWithAsset,
+                carriedContentMembers(lastLoadedCodePageRef.current?.contentJson),
+              ),
       };
     },
     [],
@@ -4497,19 +4546,6 @@ export default function CodeWindow({
   const requestDebugCommand = useCallback(
     (command: CodeDebugCommand) => {
       return;
-      if (
-        command === "addBreakpointCurrent" &&
-        !codeMayAuthorRef.current
-      ) {
-        return;
-      }
-      flushPendingContentRender();
-      debugCommandRequestIdRef.current += 1;
-      setDebugCommandRequest({
-        requestId: debugCommandRequestIdRef.current,
-        command,
-        viewStateKey: debugViewStateKeyRef.current,
-      });
     },
     [flushPendingContentRender],
   );
@@ -5855,8 +5891,57 @@ export default function CodeWindow({
     activeCodePageBufferLease && codePageBufferSaveState
       ? codePageBufferSaveState
       : ownCodePageBufferSaveState;
+  // The side panel's save line (no status bar there): every change of the save state, and save-now / retry.
+  const snippetOnSave = snippet?.place === "panel" ? snippet.onSave : undefined;
+  const snippetSaveControl = snippet?.place === "panel" ? snippet.onSaveControl : undefined;
+  const effectiveSaveStateRef = useRef(effectiveSaveState);
+  useLayoutEffect(() => {
+    effectiveSaveStateRef.current = effectiveSaveState;
+  }, [effectiveSaveState]);
+  const panelSaveOf = (state: CodePageBufferSaveState) =>
+    state.error !== null || state.hasConflict
+      ? { save: "failed" as const, reason: state.hasConflict ? t("pages.conflict") : (state.error ?? "") }
+      : state.isSaving
+        ? { save: "saving" as const }
+        : state.isDirty && !state.syncedToServer
+          ? { save: "unsaved" as const }
+          : { save: "saved" as const };
+  const panelSaveKey = (() => {
+    const said = panelSaveOf(effectiveSaveState);
+    return `${said.save}|${"reason" in said ? said.reason : ""}`;
+  })();
+  useEffect(() => {
+    if (!snippetOnSave) return;
+    snippetOnSave(panelSaveOf(effectiveSaveState));
+    // the key is the state's words: told once per change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelSaveKey, snippetOnSave]);
+  useEffect(() => {
+    if (!snippetSaveControl) return undefined;
+    const saveNow = async (retry: boolean) => {
+      if (!codeMayAuthorRef.current) return true;
+      const lease = codePageBufferLeaseRef.current;
+      const before = effectiveSaveStateRef.current;
+      if (!retry && !before.isDirty && !before.isSaving && before.error === null && !before.hasConflict) return true;
+      try {
+        await (retry ? (lease ? lease.retrySave() : autosave.retrySave()) : lease ? lease.saveNow() : autosave.saveNow());
+      } catch {
+        return false;
+      }
+      // the state the save left (read on the next frame, once the window has drawn it)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const after = effectiveSaveStateRef.current;
+      return after.error === null && !after.hasConflict && (!after.isDirty || after.syncedToServer === true);
+    };
+    snippetSaveControl({
+      flush: () => saveNow(false),
+      retry: () => void saveNow(true),
+    });
+    return () => snippetSaveControl(null);
+  }, [autosave, snippetSaveControl]);
   const codeEditorReadOnly =
     !codeMayAuthor ||
+    snippet?.readOnly === true ||
     (!guestMode &&
       ENABLE_CODE_PAGE_SHARED_BUFFER &&
         (!activeCodePageBufferLease ||
@@ -6924,16 +7009,19 @@ export default function CodeWindow({
                   path: target.path,
                 },
               }
-            : buildContent(
-                target.language,
-                parsed.data.content ?? "",
-                null,
-                EMPTY_CODE_DEBUG_CONFIGURATION,
-                target.filename,
-                restoreCodePageLineEnding(detail.content_json),
-                restoreCodePageSourceEncoding(detail.content_json),
-                null,
-                target.path,
+            : withCarriedContentMembers(
+                buildContent(
+                  target.language,
+                  parsed.data.content ?? "",
+                  null,
+                  EMPTY_CODE_DEBUG_CONFIGURATION,
+                  target.filename,
+                  restoreCodePageLineEnding(detail.content_json),
+                  restoreCodePageSourceEncoding(detail.content_json),
+                  null,
+                  target.path,
+                ),
+                carriedContentMembers(detail.content_json),
               );
         const updated = await updatePage(file.pageId, {
           title: target.filename,
@@ -7581,6 +7669,17 @@ export default function CodeWindow({
     },
     [pageId, retirePendingCodeImportAuthority],
   );
+  
+  // title row's file-name menu, which is mounted inside that row's "more" panel. They are registered with the shared
+  // ribbon catalog so that the command palette runs them too -- by the very handlers the menu's items call (Rename:
+  // the item's onSelect; an encoding: the radio group's onValueChange). The menu, its items and their behaviour are
+  // untouched. The line ending and the language are registered the same way (the status bar's toggle; the Home
+  // tab's list and its handler). Off: nothing is registered.
+  const workspacePathForCommandsRef = useRef(workspacePath);
+  workspacePathForCommandsRef.current = workspacePath;
+  useEffect(() => {
+    return undefined;
+  }, [t, selectToolbarTab, beginSourceFileRename, handleSourceEncodingChange, handleLineEndingChange, handleLanguageChange, dismissCodeImportReceipt]);
 
   useEffect(() => {
     return () => {
@@ -9005,6 +9104,9 @@ export default function CodeWindow({
        * quietly (the next pause compiles the newer text) instead of
        * reporting a failed save. */
       readonly automatic?: boolean;
+      
+
+      readonly lab?: CodeLabRunTicket;
     },
   ) => {
     const invocationLanguage = languageRef.current;
@@ -9205,7 +9307,14 @@ export default function CodeWindow({
       });
     });
     coalescerRef.current = coalescer;
-    const onOutput = coalescer.push.bind(coalescer);
+    const labTicket = options?.lab;
+    const onOutput: typeof coalescer.push = labTicket
+      ? (chunk, stream) => {
+          // The mr module's records are not the person's output.
+          const visible = labTicket.filterChunk(chunk);
+          if (visible) coalescer.push(visible, stream);
+        }
+      : coalescer.push.bind(coalescer);
     let result: RunResult;
     // Only a receipt that survived the registry's dispatch-time authority,
     // identity and output validation may become document state. A rejected
@@ -9456,6 +9565,11 @@ export default function CodeWindow({
       if (abortRef.current === controller) abortRef.current = null;
     }
 
+    if (labTicket && !superseded) {
+      // The settled result without the module's records; the run is recorded
+      // as a version of the cell's outputs before the page is saved below.
+      result = labTicket.finish(result);
+    }
     if (runGenerationRef.current === generation) {
       const compileMs = Math.max(0, performance.now() - compileStartedAt);
       // An overtaken auto compile leaves the last result where it was.
@@ -11186,6 +11300,50 @@ export default function CodeWindow({
   useLayoutEffect(() => {
     handleRunRef.current = handleRun;
   }, [handleRun]);
+  useLayoutEffect(() => {
+    codeLabRef.current = null;
+  }, []);
+  const codeViewPaletteCommands = useMemo(
+    () =>
+      undefined,
+    [t],
+  );
+  const codeCellsDecoration = null;
+  useEffect(() => {
+    return;
+  }, [codeCellsDecoration, false, content, language]);
+  const snippetLines = snippet?.lines;
+  const snippetOnLines = snippet?.onLines;
+  const snippetSelects = snippet?.select !== false;
+  // In the side panel: the whole file, scrolled to the object's lines with them selected -- once per lines asked
+  // for (the panel moving to another embed of this file asks again), and once the page's text is in.
+  // The editor is made again while the page settles (its shared buffer joins: CodeMirrorEditor's mount identity),
+  // and a focused editor taken out of the page leaves the focus on <body> -- the panel's Esc and typing then reach
+  
+  // person had in the one before it: its selection, and the focus when it had it and nothing else has taken it.
+  useEffect(() => {
+    return undefined;
+  }, [false, pageHydrated, snippetLines?.from, snippetLines?.to, snippetSelects]);
+  useEffect(() => {
+    return undefined;
+    // The range is this window's own after mount: it follows the text.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageHydrated, snippetLines?.from, snippetLines?.to, snippetOnLines]);
+  
+  // is built (and nothing of code-lab is in the build: CONTRACTS §20.1).
+  const [snippetExtension] = useState(() =>
+    [],
+  );
+  // In the side panel a read-only editor still takes the focus (a press in it, Tab): its keys -- Esc puts the
+  // panel away, the arrows move through the code -- reach it as in the Code window.
+  const [snippetPanelFocusable] = useState(() => []);
+  const codeLabEditorExtensions = useMemo(
+    () =>
+      [],
+    // Whether this window is a snippet never changes after mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [snippetExtension, snippetPanelFocusable],
+  );
   useLayoutEffect(() => {
     latexCompileContextRef.current = {
       // Nothing may compile: not LaTeX, not this member's to run, LaTeX
@@ -14273,8 +14431,11 @@ export default function CodeWindow({
       ref={codeWindowRef}
       // office-surface-enter: the Docs content reveal once the loading state
       // resolves (this root mounts only then); still under reduced motion.
-      className={`code-window office-surface-enter ${styles.codeWindow}`}
+      className={`code-window office-surface-enter ${styles.codeWindow}${""}`}
       data-testid="code-window"
+      data-code-view={undefined}
+      data-code-snippet={snippet ? "" : undefined}
+      data-code-snippet-place={snippet ? ("block") : undefined}
       // Its page's content is in (an embedded editor's Automation API waits
       // for it: lib/embed/code-window-wait).
       data-code-hydrated={pageHydrated ? "" : undefined}
@@ -14504,11 +14665,13 @@ export default function CodeWindow({
       <div
         className="note-editor-office-toolbar office-ribbon-skin"
         data-testid="code-toolbar"
+        hidden={snippet !== undefined}
         data-docs-ribbon-contract="true"
         data-office-authoring-ribbon="true"
         role="toolbar"
         aria-label={t("code.editorAriaLabel")}
-        style={{ flex: "0 0 auto" }}
+        // A co-edit inside another page has that page's ribbon, not this one.
+        style={snippet ? { display: "none" } : { flex: "0 0 auto" }}
       >
         <OfficeRibbonTabs
           activeTab={toolbarTab}
@@ -15389,6 +15552,8 @@ export default function CodeWindow({
           overflow: "hidden",
         }}
       >
+        {null}
+        {null}
         {testExplorerOpen ? (
           <CodeDockedPane docks={codeTaskPaneDocks} pane="test-explorer">
           <CodeTestExplorerPanel
@@ -15618,6 +15783,10 @@ export default function CodeWindow({
           onLineEndingChange={handleLineEndingChange}
           sourceEncoding={sourceEncoding}
           onSourceEncodingChange={handleSourceEncodingChange}
+          
+          statusLanguage={
+            undefined
+          }
           editorTestId={codeSplitPaneEditorTestId(pane)}
           taskPaneDocks={paneIsActive ? codeTaskPaneDocks : null}
           statusBarHost={paneIsActive ? statusBarHost : null}
@@ -15826,10 +15995,15 @@ export default function CodeWindow({
           debugPausedLine={
             undefined
           }
+          labExtensions={codeLabEditorExtensions}
+          hostPaletteCommands={paneIsActive ? codeViewPaletteCommands : undefined}
+          sizeToContent={snippet !== undefined && true}
         />
           </div>
           );
         })}
+        { }
+        {null}
         </div>
       ) : (
         <CodeEditor
@@ -15930,7 +16104,8 @@ export default function CodeWindow({
         />
         </CodeDockedPane>
       ) : null}
-      {output || runTimeline.length > 0 ? (
+      {/* A co-edit inside another page shows the code, not this window's last run. */}
+      {!snippet && (output || runTimeline.length > 0) ? (
         outputPanelVisible ? (
           <CodeOutputPanel key={pageId} title={t("codeOutput.floatingTitle",{file:sourceFileLabel})} percent={outputPanelPercent} onHide={hideOutputPanel} dockLabel={t("codeOutput.dock")}>
             {({floating,toggleFloating})=>(
@@ -16833,15 +17008,16 @@ export default function CodeWindow({
         )
       ) : null}
         </div>
-        <CodeTaskPaneDockHost docks={codeTaskPaneDocks} />
+        {snippet ? null : <CodeTaskPaneDockHost docks={codeTaskPaneDocks} />}
       </div>
       {/* The active pane's status bar, at the window's bottom edge below the
           output (VS Code, Word): opening the output never lifts it. */}
       <div
         ref={setStatusBarHost}
         data-testid="code-status-host"
-        style={{ display: "flex", flexDirection: "column", flex: "0 0 auto", minWidth: 0 }}
+        style={{ display: snippet ? "none" : "flex", flexDirection: "column", flex: "0 0 auto", minWidth: 0 }}
       />
+      {null}
       <CodeRefactorPreviewPanel
         plan={refactorPreviewPlan}
         planCurrent={refactorPreviewCurrent}

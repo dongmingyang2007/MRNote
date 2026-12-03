@@ -1826,10 +1826,14 @@ export const presentationChartBlockSchema = z
       .optional(),
     dataTableStyle: presentationChartAreaStyleSchema.optional(),
     dataLabelStyle: presentationChartAreaStyleSchema.optional(),
+    // A point's own paint (Format Data Point): a pie's slice, or one column of
+    // a column or bar chart, its row naming the series (1.., absent = the
+    // first) as the chart model's row does.
     sliceStyles: z
       .array(
         z
           .object({
+            seriesIndex: z.number().int().min(1).max(11).optional(),
             pointIndex: z.number().int().min(0).max(49),
             fill: presentationChartAreaPaintSchema.optional(),
             outline: presentationChartAreaPaintSchema.optional(),
@@ -1845,7 +1849,7 @@ export const presentationChartBlockSchema = z
       .min(1)
       .max(50)
       .refine(
-        (items) => new Set(items.map((item) => item.pointIndex)).size === items.length,
+        (items) => new Set(items.map((item) => `${item.seriesIndex ?? 0}:${item.pointIndex}`)).size === items.length,
       )
       .optional(),
     data: presentationChartDataSchema.optional(),
@@ -2440,6 +2444,19 @@ const presentationAnimationReceiptStepSchema = z
     background: z.literal(true).optional(),
     // A motion path as PowerPoint wrote it (row 1078).
     motionPathNative: z.unknown().optional(),
+    // What the importer stamps beside the step it projects (animations.py
+    // writes each on both): one shape of a SmartArt (row 1079), one element
+    // of a chart (row 1080, checked below), an Appear shown at the end of its
+    // duration (row 1088), a placeholder effect node (row 1091). A receipt
+    // step that could not carry them refused the whole deck to every editor
+    
+    diagramElement: z
+      .string()
+      .regex(/^\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$/)
+      .optional(),
+    chartElement: z.unknown().optional(),
+    appearAtEnd: z.literal(true).optional(),
+    placeholderNode: z.literal(true).optional(),
     effectOption: z.enum(PRESENTATION_ANIMATION_EFFECT_OPTIONS).optional(),
     effectColor: z.string().regex(/^#[0-9a-f]{6}$/).optional(),
     effectSettings: presentationAnimationEffectSettingsSchema.optional(),
@@ -2458,6 +2475,17 @@ const presentationAnimationReceiptStepSchema = z
   })
   .strict()
   .superRefine((step, context) => {
+    if (
+      (step.chartElement !== undefined &&
+        normalizeChartElement(step.chartElement) === null) ||
+      (step.appearAtEnd === true && step.kind !== "appear")
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [step.chartElement !== undefined ? "chartElement" : "appearAtEnd"],
+        message: "animation receipt target is not one the importer stamps",
+      });
+    }
     if (step.kind === "none" || step.motionPathNative !== undefined) {
       // A path as PowerPoint wrote it, its timing and nothing else (row 1078).
       if (
@@ -2644,15 +2672,27 @@ const presentationNativeSlideTransitionReceiptSchema = z
       (isDirectionalSlideTransition(effectKind) &&
         effectKind !== "push" &&
         effectKind !== "wipe" &&
+        // Morph, Fade and Cut receipts from before their Effect Options name
+        // none (hasEditableSlideTransitionSource reads them the same way).
+        effectKind !== "morph" &&
+        effectKind !== "fade" &&
+        effectKind !== "cut" &&
         !Object.hasOwn(receipt, "slideTransitionOriginalDirection")) ||
       (Object.hasOwn(receipt, "slideTransitionOriginalDirection") &&
         (isDirectionalSlideTransition(effectKind)
           ? // A preset receipt stamped before its Left/Right Effect Options
             // names no side; the one identity native then was the right-hand
-            // one, so it still says which slide it came from.
+            // one, so it still says which slide it came from. A bare
+            // `<p:fade/>` or `<p:cut/>` states no option either (the importer
+            // stamps null: Smoothly / the plain cut), nor does an older Morph
+            // receipt: refusing them refused the whole deck to every editor
+            
             !(
               receipt.slideTransitionOriginalDirection === null &&
-              isSlideTransitionP15LeftRightKind(effectKind)
+              (isSlideTransitionP15LeftRightKind(effectKind) ||
+                effectKind === "morph" ||
+                effectKind === "fade" ||
+                effectKind === "cut")
             ) &&
             !isSlideTransitionDirectionForKind(
               effectKind,

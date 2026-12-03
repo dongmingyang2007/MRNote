@@ -1,5 +1,16 @@
 "use client";
 
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -35,10 +46,11 @@ export function calendarDayAt(x: number, y: number): { cell: HTMLElement; day: s
   return null;
 }
 
-/**
- * A row pressed in a list beside the calendar: a click opens it, a drag of 5 px or more carries it (its ghost under
- * the pointer, the day under it marked) and a release over a day dates it that day; Esc or a release elsewhere does
- */
+
+
+
+
+
 export function useDragOntoDay<R>(onOpen: (row: R) => void, onDate: (row: R, day: string) => void) {
   const [drag, setDrag] = useState<{ row: R; x: number; y: number; day: string | null } | null>(null);
   const marked = useRef<HTMLElement | null>(null);

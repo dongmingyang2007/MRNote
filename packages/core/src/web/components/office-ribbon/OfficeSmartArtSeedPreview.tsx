@@ -51,6 +51,16 @@ import {
   useSmartArtPreview,
   type SmartArtPreviewSpec,
 } from "../../lib/office-smartart/remote-previews";
+import {
+  smartArtCameraSvgTransform,
+  smartArtContourStroke,
+  smartArtShape3dFilter,
+} from "../../lib/office-smartart/canvas-3d";
+import {
+  smartArtGradientOfficePaint,
+  type SmartArtScene3d,
+  type SmartArtStyleId,
+} from "../../lib/office-smartart/styles-model";
 import { nativePathFillColor } from "../../lib/native-drawing-geometry";
 import { presentationPresetGeometryForKind } from "../../lib/presentation-authored-preset-geometry";
 import type { ShapeKind } from "../../lib/presentation-shapes";
@@ -101,6 +111,20 @@ export interface OfficeSmartArtSeedPreviewProps {
    * gallery thumbnail shows text: at card size the words were 3-4 px of noise.
    */
   labels?: "text" | "lines";
+  /**
+   * A SmartArt Style to draw the diagram in (Subtle, Intense, the 3-D ones): the engine lays it out with the style
+   * and the drawing carries what the style gives -- its gradient fills, its shadow, the extruded body, contour and
+   * bevel, the scene's camera -- with the same helpers the Style gallery's tiles use. Omitted, the diagram is drawn
+   * flat as before (every gallery card).
+   */
+  styleId?: SmartArtStyleId;
+  /**
+   * Each shape and word carries `data-smartart-item` (its outline item's index), so a host can tell which node a
+   * press is on (the canvas: a second click selects one shape of the graphic).
+   */
+  itemAttributes?: boolean;
+  /** A shape's own paint over the layout's (a host that keeps per-shape Fill / Outline), by its outline item. */
+  itemPaint?: readonly ({ fill?: string; stroke?: string } | undefined)[];
 }
 
 /** Room around a content-fitted diagram, as a share of its longer side. */
@@ -344,9 +368,10 @@ export function officeSmartArtSeedPreviewSpec({
   rootLabel,
   bounds = OFFICE_SMARTART_PREVIEW_BOUNDS,
   style = DEFAULT_SMARTART_STYLE,
+  styleId,
 }: Pick<
   OfficeSmartArtSeedPreviewProps,
-  "layoutId" | "layoutUrn" | "items" | "levels" | "itemLabel" | "rootLabel" | "bounds" | "style"
+  "layoutId" | "layoutUrn" | "items" | "levels" | "itemLabel" | "rootLabel" | "bounds" | "style" | "styleId"
 >): SmartArtPreviewSpec | null {
   const kind = canonicalSmartArtKind(layoutId);
   if (!kind) return null;
@@ -370,6 +395,7 @@ export function officeSmartArtSeedPreviewSpec({
     bounds: { width: bounds.width, height: bounds.height },
     style,
     ...(layoutUrn ? { layoutUrn } : {}),
+    ...(styleId ? { styleId } : {}),
   };
 }
 
@@ -393,6 +419,9 @@ function OfficeSmartArtSeedPreviewScene({
   nodes: storedNodes,
   fit = "frame",
   labels = "text",
+  styleId,
+  itemAttributes = false,
+  itemPaint,
 }: OfficeSmartArtSeedPreviewProps) {
   const prefix = useId().replace(/[^A-Za-z0-9_-]/g, "");
   const kind = canonicalSmartArtKind(layoutId);
@@ -400,7 +429,7 @@ function OfficeSmartArtSeedPreviewScene({
   // draws it as given and asks nothing.
   const served = useSmartArtPreview(
     storedNodes === undefined
-      ? officeSmartArtSeedPreviewSpec({ layoutId, layoutUrn, items, levels, itemLabel, rootLabel, bounds, style })
+      ? officeSmartArtSeedPreviewSpec({ layoutId, layoutUrn, items, levels, itemLabel, rootLabel, bounds, style, styleId })
       : null,
     prefix,
   );
@@ -408,6 +437,16 @@ function OfficeSmartArtSeedPreviewScene({
   const blocks: readonly OfficeSmartArtNode[] = drawn ?? [];
   const width = bounds.width / EMU_PER_CSS_PIXEL;
   const height = bounds.height / EMU_PER_CSS_PIXEL;
+  // A SmartArt Style's own drawing (`styleId`): the scene's camera over the whole diagram, as the Style gallery's
+  // tiles draw it (OfficeSmartArtStylePreview); a flat card has none.
+  const scene3d = styleId
+    ? blocks.reduce<SmartArtScene3d | undefined>((found, block) => found ?? (block.type === "image" ? undefined : block.scene3d), undefined)
+    : undefined;
+  const camera = scene3d ? smartArtCameraSvgTransform(scene3d, width / 2, height / 2) : null;
+  const itemOf = (block: OfficeSmartArtNode) =>
+    itemAttributes && typeof (block as { smartArtItemIndex?: number }).smartArtItemIndex === "number"
+      ? { "data-smartart-item": String((block as { smartArtItemIndex?: number }).smartArtItemIndex) }
+      : {};
   let viewBox = `0 0 ${width} ${height}`;
   // The card's own scale: what a text line is drawn at on every card alike.
   let viewSide = Math.min(width, height);
@@ -479,6 +518,31 @@ function OfficeSmartArtSeedPreviewScene({
           ))}
         </g>
       ) : null}
+      {styleId ? (
+        <defs>
+          {blocks.map((block) => {
+            // the style's gradient (Subtle, Moderate, Intense and the 3-D fills)
+            if (block.type !== "shape" || !block.fillGradient || renderShape) return null;
+            const paint = smartArtGradientOfficePaint(block.fillGradient);
+            const turn = ((paint.angle ?? 90) * Math.PI) / 180;
+            return (
+              <linearGradient
+                key={block.id}
+                id={`${prefix}-fill-${block.id}`}
+                x1={0.5 - Math.cos(turn) / 2}
+                y1={0.5 - Math.sin(turn) / 2}
+                x2={0.5 + Math.cos(turn) / 2}
+                y2={0.5 + Math.sin(turn) / 2}
+              >
+                {paint.stops.map((stop) => (
+                  <stop key={stop.position} offset={stop.position} stopColor={stop.color} />
+                ))}
+              </linearGradient>
+            );
+          })}
+        </defs>
+      ) : null}
+      <g {...(camera ? { transform: camera } : {})}>
       {[...blocks]
         .sort((a, b) => Number(a.zIndex ?? 0) - Number(b.zIndex ?? 0))
         .map((block) => {
@@ -493,8 +557,20 @@ function OfficeSmartArtSeedPreviewScene({
             // Turned by a group around it: WebKit ignores `transform` on a
             // nested `<svg>`, so Safari drew every turned shape upright (Step
             // Up's corners, Vertical Chevron List's tabs).
+            // A SmartArt Style's shape (`styleId`): its gradient, its extruded body and shadow (a filter), its contour
+            // where it draws no line of its own -- the Style gallery tiles' helpers
+            const shape3d = styleId ? block.shape3d : undefined;
+            const shadow = styleId && block.shadow && block.shapeShadow ? block.shapeShadow : null;
+            const bodyFilter = shape3d ? smartArtShape3dFilter(shape3d, block.fill, block.scene3d) : null;
+            const shadowFilter = shadow ? `drop-shadow(0 ${shadow.distance.toFixed(2)}px ${(shadow.blur / 2).toFixed(2)}px rgba(0, 0, 0, ${Math.min(0.45, shadow.opacity).toFixed(2)}))` : null;
+            const filter = [bodyFilter, shadowFilter].filter(Boolean).join(" ") || null;
+            const contour = shape3d ? smartArtContourStroke(shape3d) : null;
+            const lined = contour && (!block.stroke || block.stroke === "none") ? { ...block, stroke: contour.stroke, strokeWidth: contour.strokeWidth } : block;
+            const own = itemPaint?.[(block as { smartArtItemIndex?: number }).smartArtItemIndex ?? -1];
+            const styled = styleId && block.fillGradient && !renderShape && !own?.fill ? { ...lined, fill: `url(#${prefix}-fill-${block.id})` } : lined;
+            const painted = own ? { ...styled, ...(own.fill ? { fill: own.fill } : {}), ...(own.stroke ? { stroke: own.stroke } : {}) } : styled;
             return (
-              <g key={block.id} data-smartart-preview-role={block.smartArtRole} transform={transform}>
+              <g key={block.id} data-smartart-preview-role={block.smartArtRole} transform={transform} {...itemOf(block)}>
                 <svg
                   x={x}
                   y={y}
@@ -502,10 +578,11 @@ function OfficeSmartArtSeedPreviewScene({
                   height={h}
                   viewBox={`0 0 ${w} ${h}`}
                   overflow="visible"
+                  {...(filter ? { style: { filter } } : {})}
                 >
                   {renderShape?.(block) ?? (
                     <OfficeSmartArtPresetGraphic
-                      node={block}
+                      node={painted}
                       width={w}
                       height={h}
                       {...(fitted ? { strokeFloor: viewSide * CARD_STROKE_FLOOR } : {})}
@@ -606,6 +683,7 @@ function OfficeSmartArtSeedPreviewScene({
               fontWeight={block.style?.bold ? 700 : 400}
               fill={block.style?.color ?? style.textColor}
               transform={transform}
+              {...itemOf(block)}
             >
               {lines.map((line, index) => (
                 <tspan key={index} x={x + w / 2} dy={index === 0 ? 0 : lineHeight}>
@@ -615,6 +693,7 @@ function OfficeSmartArtSeedPreviewScene({
             </text>
           );
         })}
+      </g>
     </svg>
   );
 }
@@ -645,7 +724,10 @@ function sameSeedPreview(a: OfficeSmartArtSeedPreviewProps, b: OfficeSmartArtSee
     a.renderShape === b.renderShape &&
     a.nodes === b.nodes &&
     a.fit === b.fit &&
-    a.labels === b.labels
+    a.labels === b.labels &&
+    a.styleId === b.styleId &&
+    a.itemAttributes === b.itemAttributes &&
+    a.itemPaint === b.itemPaint
   );
 }
 

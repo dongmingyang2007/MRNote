@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { apiGet } from "@/lib/api";
 import { COLLAB_INBOX_REFRESH_EVENT, readAlertsDnd } from "@/lib/workspace-alerts";
 import { afterFirstScreen } from "@/lib/mrnote-workspace/after-first-screen";
@@ -62,7 +66,7 @@ export function installReminderAlerts(): () => void {
   if (installed || typeof window === "undefined") return () => undefined;
   installed = true;
   const run = () => void announceDueReminders().catch(() => undefined);
-
+  // The first look waits for the first screen (CONTRACTS 11.2.2): a reminder due now shows a moment later, never
   // ahead of the page being opened.
   const cancelFirst = afterFirstScreen(run);
   const timer = window.setInterval(run, EVERY_MS);

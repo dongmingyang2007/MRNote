@@ -26,6 +26,8 @@ import { viewportPointInFixedParent } from "../../lib/pin-fixed-to-viewport";
 import { takePluginContextMenu } from "../../lib/plugins/context-menu";
 import { latestPointerIsTouchLike } from "../../lib/pointer-capability";
 
+import { createSubmenuAim } from "./submenuAim";
+
 import styles from "./PointerContextMenu.module.css";
 import {
   Check,
@@ -356,6 +358,30 @@ export function PointerContextMenu({
     });
   }, []);
 
+  // The submenu's safe triangle (./submenuAim): heading for the submenu across
+  // other rows does not hand it to them; a rest or a turn away does.
+  const [aim] = useState(createSubmenuAim);
+  useEffect(() => {
+    const moved = (event: PointerEvent) => {
+      if (event.pointerType !== "touch" && Number.isFinite(event.clientX)) aim.move({ x: event.clientX, y: event.clientY });
+    };
+    document.addEventListener("pointermove", moved, true);
+    return () => {
+      document.removeEventListener("pointermove", moved, true);
+      aim.disarm();
+    };
+  }, [aim]);
+  useEffect(() => {
+    if (!submenu) aim.disarm();
+  }, [aim, submenu]);
+  /** The pointer entered a row that would open its own submenu or close the open one. */
+  const hoverRow = useCallback(
+    (row: HTMLElement, event: { clientX: number; clientY: number }, run: () => void) => {
+      aim.enter(row, { x: event.clientX, y: event.clientY }, run);
+    },
+    [aim],
+  );
+
   /** Arrow keys walk the panel that holds focus, never across panels. */
   const focusStep = useCallback((delta: number) => {
     const active = document.activeElement;
@@ -573,12 +599,20 @@ export function PointerContextMenu({
                   }
                   className={`${styles.iconRowItem} ${PART.iconButton}`}
                   onMouseEnter={
-                    nested || !submenu ? undefined : () => closeSubmenu(false)
+                    nested || !submenu
+                      ? undefined
+                      : (event) =>
+                          hoverRow(event.currentTarget, event, () => closeSubmenu(false))
+                  }
+                  onMouseLeave={
+                    nested ? undefined : (event) => aim.leave(event.currentTarget)
                   }
                   onClick={() => {
                     if (item.disabled) return;
-                    item.onSelect();
+                    
+                    // a pane -- Docs' New Comment -- left the menu drawn over it until the next click)
                     if (!item.keepOpen) onClose();
+                    item.onSelect();
                   }}
                 >
                   {item.icon ?? (
@@ -642,10 +676,26 @@ export function PointerContextMenu({
                   // a tap's compatibility mouseenter is not a hover: the
                   // tap's click opens (and a second tap closes) the submenu
                   if (latestPointerIsTouchLike()) return;
-                  if (opensSubmenu && !entry.disabled) {
-                    openSubmenu(entry.id, event.currentTarget, false);
+                  const row = event.currentTarget;
+                  if (expanded) {
+                    // back on the open submenu's own row
+                    aim.disarm();
+                  } else if (opensSubmenu && !entry.disabled) {
+                    hoverRow(row, event, () => openSubmenu(entry.id, row, false));
                   } else if (submenu) {
-                    closeSubmenu(false);
+                    hoverRow(row, event, () => closeSubmenu(false));
+                  }
+                }
+          }
+          onMouseLeave={
+            nested
+              ? undefined
+              : (event) => {
+                  aim.leave(event.currentTarget);
+                  // leaving the open submenu's row: aim at the submenu from here
+                  const panel = submenuRef.current;
+                  if (expanded && panel && !latestPointerIsTouchLike()) {
+                    aim.arm({ x: event.clientX, y: event.clientY }, panel.getBoundingClientRect());
                   }
                 }
           }
@@ -656,8 +706,8 @@ export function PointerContextMenu({
               else openSubmenu(entry.id, event.currentTarget, true);
               return;
             }
-            entry.onSelect();
             if (!entry.keepOpen) onClose();
+            entry.onSelect();
           }}
         >
           {hasToggles ? (

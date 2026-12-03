@@ -1,5 +1,16 @@
 "use client";
 
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -64,6 +75,7 @@ export function useCalendarDatabaseBridge(options: { rangeStart: string; rangeEn
   const locale = useLocale();
   const state = useCalendarDatabases(options);
   const [peek, setPeek] = useState<DatabaseItemRef | null>(null);
+  
   const [list, setList] = useState<string | null>(null);
   const [peekMode, setPeekMode] = useState<CalendarPeekMode>("side_peek");
   const [target, setTarget] = useState("");
@@ -79,6 +91,7 @@ export function useCalendarDatabaseBridge(options: { rangeStart: string; rangeEn
   const sourceOf = useCallback((databaseId: string) => state.sources.find((item) => item.database_id === databaseId), [state.sources]);
   const writableTargets = useMemo(() => state.sources.filter((item) => item.available && item.visible && item.writable), [state.sources]);
   const targetSource = writableTargets.find((item) => item.database_id === target);
+  
   const defaultTarget = writableTargets.find((item) => item.default)?.database_id ?? "";
 
   // an event of a database that may only be read: a press that starts to drag it is told why it does not move
@@ -122,6 +135,7 @@ export function useCalendarDatabaseBridge(options: { rangeStart: string; rangeEn
     return true;
   }, []);
 
+  
   const [unscheduled, setUnscheduled] = useState<readonly UnscheduledRow[]>([]);
   const readUnscheduled = useCallback(async () => {
     try {
@@ -141,6 +155,7 @@ export function useCalendarDatabaseBridge(options: { rangeStart: string; rangeEn
     }
   }, [locale, readUnscheduled, say, state, t]);
 
+  
   const [undo, setUndo] = useState<CalendarDatabaseBridge["undo"]>(null);
   const undoTimer = useRef<number | null>(null);
   useEffect(() => () => { if (undoTimer.current !== null) window.clearTimeout(undoTimer.current); }, []);
@@ -199,6 +214,7 @@ export function useCalendarDatabaseBridge(options: { rangeStart: string; rangeEn
       say(t(`${K}.saveFailed`));
     }
   }, [canChange, rowOf, say, t]);
+  
   // can come back); one operation with one Undo
   const moveRow = useCallback(async (ref: DatabaseItemRef, targetId: string) => {
     const source = canChange(ref);
@@ -234,6 +250,7 @@ export function useCalendarDatabaseBridge(options: { rangeStart: string; rangeEn
       say(t(`${K}.saveFailed`));
     }
   }, [canChange, rowOf, say, sourceOf, state.items, t]);
+  
   // archived and restorable): its discussion, its page, the rows linking to it -- said before the move, when it has any
   const [askMove, setAskMove] = useState<{ ref: DatabaseItemRef; targetId: string; name: string; target: string } | null>(null);
   const confirmMove = useCallback(async (ref: DatabaseItemRef, targetId: string) => {

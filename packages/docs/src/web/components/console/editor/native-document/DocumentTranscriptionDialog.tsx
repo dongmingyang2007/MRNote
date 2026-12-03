@@ -5,6 +5,7 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
+import { AiEgressAction } from "@mrnote/core/web/components/workspace/AiEgressAction.tsx";
 import { EditorLoadingState } from "@mrnote/core/web/components/ui/editor-loading-state.tsx";
 import {
   useCallback,
@@ -623,6 +624,10 @@ export function DocumentTranscriptionDialog({
             ? copy.egressPolicyUnavailable
             : copy.providerUnavailable}
         </p>
+      ) : null}
+      {!providerAvailable && payload ? (
+        
+        null
       ) : null}
       {visibleError ? (
         <p role="alert" className={parts.error}>

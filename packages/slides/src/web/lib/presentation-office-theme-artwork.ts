@@ -3,24 +3,6 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-/**
- * The decoration of PowerPoint's Office themes as the deck editor draws it:
- * for each theme, variant and slide layout, the decorative shapes of the
- * master and the layout as SVG paths, coloured by references to the theme's
- * colour slots. The paths are in half units of a 1600 x 900 slide (the view
- * box is 3200 x 1800), so every coordinate is an integer.
- *
- * The geometry is MRAI's own drawing (drawn by eye from how PowerPoint
- * renders each theme; MRAI-corpus/ppt-themes/artwork), flattened by
- * MRAI-corpus/ppt-themes/tools/build_web_artwork.py. The data is
- * `presentation-office-theme-artwork.json` in a compact encoding (shared
- * colour, fill, path and shape tables; each path is relative to the start
- * point its shape supplies, so a translated copy is stored once) which this
- * module decodes on first use: never hand-edit it, and never put package XML
- * or Microsoft artwork into it. The server writes the same
- * drawings into an exported package's master and layouts.
- */
-
 import source from "./presentation-office-theme-artwork.json";
 import { officeTransformedHex } from "@mrnote/core/web/lib/office-color-transform.ts";
 

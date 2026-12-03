@@ -34,8 +34,15 @@ export async function uploadPagePicture(pageId: string, dataUrl: string): Promis
   if (!match) return null;
   const blob = dataUrlBlob(dataUrl, match[1], match[2] ?? "", match[0].length);
   if (!blob) return null;
+  return uploadPagePictureBlob(pageId, blob);
+}
+
+/** Store a picture's bytes as one of the page's picture objects; its token,
+ * or null when the server does not answer one. */
+export async function uploadPagePictureBlob(pageId: string, blob: Blob): Promise<string | null> {
+  const type = /^image\/[a-z0-9.+-]+$/i.test(blob.type) ? blob.type.toLowerCase() : "image/png";
   const form = new FormData();
-  const extension = match[1].split("/")[1]?.replace("jpeg", "jpg").replace("+xml", "") || "png";
+  const extension = type.split("/")[1]?.replace("jpeg", "jpg").replace("+xml", "") || "png";
   form.append("file", blob, `picture.${extension}`);
   const answer = await apiPostFormData<{ src?: unknown }>(`/api/v1/pages/${encodeURIComponent(pageId)}/pictures`, form);
   return typeof answer?.src === "string" && answer.src.startsWith("mrai-picture:") ? answer.src : null;

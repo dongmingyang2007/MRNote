@@ -13,6 +13,34 @@ export type PresentationButtonChange = Extract<
   { op: "apply_slide_changes" | "apply_deck_changes" }
 >;
 
+
+
+
+
+
+
+
+const PRESENTATION_WINDOW_OPERATIONS: ReadonlySet<string> = new Set([
+  "append_slide_block",
+  "update_slide_block",
+  "update_slide_table_cells",
+  "update_slide_smartart_text",
+  "delete_slide_block",
+  "delete_slide",
+  "apply_slide_effect",
+  "replace_current_slide",
+  "duplicate_slide",
+  "apply_slide_changes",
+  "apply_deck_changes",
+]);
+
+/** Whether a command holds an operation a presentation window carries out. */
+export function presentationCommandHasWindowOperation(command: {
+  operations: readonly { op: string }[];
+}): boolean {
+  return command.operations.some((operation) => PRESENTATION_WINDOW_OPERATIONS.has(operation.op));
+}
+
 interface ButtonDeck {
   slides: readonly { id: string; blocks: readonly { id: string }[] }[];
 }

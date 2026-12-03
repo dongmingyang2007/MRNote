@@ -63,6 +63,9 @@ import "./OfficeRibbonControl.css";
 // The shared editor motion (keyframes and office-* utilities), which
 // note-editor.css also imports for the Docs skin.
 import "../../styles/office-motion.css";
+import { commandIcon } from "./icons/officeCommandIcons";
+import "./ribbonIconStroke.css";
+import { clearSingleLine, type SingleLineUnit } from "./ribbonSingleLine";
 
 export interface OfficeRibbonTabDescriptor<K extends string = string> {
   key: K;
@@ -140,6 +143,13 @@ export function useKeptWhileHidden(shown: boolean, children: ReactNode): ReactNo
 /** The tab list's least width beside the quick actions, ~3 tabs
  * (`.note-editor-ribbon-tabs__list` min-width in note-editor.css). */
 const RIBBON_TABS_LIST_FLOOR = 200;
+
+
+
+
+
+const ICON_STROKE_CLASS = "";
+const ICON_STROKE_PROPS: { style?: CSSProperties; "data-icon-stroke"?: string } = {};
 
 export function OfficeRibbonTabs<K extends string>({
   tabs,
@@ -354,11 +364,14 @@ export function OfficeRibbonTabs<K extends string>({
   // stand over the document until it is touched again, the page underneath
   // keeping its place.
   const compactChrome = useCompactEditorChrome() && foldable && !collapse;
+  const tabsOnly = false;
+  const autoShow = false;
+  const peekChrome = compactChrome || tabsOnly;
   const [peekAsked, setPeek] = useState(false);
   // Leaving the compact chrome (a phone turned, the switch to the full
   // editor) leaves no peek behind.
-  const peek = compactChrome && peekAsked;
-  const ribbonCollapsed = foldable && (compactChrome ? !peek : storedRibbonCollapsed);
+  const peek = peekChrome && peekAsked;
+  const ribbonCollapsed = foldable && (peekChrome ? !peek : storedRibbonCollapsed);
   // Folding and unfolding glide: the command strip closes up into the tab
   // row (and opens out of it), the page below sliding with it on the
   // compositor (lib/ribbon-fold-motion); the fold a window opens with is
@@ -386,7 +399,7 @@ export function OfficeRibbonTabs<K extends string>({
     motion.glide?.finish();
     motion.glide = null;
     // A peek stands over the page: nothing below it moves, so nothing glides.
-    const glide = !compactChrome && motion.shown && strip !== null && surfaceMotionAllowed() && typeof strip.animate === "function";
+    const glide = !peekChrome && motion.shown && strip !== null && surfaceMotionAllowed() && typeof strip.animate === "function";
     motion.shown = true;
     if (!glide || !strip) {
       state();
@@ -396,7 +409,76 @@ export function OfficeRibbonTabs<K extends string>({
       duration: SURFACE_MOVE_MS,
       easing: SURFACE_MOVE_EASE,
     });
-  }, [ribbonCollapsed, compactChrome, peek]);
+  }, [ribbonCollapsed, compactChrome, peekChrome, peek]);
+  
+  // the editor; the pointer on it, the focus in it (Ctrl+F6 lands there) or
+  // an open menu of its own brings it down over the page. It goes back a
+  // moment after the pointer and the focus have both left.
+  useEffect(() => {
+    const root = tabsContainerRef.current?.closest<HTMLElement>(".office-ribbon-skin");
+    if (!root) return undefined;
+    if (!autoShow) {
+      root.removeAttribute("data-ribbon-show");
+      root.removeAttribute("data-ribbon-auto-shown");
+      root.style.removeProperty("--ribbon-auto-height");
+      return undefined;
+    }
+    root.setAttribute("data-ribbon-show", "auto");
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let inside = false;
+    const show = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (root.hasAttribute("data-ribbon-auto-shown")) return;
+      root.setAttribute("data-ribbon-auto-shown", "");
+      root.style.setProperty("--ribbon-auto-height", `${root.scrollHeight}px`);
+    };
+    const busy = () =>
+      inside ||
+      root.contains(document.activeElement) ||
+      root.querySelector('[aria-expanded="true"]:not([role="tab"])') !== null;
+    const hideSoon = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        if (busy()) return;
+        root.removeAttribute("data-ribbon-auto-shown");
+      }, 450);
+    };
+    const onEnter = () => {
+      inside = true;
+      show();
+    };
+    const onLeave = () => {
+      inside = false;
+      hideSoon();
+    };
+    const onFocusIn = () => show();
+    const onFocusOut = () => hideSoon();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && root.hasAttribute("data-ribbon-auto-shown") && !event.defaultPrevented) {
+        inside = false;
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        root.removeAttribute("data-ribbon-auto-shown");
+      }
+    };
+    root.addEventListener("pointerenter", onEnter);
+    root.addEventListener("pointerleave", onLeave);
+    root.addEventListener("focusin", onFocusIn);
+    root.addEventListener("focusout", onFocusOut);
+    root.addEventListener("keydown", onKeyDown);
+    return () => {
+      if (timer) clearTimeout(timer);
+      root.removeEventListener("pointerenter", onEnter);
+      root.removeEventListener("pointerleave", onLeave);
+      root.removeEventListener("focusin", onFocusIn);
+      root.removeEventListener("focusout", onFocusOut);
+      root.removeEventListener("keydown", onKeyDown);
+      root.removeAttribute("data-ribbon-show");
+      root.removeAttribute("data-ribbon-auto-shown");
+      root.style.removeProperty("--ribbon-auto-height");
+    };
+  }, [autoShow]);
   // A peek ends where Office's does: a press in the document (anywhere in the
   // editor outside the ribbon -- a menu or dialog the ribbon opened lies
   // outside the editor and keeps it), Escape, or the selected tab again.
@@ -441,7 +523,7 @@ export function OfficeRibbonTabs<K extends string>({
     const start = pressStartRef.current;
     pressStartRef.current = null;
     const wasSelected = start && start.key === key ? start.selected : activeTab === key;
-    if (compactChrome) {
+    if (peekChrome) {
       // Tabs only: a tab shows its commands, the one showing hides them.
       if (wasSelected && peek) {
         setPeek(false);
@@ -453,6 +535,10 @@ export function OfficeRibbonTabs<K extends string>({
     }
     if (wasSelected) {
       if (collapse) collapse.onCollapse();
+      
+      // in view does nothing, as in Office: "Show tabs only" is one choice
+      // for every editor of the account, and it is made by a double press
+      // (below) or in the options menu -- never by one stray click.
       else foldRibbon(!ribbonCollapsed);
       return;
     }
@@ -561,6 +647,15 @@ export function OfficeRibbonTabs<K extends string>({
   useEffect(() => {
     measureTabs();
   }, [measureTabs, tabs.length]);
+  
+  // scrolled list cut "Page Layout" in half beside its pager. A tab that is
+  // not wholly inside the list is drawn blank (it keeps its place and its
+  // focus order; the pagers and the arrow keys bring it in). Never with the
+  // switch off.
+  useEffect(() => {
+    const list = tabListRef.current;
+    return undefined;
+  }, [tabs.length, tabOverflow.overflowing, measureTabs]);
   // A mouse wheel turned over the clipped tabs moves them sideways (the row
   // has no vertical scroll of its own); the window's wheel handler leaves a
   // claimed wheel alone.
@@ -641,7 +736,8 @@ export function OfficeRibbonTabs<K extends string>({
   return (
     <div
       ref={tabsContainerRef}
-      className="note-editor-ribbon-tabs"
+      className={`note-editor-ribbon-tabs${ICON_STROKE_CLASS}`}
+      {...ICON_STROKE_PROPS}
       data-testid={`${testIdPrefix}-ribbon-tabs`}
       data-tabs-overflow={tabOverflow.overflowing || undefined}
       data-tab-list-hidden={tabListHidden || undefined}
@@ -705,6 +801,9 @@ export function OfficeRibbonTabs<K extends string>({
               onPointerEnter={() => setHoveredTab(key)}
               onPointerLeave={() => setHoveredTab((current) => (current === key ? null : current))}
               onClick={() => pressTab(key)}
+              // Office: a double press on a tab switches "Show tabs only" and "Always show ribbon"
+              // (the person's choice, kept in the account). Not while the ribbon adjusts on its own.
+              onDoubleClick={undefined}
               onKeyDown={(event) => handleKeyDown(event, key)}
             >
               <span className="note-editor-ribbon-tab__face" data-press-face="">{label}</span>
@@ -750,6 +849,7 @@ export function OfficeRibbonTabs<K extends string>({
         </button>
       ) : null}
       {trailing}
+      {null}
       <OfficeRibbonKeyTips
         activeTab={activeTab}
         tabs={tabs.map((tab) => ({
@@ -1097,6 +1197,15 @@ export function OfficeRibbonStrip({
     },
     [],
   );
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    const strip = stripRef.current;
+    if (!track || !strip) return undefined;
+    {
+      clearSingleLine(track);
+      return undefined;
+    }
+  }, [false, activeTab, testIdPrefix]);
   const resolvedTestIds: OfficeRibbonStripTestIds = {
     body:
       testIds?.body ??
@@ -1112,7 +1221,8 @@ export function OfficeRibbonStrip({
   return (
     <div
       ref={stripRef}
-      className="note-editor-ribbon-strip"
+      className={`note-editor-ribbon-strip${ICON_STROKE_CLASS}`}
+      {...ICON_STROKE_PROPS}
       role={ariaLabel && !panelId ? "toolbar" : undefined}
       aria-label={ariaLabel}
       data-can-scroll-left={overflow.canScrollLeft || undefined}
@@ -1550,7 +1660,7 @@ export function RibbonBigButton({
       testId={testId}
       className={className}
     >
-      <span aria-hidden>{icon}</span>
+      <span aria-hidden>{commandIcon(undefined, testId, icon)}</span>
       <span className={labelClassName}>{displayLabel ?? label}</span>
     </OfficeRibbonButton>
   );

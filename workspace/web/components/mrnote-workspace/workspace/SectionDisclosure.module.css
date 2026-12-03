@@ -2,7 +2,7 @@
    (--menu-enter 150 ms on --enter-ease, --menu-exit 110 ms on --exit-ease; styles/office-motion.css). */
 .disclosure {
   display: grid;
-  
+   
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
 }

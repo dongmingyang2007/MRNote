@@ -326,3 +326,23 @@ export function flushEngineSvgRootSnapForTests(): void {
 export function relayoutRescaledEngineSvgRootsForTests(): void {
   relayoutRescaled();
 }
+
+// The names newer editors read from this module, which the frozen engine
+// predates: inert, as the frozen engine behaves (a table's cells are not
+// shifted to their own snapped roots).
+
+/** The frame a root placed in `parent` is snapped in: the page. */
+export function engineSnapReference(_parent: Element): Element | null {
+  return null;
+}
+
+/** Where a root placed at the screen point stands in the page. */
+export function engineSnapFramePlace(parent: Element, left: number, top: number, _scaleX: number, _scaleY: number): [number, number] {
+  const view = parent.ownerDocument.defaultView;
+  return [left + (view?.scrollX ?? 0), top + (view?.scrollY ?? 0)];
+}
+
+/** The shift a word takes from its root's snap: none. */
+export function engineSnapWordShift(_place: number): number {
+  return 0;
+}

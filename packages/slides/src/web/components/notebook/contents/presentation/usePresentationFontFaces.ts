@@ -72,7 +72,14 @@ export function usePresentationFontFaces(
   const [proof, setProof] = useState<Proof>();
   const proofRef = useRef<Proof | undefined>(undefined);
   const [bindingRevision, setBindingRevision] = useState(0);
-  const refreshBindings = useCallback(() => setBindingRevision(value => value + 1), []);
+  const refreshBindings = useCallback(() => {
+    // A face bound for the page: the answer the tab holds for its version is
+    // stale (L6, lib/notebook-sdk PAGE_FONT_BINDINGS_CHANGED_EVENT).
+    if (pageId) {
+      window.dispatchEvent(new CustomEvent("mrnote:document-display-font-bindings-changed", { detail: { pageId } }));
+    }
+    setBindingRevision(value => value + 1);
+  }, [pageId]);
   const [revision, setRevision] = useState(0),
     [authRevision, setAuthRevision] = useState(0);
   useEffect(
@@ -93,7 +100,7 @@ export function usePresentationFontFaces(
     }
     const auth = captureSavedPageHotCacheScope(),
       controller = new AbortController();
-    void getPageFontBindings(pageId, { signal: controller.signal })
+    void getPageFontBindings(pageId, { signal: controller.signal }, contentVersion)
       .then((page) => {
         if (controller.signal.aborted || !isSavedPageHotCacheScopeCurrent(auth))
           return;

@@ -321,3 +321,15 @@
 .outputMenuItem { display: flex; align-items: center; cursor: pointer; font: 400 12.5px/1 var(--font-sans, system-ui, sans-serif); }
 .outputDisclosureBody > .outputMenuItem[aria-pressed="true"] { background: color-mix(in srgb, var(--console-accent, #0d9488) 10%, transparent) !important; color: var(--console-accent-strong, #0a7d72) !important; }
 .outputMenuItem:disabled { cursor: default; opacity: 0.45; }
+
+ 
+.codeWindow[data-code-snippet] :global([data-testid="code-minimap"]),
+.codeWindow[data-code-snippet] :global([data-testid="code-editor-toolbar"]) {
+  display: none;
+}
+
+ 
+.codeWindow[data-code-view] .outputDock { --output-glass: color-mix(in srgb, #ffffff 90%, transparent); }
+:global(:is([data-theme-mode="dark"], [data-theme-mode="high-contrast"])) .codeWindow[data-code-view] .outputDock {
+  --output-glass: color-mix(in srgb, var(--bg-raised, #161b22) 90%, transparent);
+}

@@ -90,6 +90,19 @@ export function pagePictureUrl(
   return query.length ? `${base}?${query.join("&")}` : base;
 }
 
+
+
+
+
+
+
+export function pagePictureThumbnailSrc(src: string): string;
+export function pagePictureThumbnailSrc(src: string | undefined): string | undefined;
+export function pagePictureThumbnailSrc(src: string | undefined): string | undefined {
+  if (src === undefined || pictureObjectUrlSha(src) === null || /[?&]thumb=/.test(src)) return src;
+  return `${src}${src.includes("?") ? "&" : "?"}thumb=256`;
+}
+
 /**
  * Every image block list a page holds: a deck's slides, masters and layouts;
  * a workbook's sheets' drawing objects.
@@ -271,6 +284,33 @@ export function slideNarrationPlaybackSrc(value: unknown): string | null {
   return pictureObjectUrlForToken(value);
 }
 
+
+
+
+
+
+
+
+
+
+const pictureTokensOfData = new Map<string, string>();
+const PICTURE_TOKENS_OF_DATA_LIMIT = 2_000;
+
+/** Note that `dataUrl`'s bytes are the picture object `token` names. */
+export function notePictureObjectForData(dataUrl: string, token: string): void {
+  if (!dataUrl.startsWith("data:") || !token.startsWith(PICTURE_OBJECT_TOKEN_PREFIX)) return;
+  if (pictureTokensOfData.size >= PICTURE_TOKENS_OF_DATA_LIMIT) {
+    const oldest = pictureTokensOfData.keys().next().value;
+    if (oldest !== undefined) pictureTokensOfData.delete(oldest);
+  }
+  pictureTokensOfData.set(dataUrl, token);
+}
+
+/** The token of a `data:` picture this tab moved to its object, else null. */
+export function pictureObjectTokenForData(value: unknown): string | null {
+  return typeof value === "string" && value.startsWith("data:") ? pictureTokensOfData.get(value) ?? null : null;
+}
+
 /** The token a picture URL stands for (any page's), else `value` itself. */
 export function pictureObjectTokenForUrl(value: string): string {
   const sha = pictureObjectUrlSha(value);
@@ -279,6 +319,7 @@ export function pictureObjectTokenForUrl(value: string): string {
 
 /** Test seam: forget every registered page. */
 export function resetPagePictureObjectsForTests(): void {
+  pictureTokensOfData.clear();
   homes.clear();
   lastHome = null;
 }

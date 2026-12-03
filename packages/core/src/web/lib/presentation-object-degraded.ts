@@ -104,6 +104,57 @@ export function degradedObjectReportLine(object: DeckDegradedObject): string {
   return `slide ${object.slideNumber} ${object.type || "object"}${name} (${object.blockId}): ${object.path || "(object)"} ${object.reason} -> ${object.stage}`;
 }
 
+
+
+
+
+
+
+
+
+
+
+const COPY_SOURCE_KEYS = [
+  "shapeName", "layoutPart", "masterPart", "layoutStyle", "layoutGeometry", "placeholderType", "placeholderIndex",
+  "placeholderNativeIndexPresent", "nativeFrameLocks", "nativeLevelStyles", "nativeInheritedPaint",
+  "nativeTextThemeSlots", "nativeTextThemeTokens", "nativeShapeConversion", "nativeStrokeDisposition",
+  "nativeInheritedGeometryElement", "nativeKerning", "nativeLineBox", "nativeAutofitReceipt",
+  "nativeShapeStyleReceipt",
+] as const;
+
+export function pageCopySource(
+  block: { source?: unknown } | null | undefined,
+  slide: { source?: unknown } | null | undefined,
+  pageId?: string | null,
+): Record<string, unknown> | null {
+  const source = block?.source;
+  if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+  const record = source as Record<string, unknown>;
+  const kept: Record<string, unknown> = {};
+  for (const key of COPY_SOURCE_KEYS) {
+    if (key in record) kept[key] = JSON.parse(JSON.stringify(record[key]));
+  }
+  const slideSource =
+    slide?.source && typeof slide.source === "object" && !Array.isArray(slide.source)
+      ? (slide.source as Record<string, unknown>)
+      : {};
+  const held =
+    record.copiedFrom && typeof record.copiedFrom === "object" && !Array.isArray(record.copiedFrom)
+      ? (record.copiedFrom as Record<string, unknown>)
+      : null;
+  const origin = held ?? { slideId: record.slideId ?? slideSource.slideId, shapeId: record.shapeId };
+  // The original's shape is named with the page it stands on (the server honours it only there); a copy whose
+  // page is not given names none, and the receipts that would need it are not kept.
+  if (pageId && typeof origin.slideId === "string" && typeof origin.shapeId === "string" &&
+    (held === null || held.pageId === pageId)) {
+    kept.copiedFrom = { pageId, slideId: origin.slideId, shapeId: origin.shapeId };
+  } else {
+    delete kept.nativeAutofitReceipt;
+    delete kept.nativeShapeStyleReceipt;
+  }
+  return Object.keys(kept).length > 0 ? kept : null;
+}
+
 /**
  * The source a copy of a kept object takes when a slide is copied on the page
  * (the server's `kept_copy_source`): read-only, its record, and the package

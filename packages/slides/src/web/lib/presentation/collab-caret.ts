@@ -334,6 +334,15 @@ export function carryKeystrokeToLive(options: {
   shown?: string;
   /** Where in `shown` it went, when not `selection` (a composition). */
   shownRange?: TextRange;
+  /**
+   * The field's own words and selection right before the key went in (its
+   * `beforeinput`), for a field whose change says neither: read only when
+   * nothing above read the key. A field then showing neither the drawn nor
+   * the live words is behind them, and the key is the one it took in what
+   * it showed, carried to where that stands in the live words -- what the
+   * field did not show is nothing this key deleted.
+   */
+  fieldBefore?: { text: string; start: number; end: number };
 }): {
   onLive: boolean;
   text: string;
@@ -348,7 +357,7 @@ export function carryKeystrokeToLive(options: {
    * take the collaborator's newer letters for this key's, see below). */
   read: KeystrokeRead;
 } {
-  const { changes, slideId, blockId, rendered, live, typed, selection, caretAfter, shown, shownRange } = options;
+  const { changes, slideId, blockId, rendered, live, typed, selection, caretAfter, shown, shownRange, fieldBefore } = options;
   const read = (words: string) => keystrokeSplice(words, typed, selection) ?? caretSplice(words, typed, caretAfter);
   // The field showed the live words when the key went in, not the drawn ones
   // (a typing burst flushed while the box was fitted to its words, not drawn
@@ -358,11 +367,50 @@ export function carryKeystrokeToLive(options: {
   // burst's "k2" stood as "k21k2", the caret before the copy, and the next
   
   // in while the server wrote into its part's room, stored garbled).
-  if (shown !== undefined && shown === live && live !== rendered) {
-    const atShown = (shownRange ? keystrokeSplice(live, typed, shownRange) : null) ?? read(live);
+  // (A plain field says what it showed by its own words at the key's
+  // beforeinput, `fieldBefore`.)
+  const shownWords = shown ?? fieldBefore?.text;
+  const shownAt = shownRange ?? (shown === undefined ? fieldBefore : undefined);
+  if (shownWords !== undefined && shownWords === live && live !== rendered) {
+    const atShown = (shownAt ? keystrokeSplice(live, typed, shownAt) : null) ?? read(live);
     if (atShown) {
       return { onLive: true, text: typed, selection: { start: atShown.start, end: atShown.end }, shift: 0, splice: atShown,
         read: "exact" };
+    }
+  }
+  // The field showed neither (it is behind both: a letter or a blank of this
+  // member's own, or a collaborator's, it had not been given back yet) and
+  // says what it showed: the key is read there, exactly, and carried over
+  // the one stretch the live words hold beyond it. Compared with the live
+  // words instead, the character the field lacked read as deleted by this
+  
+  
+  // Read first: against the drawn or the live words such a key can read as
+  // an exact one it is not (a Backspace in a field one letter behind reads
+  // as two letters deleted at its caret).
+  if (fieldBefore && fieldBefore.text !== live && fieldBefore.text !== rendered) {
+    const key = keystrokeSplice(fieldBefore.text, typed, fieldBefore) ?? caretSplice(fieldBefore.text, typed, caretAfter);
+    if (key) {
+      const at = carryFieldKeyToLive(fieldBefore.text, live, key, rendered);
+      if (at && "keep" in at) {
+        // Typed over a selection that spans the place of characters the field
+        // did not show: they stay, behind the typed words.
+        return { onLive: true, text: `${live.slice(0, at.start)}${key.insert}${at.keep}${live.slice(at.end)}`,
+          selection: undefined, shift: 0, splice: null, read: "exact" };
+      }
+      if (at) {
+        return {
+          onLive: true,
+          text: `${live.slice(0, at.start)}${key.insert}${live.slice(at.end)}`,
+          selection: at,
+          shift: at.start - key.start,
+          splice: { ...at, insert: key.insert },
+          read: "exact",
+        };
+      }
+      // Among characters the live words replaced: the field keeps it as
+      // typed (`stale`), and nothing is compared into the room.
+      return { onLive: false, text: typed, selection, shift: 0, splice: null, read: "stale" };
     }
   }
   // Read as typed into the drawn words first (what the screen showed); only
@@ -411,6 +459,51 @@ export function carryKeystrokeToLive(options: {
   return { onLive: false, text: typed, selection, shift: 0, splice: null, read: "stale" };
 }
 
+/**
+ * A key read in the words a field showed (`field`), which are behind the
+ * live ones by one stretch (the one change between the two; among equal
+ * letters any place of it gives the same words): its range in the live
+ * words. At the very place the live words hold characters the field lacked,
+ * a typed key goes behind the ones this window wrote itself (`own`, the
+ * words it last wrote, hold them there too: its own earlier key, typed on
+ * from) and before a collaborator's (a caret stays behind its owner's last
+ * letter, `mapIndexThroughTextDelta`). A range spanning that place keeps
+ * the characters the field did not show (`keep`). Null when the key falls
+ * among characters the live words replaced.
+ */
+function carryFieldKeyToLive(
+  field: string,
+  live: string,
+  key: { start: number; end: number; insert: string },
+  own: string,
+): TextRange | { start: number; end: number; keep: string } | null {
+  const ahead = textSplice(field, live);
+  const grown = ahead.insert.length - (ahead.end - ahead.start);
+  if (key.end < ahead.start) return { start: key.start, end: key.end };
+  if (key.start > ahead.end) return { start: key.start + grown, end: key.end + grown };
+  if (key.start === key.end) {
+    if (ahead.start === ahead.end) {
+      // How many of them this window wrote itself: the ones its own words
+      // (`own`) hold there beyond the field's.
+      const mine = textSplice(field, own);
+      const ownLength = mine.start === mine.end && mine.start === ahead.start && ahead.insert.startsWith(mine.insert)
+        ? mine.insert.length : 0;
+      return { start: ahead.start + ownLength, end: ahead.start + ownLength };
+    }
+    // A caret at an edge of characters the live words replaced.
+    if (key.start === ahead.start) return { start: key.start, end: key.start };
+    if (key.start === ahead.end) return { start: key.start + grown, end: key.start + grown };
+    return null;
+  }
+  // A range ending or starting exactly at the stretch's edge leaves it out.
+  if (key.end === ahead.start) return { start: key.start, end: key.end };
+  if (key.start === ahead.end) return { start: key.start + grown, end: key.end + grown };
+  if (ahead.start === ahead.end && key.start < ahead.start && key.end > ahead.start) {
+    return { start: key.start, end: key.end + grown, keep: ahead.insert };
+  }
+  return null;
+}
+
 /** How `carryKeystrokeToLive` read a keystroke. */
 export type KeystrokeRead = "exact" | "compared" | "stale";
 
@@ -442,4 +535,34 @@ export function keyAtDeliveredCaret(
     start: delivered.start,
     shift: delivered.start - splice.start,
   };
+}
+
+
+
+
+
+
+
+
+export function keystrokeBase(options: {
+  own: string | undefined;
+  burst: boolean;
+  drawn: string | undefined;
+  live: string | undefined;
+}): { useLive: boolean; rendered: string | undefined } {
+  const { own, burst, drawn, live } = options;
+  if (live !== undefined && own !== undefined) return { useLive: true, rendered: own };
+  if (live !== undefined && burst) return { useLive: true, rendered: live };
+  return { useLive: false, rendered: drawn };
+}
+
+/**
+ * Whether the words this window wrote into an object (`own`) are still ahead of a render that draws it as `drawn`,
+ * the live deck then holding `live`: not once the render has caught up -- it draws the window's words, or the live
+ * ones (a collaborator's delivery merged into them: the field then shows the merged words, and the next key reads
+ * those). An object the render does not draw (deleted, another slide) has none.
+ */
+export function ownWordsStillAhead(own: string, drawn: string | undefined, live: string | undefined): boolean {
+  if (drawn === undefined) return false;
+  return drawn !== own && drawn !== live;
 }

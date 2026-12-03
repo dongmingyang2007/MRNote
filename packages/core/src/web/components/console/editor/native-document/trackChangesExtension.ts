@@ -40,6 +40,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { paginationLayoutScale, paginationTransformScale } from "./paged/paginationGeometry";
 import { positionOnHollowPage } from "./paged/pageHollowSheets";
 import { sectionBandsWithRevisionsSettled } from "./bandStoryRevisions";
+import { normalizeCommentThreads } from "./comments";
 import {
   effectiveDocumentProtection,
   isDocumentTrackingLocked,
@@ -57,6 +58,7 @@ import {
 } from "./trackChangesMode";
 import {
   DELETION_MARK_NAME,
+  TRACK_CHANGES_REDELETE_META,
   FORMAT_REVISION_MARK_NAME,
   INSERTION_MARK_NAME,
   PARAGRAPH_FORMAT_LIST_LEVEL_KEY,
@@ -109,6 +111,7 @@ import {
   trackedChangeEntriesInSelection,
   type TrackedChangeEntry,
 } from "./trackChanges";
+import { stateReviewAllResolved } from "./reviewAllResolved";
 
 /** pageRebalanceExtension's REBALANCE_META (a module this one does not load). */
 const PAGE_LEDGER_REBALANCE_META = "structuralRebalance";
@@ -154,17 +157,62 @@ export const TRACKED_CHANGE_MARKUP_FILTERS = [
   "deletions",
   "formatting",
   "none",
+  // Show Markup's independent check boxes (Word: Insertions and Deletions,
+  // Formatting) under All Markup: insertions and deletions without
+  // formatting, and neither (the final text, nothing marked).
+  "insertionsAndDeletions",
+  "markupTypesOff",
 ] as const;
 export type TrackedChangeMarkupFilter =
   (typeof TRACKED_CHANGE_MARKUP_FILTERS)[number];
 
 /** Word's Display for Review choices, in Word's menu order. */
 export const TRACKED_CHANGE_DISPLAY_FILTERS = ["simple", "all", "none"] as const;
-/** Word's Show Markup per-type choices (everything that is not a display mode). */
-export const TRACKED_CHANGE_TYPE_FILTERS = TRACKED_CHANGE_MARKUP_FILTERS.filter(
-  (filter): filter is "insertions" | "deletions" | "formatting" =>
-    filter !== "simple" && filter !== "all" && filter !== "none",
-);
+/** The per-type filters of the single-type era (Insertions / Deletions /
+ * Formatting alone): still reached by command (a remembered choice, an
+ * embed); the menu now offers Word's independent check boxes. */
+export const TRACKED_CHANGE_TYPE_FILTERS = ["insertions", "deletions", "formatting"] as const;
+
+/**
+ * Word's Show Markup check boxes for the two types, read off the filter:
+ * `true`, `false`, or `"indeterminate"` for Insertions and Deletions when only
+ * one of the two is shown (a single-type filter reached by command). Simple
+ * and No Markup show every type as checked, as Word keeps the boxes.
+ */
+export function showMarkupTypeChecks(filter: TrackedChangeMarkupFilter): {
+  insertionsAndDeletions: boolean | "indeterminate";
+  formatting: boolean;
+} {
+  switch (filter) {
+    case "insertions":
+    case "deletions":
+      return { insertionsAndDeletions: "indeterminate", formatting: false };
+    case "formatting":
+      return { insertionsAndDeletions: false, formatting: true };
+    case "insertionsAndDeletions":
+      return { insertionsAndDeletions: true, formatting: false };
+    case "markupTypesOff":
+      return { insertionsAndDeletions: false, formatting: false };
+    default:
+      return { insertionsAndDeletions: true, formatting: true };
+  }
+}
+
+/**
+ * The filter a Show Markup check box gives: the two type boxes toggle
+ * independently (an indeterminate Insertions and Deletions box turns on),
+ * and the display is All Markup, as the per-type choices always were.
+ */
+export function toggledShowMarkupType(
+  filter: TrackedChangeMarkupFilter,
+  type: "insertionsAndDeletions" | "formatting",
+): TrackedChangeMarkupFilter {
+  const checks = showMarkupTypeChecks(filter);
+  const insDel = type === "insertionsAndDeletions" ? checks.insertionsAndDeletions !== true : checks.insertionsAndDeletions === true;
+  const formatting = type === "formatting" ? !checks.formatting : checks.formatting;
+  if (insDel) return formatting ? "all" : "insertionsAndDeletions";
+  return formatting ? "formatting" : "markupTypesOff";
+}
 
 /** DOM class the Simple Markup change bar widget carries (CSS paints the bar). */
 export const SIMPLE_MARKUP_CHANGE_BAR_CLASS = "mrnote-tc-change-bar";
@@ -177,6 +225,15 @@ interface TrackChangesPluginState {
 
   justMine: boolean;
   markupFilter: TrackedChangeMarkupFilter;
+  /**
+   * Show Markup > Specific People: the reviewers this session hides (their
+   * reviewerKey). Never written into the document, the package or a shared
+   * account preference: Word shows every reviewer again when the document is
+   * opened, and settings.xml holds no reviewer (cp1-reviewers, SPEC.md).
+   */
+  hiddenAuthors: readonly string[];
+  /** Show Markup > Comments (session only, as the type boxes). */
+  commentsShown: boolean;
 }
 
 /** Accepting or rejecting is refused (revisionResolutionLocked). */
@@ -198,6 +255,7 @@ function tracksForEveryone(state: { doc: ProseMirrorNode }): boolean {
 // tracking (Just Mine).
 const SET_SUGGESTING_META = "trackChangesSetSuggesting";
 const SET_MARKUP_FILTER_META = "trackChangesSetMarkupFilter";
+const SET_REVIEWER_VIEW_META = "trackChangesSetReviewerView";
 
 export function normalizeTrackedChangeMarkupFilter(
   value: unknown,
@@ -265,6 +323,13 @@ declare module "@tiptap/core" {
       setTrackedChangeMarkupFilter: (
         filter: TrackedChangeMarkupFilter,
       ) => ReturnType;
+      /**
+       * Show Markup > Specific People: the reviewers this session hides
+       * (an empty list is All Reviewers). Session only, never saved.
+       */
+      setHiddenReviewers: (authors: readonly string[]) => ReturnType;
+      /** Show Markup > Comments (session only). */
+      setCommentsMarkupShown: (shown: boolean) => ReturnType;
     };
   }
 }
@@ -483,9 +548,15 @@ export function readMarkupFilter(state: EditorState): TrackedChangeMarkupFilter 
   return trackChangesPluginKey.getState(state)?.markupFilter ?? "all";
 }
 
-/** Whether the review display hides deleted text (Word's final view). */
+/** Whether the review display hides deleted text (Word's final view; and
+ * All Markup with Insertions and Deletions cleared, with or without
+ * Formatting: `markupTypesOff`, `formatting`). The stylesheet's lists of
+ * these displays (note-editor.css) and `deletionsHiddenIn` say the same. */
 export function markupFilterHidesDeletions(filter: TrackedChangeMarkupFilter): boolean {
-  return filter === "none" || filter === "simple" || filter === "insertions";
+  return (
+    filter === "none" || filter === "simple" || filter === "insertions" || filter === "markupTypesOff" ||
+    filter === "formatting"
+  );
 }
 
 export function trackedChangeIsShown(
@@ -495,11 +566,73 @@ export function trackedChangeIsShown(
   // Simple Markup hides the inline markup but still represents every change
   // (as a change bar), so it counts as "all changes shown" like Word.
   if (filter === "all" || filter === "simple") return true;
-  if (filter === "none") return false;
+  if (filter === "none" || filter === "markupTypesOff") return false;
+  if (filter === "insertionsAndDeletions") return change.kind !== "formatting";
   if (change.kind === "move") return filter !== "formatting";
   if (filter === "insertions") return change.kind === "insertion";
   if (filter === "deletions") return change.kind === "deletion";
   return change.kind === "formatting";
+}
+
+/**
+ * The reviewer a change, a comment or a painted revision belongs to, as Show
+ * Markup > Specific People lists them: the sanitized author name, or "" for a
+ * revision with no author.
+ */
+export function reviewerKey(author: unknown): string {
+  return sanitizeChangeAuthor(author) ?? "";
+}
+
+/** Everything the review display shows, session only (Show Markup). */
+export interface TrackedChangeMarkupView {
+  filter: TrackedChangeMarkupFilter;
+  hiddenAuthors: ReadonlySet<string>;
+  commentsShown: boolean;
+}
+
+const EMPTY_HIDDEN_AUTHORS: ReadonlySet<string> = new Set();
+const hiddenAuthorSets = new WeakMap<readonly string[], ReadonlySet<string>>();
+
+export function readMarkupView(state: EditorState): TrackedChangeMarkupView {
+  const plugin = trackChangesPluginKey.getState(state);
+  const hidden = plugin?.hiddenAuthors ?? [];
+  let set = hidden.length === 0 ? EMPTY_HIDDEN_AUTHORS : hiddenAuthorSets.get(hidden);
+  if (!set) hiddenAuthorSets.set(hidden, (set = new Set(hidden)));
+  return {
+    filter: plugin?.markupFilter ?? "all",
+    hiddenAuthors: set,
+    commentsShown: plugin?.commentsShown ?? true,
+  };
+}
+
+/** The reviewers Show Markup > Specific People hides in this session. */
+export function readHiddenReviewers(state: EditorState): readonly string[] {
+  return trackChangesPluginKey.getState(state)?.hiddenAuthors ?? [];
+}
+
+/**
+ * The one visibility rule of the review display: the change's type is shown
+ * by the filter AND its reviewer is not hidden. Accept / Reject All Shown,
+ * Accept / Reject at the caret, Previous / Next, the toolbar's summary and the
+ * Reviewing pane all read it.
+ */
+export function trackedChangeIsVisible(
+  change: Pick<TrackedChangeEntry, "kind" | "author">,
+  view: TrackedChangeMarkupView,
+): boolean {
+  if (view.hiddenAuthors.size > 0 && view.hiddenAuthors.has(reviewerKey(change.author))) return false;
+  return trackedChangeIsShown(change as TrackedChangeEntry, view.filter);
+}
+
+/**
+ * Whether "All Shown" differs from "All": a per-type filter, or a reviewer
+ * hidden under a display that shows changes (Word offers Accept All Shown
+ * only then; with All Reviewers it is not offered).
+ */
+export function markupViewNarrowsChanges(view: TrackedChangeMarkupView): boolean {
+  if (view.filter === "none") return false;
+  if (view.filter !== "all" && view.filter !== "simple") return true;
+  return view.hiddenAuthors.size > 0;
 }
 
 /**
@@ -1467,6 +1600,7 @@ function buildTrackingTransaction(
         deletionMark,
         Boolean(insertionType),
         report,
+        userTr.getMeta(TRACK_CHANGES_REDELETE_META) === true,
       );
       if (tombstone && tombstone.content.size > 0) {
         tr.replace(run.insertAt, run.replaceTo ?? run.insertAt, tombstone);
@@ -1712,7 +1846,20 @@ function applyMarkToSlice(
   deletionMark: ProseMirrorMark,
   hasInsertionMark: boolean,
   report?: { keptObject: boolean },
+  redelete = false,
 ): Slice | null {
+  // Replace over deleted text (`TRACK_CHANGES_REDELETE_META`): Word keeps the
+  // found word deleted and records the deletion again as the replacer's
+  // (office-truth bl20-wrep). `window.__docsReplaceRedeleteOff = true`
+  // leaves it as it was, as before.
+  const restamp =
+    redelete &&
+    !(
+      typeof window !== "undefined" &&
+      (window as Window & { __docsReplaceRedeleteOff?: boolean }).__docsReplaceRedeleteOff === true
+    );
+  const redeleted = (child: ProseMirrorNode): ProseMirrorNode =>
+    child.mark(deletionMark.addToSet(child.marks.filter((m) => m.type.name !== DELETION_MARK_NAME)));
   let sawInsertionOnly = true;
   let sawAny = false;
 
@@ -1734,16 +1881,20 @@ function applyMarkToSlice(
           // (corpus R456-D10 / R455-D56 E51).
           children.push(
             child.marks.some((m) => m.type.name === DELETION_MARK_NAME)
-              ? child
+              ? restamp
+                ? redeleted(child)
+                : child
               : child.mark(deletionMark.addToSet(child.marks)),
           );
           return;
         }
         // Text already struck through stays exactly as it was: deleting it
         // again changes nothing (re-stamping its revision was an invisible
-        // edit and an undo step that seemed to do nothing).
+        // edit and an undo step that seemed to do nothing). Replaced, it is
+        // the replacer's deletion (a move's source included: the word leaves
+        // the move, Word's w:del there, bl20-wrep P5).
         if (child.marks.some((m) => m.type.name === DELETION_MARK_NAME)) {
-          children.push(child);
+          children.push(restamp ? redeleted(child) : child);
           return;
         }
         const kept = child.marks.filter(
@@ -1852,7 +2003,7 @@ const CHANGE_BAR_WIDTH_PX = 2;
 /** Bound the overlay's work on a book-sized document with revisions on every line. */
 const MAX_CHANGE_BARS = 4000;
 
-interface TrackedRange {
+export interface TrackedRange {
   from: number;
   to: number;
   /** A paragraph-level format revision marks the line of its paragraph mark. */
@@ -1878,6 +2029,48 @@ function trackedRanges(doc: ProseMirrorNode): TrackedRange[] {
   let ranges = trackedRangesOf.get(doc);
   if (!ranges) trackedRangesOf.set(doc, (ranges = scanTrackedRanges(doc)));
   return ranges.map((range) => ({ ...range }));
+}
+
+/**
+ * The displays Word draws change bars in: Simple Markup, and All Markup with
+ * either of Show Markup's type boxes checked -- beside the lines of the types
+ * shown only (office-truth cp7-markup-types, Word 16.0.20527: Insertions and
+ * Deletions alone bars the inserted and deleted lines and not a line whose
+ * only change is formatting; Formatting alone bars that line and not the
+ * insertion's; neither box, like No Markup, draws none).
+ */
+export function markupFilterPaintsChangeBars(filter: TrackedChangeMarkupFilter): boolean {
+  return filter === "simple" || filter === "all" || filter === "insertionsAndDeletions" || filter === "formatting";
+}
+
+/**
+ * The tracked ranges a change bar marks: every one, or with reviewers hidden
+ * (Show Markup > Specific People) only what the shown reviewers changed --
+ * Word draws no bar beside a line that holds a hidden reviewer's change alone
+ * (cp1-reviewers-ui: P2 loses its bar, P5 keeps A's) -- and with one type box
+ * cleared only the changes of the type still shown (cp7-markup-types).
+ */
+export function visibleTrackedRanges(state: EditorState): TrackedRange[] {
+  const ranges = trackedRanges(state.doc);
+  const { hiddenAuthors: hidden, filter } = readMarkupView(state);
+  const typed = filter !== "all" && filter !== "simple";
+  if ((hidden.size === 0 && !typed) || ranges.length === 0) return ranges;
+  const shown = listTrackedChanges(state.doc)
+    .filter((change) => !hidden.has(reviewerKey(change.author)) && (!typed || trackedChangeIsShown(change, filter)))
+    .map((change) => [change.from, change.to] as const);
+  const out: TrackedRange[] = [];
+  for (const range of ranges) {
+    if (range.paragraphMark || range.object) {
+      if (shown.some(([from, to]) => from <= range.to && to >= range.from)) out.push(range);
+      continue;
+    }
+    for (const [from, to] of shown) {
+      const start = Math.max(from, range.from);
+      const end = Math.min(to, range.to);
+      if (end > start) out.push({ ...range, from: start, to: end });
+    }
+  }
+  return out;
 }
 
 const HOLDS_TRACKED = new SheetFact((node) =>
@@ -2155,7 +2348,7 @@ class ChangeBarOverlay {
 
   update(): void {
     this.filter = readMarkupFilter(this.view.state);
-    if (this.filter !== "simple" && this.filter !== "all") {
+    if (!markupFilterPaintsChangeBars(this.filter)) {
       this.clear();
       return;
     }
@@ -2165,7 +2358,7 @@ class ChangeBarOverlay {
   /** Coalesce measurement to one frame: layout is settled by then. */
   private schedule(): void {
     if (this.onlyWhenAsked) return;
-    if (this.filter !== "simple" && this.filter !== "all") return;
+    if (!markupFilterPaintsChangeBars(this.filter)) return;
     const win = this.view.dom.ownerDocument.defaultView;
     if (!win || typeof win.requestAnimationFrame !== "function") {
       this.paint();
@@ -2189,13 +2382,13 @@ class ChangeBarOverlay {
   }
 
   private paint(everything = false): void {
-    if (this.filter !== "simple" && this.filter !== "all") {
+    if (!markupFilterPaintsChangeBars(this.filter)) {
       this.clear();
       return;
     }
     const container = this.overlay.offsetParent instanceof HTMLElement ? this.overlay.offsetParent : this.overlay.parentElement;
     if (!container) return;
-    const ranges = trackedRanges(this.view.state.doc);
+    const ranges = visibleTrackedRanges(this.view.state);
     if (ranges.length === 0) {
       this.clear();
       return;
@@ -2290,6 +2483,145 @@ class ChangeBarOverlay {
     if (changeBarOverlays.get(this.view.dom) === this) changeBarOverlays.delete(this.view.dom);
     this.overlay.remove();
   }
+}
+
+/** A string inside a CSS attribute selector's double quotes. */
+function cssQuoted(value: string): string {
+  return `"${value.replace(/[\\"]/g, "\\$&").replace(/[\n\r\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"`;
+}
+
+/** The scope attribute a view's reviewer stylesheet selects its root by. */
+export const REVIEWER_VIEW_SCOPE_ATTR = "data-tc-reviewer-view";
+let reviewerViewScopeSeq = 0;
+
+/**
+ * The paint rules Show Markup > Specific People and Show Markup > Comments
+ * give one editor root (Word, cp1-reviewers-ui): a hidden reviewer's
+ * insertion is ordinary text, its deletion still stands and is ordinary text
+ * (no strike, no colour), its formatting change shows the new format with no
+ * mark; its comment's range loses its highlight. Paint only: no rule changes
+ * a box's size, display or font, so the pages and the line breaks are the
+ * ones the same display draws with every reviewer shown (a display that
+ * hides deletions still hides them, by its own rules). Scoped to one root:
+ * the live editor's, and the print copy made from it with its markup, which
+ * prints what that display shows (`paintedReviewerView`; Word's Print Markup
+ * prints only the reviewers shown, cp4-reviewers-nav-print).
+ */
+export function reviewerViewCss(
+  scope: string,
+  hiddenAuthors: readonly string[],
+  hiddenThreadIds: readonly string[],
+  commentsShown: boolean,
+): string {
+  const root = `.note-editor-content[${REVIEWER_VIEW_SCOPE_ATTR}=${cssQuoted(scope)}]`;
+  const rules: string[] = [];
+  if (hiddenAuthors.length > 0) {
+    const authorSel = (attr: string) =>
+      hiddenAuthors.map((author) => (author ? `[${attr}=${cssQuoted(author)}]` : `:not([${attr}])`));
+    const text = authorSel("data-tc-author").flatMap((sel) => [
+      `${root} .mrnote-tc-insertion${sel}`,
+      `${root} .mrnote-tc-deletion${sel}`,
+      `${root} .mrnote-tc-object-insertion${sel}`,
+      `${root} .mrnote-tc-object-deletion${sel}`,
+    ]);
+    rules.push(`${text.join(",")}{color:inherit;text-decoration:none}`);
+    const marks = authorSel("data-tc-author").flatMap((sel) => [
+      `${root} .mrnote-tc-object-insertion${sel}::after`,
+      `${root} .mrnote-tc-object-deletion${sel}::after`,
+    ]);
+    rules.push(`${marks.join(",")}{content:none}`);
+    const formatting = [
+      ...authorSel("data-tc-author").map((sel) => `${root} .mrnote-tc-formatting${sel}`),
+      ...authorSel("data-tc-paragraph-author").map((sel) => `${root} [data-track-paragraph-formatting]${sel}`),
+    ];
+    rules.push(`${formatting.join(",")}{background:transparent;box-shadow:none}`);
+  }
+  const comments = commentsShown
+    ? hiddenThreadIds.map((id) => `${root} .mrnote-comment[data-thread-id=${cssQuoted(id)}]`)
+    : [`${root} .mrnote-comment`];
+  if (comments.length > 0) {
+    rules.push(`${comments.join(",")}{background:transparent;border-bottom-color:transparent;cursor:text}`);
+  }
+  return rules.join("\n");
+}
+
+/** The comment threads a hidden reviewer started (their root comment's author). */
+export function threadIdsOfHiddenReviewers(
+  doc: ProseMirrorNode,
+  hiddenAuthors: ReadonlySet<string>,
+): string[] {
+  if (hiddenAuthors.size === 0) return [];
+  const threads = normalizeCommentThreads((doc.attrs as Record<string, unknown>).commentThreads);
+  return threads
+    .filter((thread) => hiddenAuthors.has(reviewerKey(thread.comments[0]?.author)))
+    .map((thread) => thread.id);
+}
+
+/** One editor root's reviewer stylesheet, kept in the document's head. */
+class ReviewerViewStyle {
+  private style: HTMLStyleElement | null = null;
+  private readonly scope = String(++reviewerViewScopeSeq);
+  private rendered = "";
+
+  constructor(private readonly view: EditorView) {}
+
+  update(): void {
+    const view = readMarkupView(this.view.state);
+    const hidden = readHiddenReviewers(this.view.state);
+    if (hidden.length === 0 && view.commentsShown) {
+      this.clear();
+      return;
+    }
+    const css = reviewerViewCss(
+      this.scope,
+      hidden,
+      threadIdsOfHiddenReviewers(this.view.state.doc, view.hiddenAuthors),
+      view.commentsShown,
+    );
+    if (this.view.dom.getAttribute(REVIEWER_VIEW_SCOPE_ATTR) !== this.scope) {
+      this.view.dom.setAttribute(REVIEWER_VIEW_SCOPE_ATTR, this.scope);
+    }
+    if (css === this.rendered && this.style?.isConnected) return;
+    const doc = this.view.dom.ownerDocument;
+    if (!this.style) {
+      this.style = doc.createElement("style");
+      this.style.setAttribute("data-tc-reviewer-view-style", this.scope);
+    }
+    if (!this.style.isConnected) (doc.head ?? doc.documentElement).appendChild(this.style);
+    this.style.textContent = css;
+    this.rendered = css;
+  }
+
+  private clear(): void {
+    this.style?.remove();
+    this.style = null;
+    this.rendered = "";
+    if (this.view.dom.hasAttribute(REVIEWER_VIEW_SCOPE_ATTR)) this.view.dom.removeAttribute(REVIEWER_VIEW_SCOPE_ATTR);
+  }
+
+  destroy(): void {
+    this.clear();
+  }
+}
+
+/**
+ * The reviewer display an editor root is painted with now -- its scope and
+ * its rules -- or null when every reviewer and the comments are shown. A
+ * print copy made with its markup takes both (the scope on its content
+ * wrapper, the rules in its own stylesheet): Word's Print Markup prints the
+ * markup the display shows, a hidden reviewer's left out (office-truth
+ * cp4-reviewers-nav-print), and the rules are paint only, so the copy's
+ * lines and pages are the screen's.
+ */
+export function paintedReviewerView(root: HTMLElement): { scope: string; css: string } | null {
+  const scope = root.getAttribute(REVIEWER_VIEW_SCOPE_ATTR);
+  if (!scope) return null;
+  for (const style of Array.from(root.ownerDocument.querySelectorAll("style[data-tc-reviewer-view-style]"))) {
+    if (style.getAttribute("data-tc-reviewer-view-style") !== scope) continue;
+    const css = style.textContent ?? "";
+    return css ? { scope, css } : null;
+  }
+  return null;
 }
 
 /**
@@ -2454,14 +2786,32 @@ function createSuggestingPlugin(changeBarsOnlyWhenAsked: boolean) {
       },
     },
     state: {
-      init: () => ({
+      init: (): TrackChangesPluginState => ({
         justMine: false,
         markupFilter: "all",
+        hiddenAuthors: [],
+        commentsShown: true,
       }),
       apply: (tr, value) => {
         const justMine = tr.getMeta(SET_SUGGESTING_META);
         const markupFilter = tr.getMeta(SET_MARKUP_FILTER_META);
+        const reviewerView = tr.getMeta(SET_REVIEWER_VIEW_META) as
+          | { hiddenAuthors?: unknown; commentsShown?: unknown }
+          | undefined;
         let next = value;
+        if (reviewerView) {
+          if (Array.isArray(reviewerView.hiddenAuthors)) {
+            const hiddenAuthors = Array.from(
+              new Set(reviewerView.hiddenAuthors.filter((author): author is string => typeof author === "string").map(reviewerKey)),
+            ).sort();
+            if (hiddenAuthors.join("\u0000") !== next.hiddenAuthors.join("\u0000") || hiddenAuthors.length !== next.hiddenAuthors.length) {
+              next = { ...next, hiddenAuthors };
+            }
+          }
+          if (typeof reviewerView.commentsShown === "boolean" && reviewerView.commentsShown !== next.commentsShown) {
+            next = { ...next, commentsShown: reviewerView.commentsShown };
+          }
+        }
         if (typeof justMine === "boolean" && justMine !== next.justMine) {
           next = { ...next, justMine };
         }
@@ -2511,12 +2861,21 @@ function createSuggestingPlugin(changeBarsOnlyWhenAsked: boolean) {
       syncMarkupFilter();
       const changeBars = new ChangeBarOverlay(view, changeBarsOnlyWhenAsked);
       changeBars.update();
+      const reviewerStyle = new ReviewerViewStyle(view);
+      reviewerStyle.update();
       return {
-        update: () => {
+        update: (_view, previous) => {
           syncMarkupFilter();
           changeBars.update();
+          if (
+            trackChangesPluginKey.getState(previous) !== trackChangesPluginKey.getState(view.state) ||
+            (readHiddenReviewers(view.state).length > 0 && previous.doc.attrs.commentThreads !== view.state.doc.attrs.commentThreads)
+          ) {
+            reviewerStyle.update();
+          }
         },
         destroy: () => {
+          reviewerStyle.destroy();
           changeBars.destroy();
           view.dom.removeAttribute("data-track-changes-markup-filter");
         },
@@ -2541,10 +2900,11 @@ function resolveSelectedChanges(
 
 
 
-  filter: TrackedChangeMarkupFilter = "all",
+
+  view: TrackedChangeMarkupView = { filter: "all", hiddenAuthors: EMPTY_HIDDEN_AUTHORS, commentsShown: true },
 ): boolean {
   const changes = listTrackedChanges(tr.doc).filter((change) =>
-    trackedChangeIsShown(change, filter),
+    trackedChangeIsVisible(change, view),
   );
   const targets = trackedChangeEntriesInSelection(changes, tr.selection);
   if (targets.length === 0) {
@@ -2917,7 +3277,7 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
         () =>
         ({ editor, tr, dispatch }) => {
           if (!editor.isEditable || resolutionIsLocked(tr)) return false;
-          const did = resolveSelectedChanges(tr, acceptChangeAt, false, readMarkupFilter(editor.state));
+          const did = resolveSelectedChanges(tr, acceptChangeAt, false, readMarkupView(editor.state));
           if (did && dispatch) dispatch(closeHistory(tr));
           return did;
         },
@@ -2925,7 +3285,7 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
         () =>
         ({ editor, tr, dispatch }) => {
           if (!editor.isEditable || resolutionIsLocked(tr)) return false;
-          const did = resolveSelectedChanges(tr, rejectChangeAt, false, readMarkupFilter(editor.state));
+          const did = resolveSelectedChanges(tr, rejectChangeAt, false, readMarkupView(editor.state));
           if (did && dispatch) dispatch(closeHistory(tr));
           return did;
         },
@@ -2933,7 +3293,7 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
         () =>
         ({ editor, tr, dispatch }) => {
           if (!editor.isEditable || resolutionIsLocked(tr)) return false;
-          const did = resolveSelectedChanges(tr, acceptChangeAt, true, readMarkupFilter(editor.state));
+          const did = resolveSelectedChanges(tr, acceptChangeAt, true, readMarkupView(editor.state));
           if (did && dispatch) dispatch(closeHistory(tr));
           return did;
         },
@@ -2941,7 +3301,7 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
         () =>
         ({ editor, tr, dispatch }) => {
           if (!editor.isEditable || resolutionIsLocked(tr)) return false;
-          const did = resolveSelectedChanges(tr, rejectChangeAt, true, readMarkupFilter(editor.state));
+          const did = resolveSelectedChanges(tr, rejectChangeAt, true, readMarkupView(editor.state));
           if (did && dispatch) dispatch(closeHistory(tr));
           return did;
         },
@@ -2978,6 +3338,8 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
             tr.setDocAttribute("sectionStoryGraph", bands.sectionStoryGraph);
             tr.setDocAttribute("sectionBands", bands.sectionBands);
           }
+          // The whole document's changes, said to the save (off by default).
+          if (did) stateReviewAllResolved(editor, tr, "accept");
           if (did && dispatch) dispatch(tr);
           return did;
         },
@@ -2993,6 +3355,8 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
             tr.setDocAttribute("sectionStoryGraph", bands.sectionStoryGraph);
             tr.setDocAttribute("sectionBands", bands.sectionBands);
           }
+          // The whole document's changes, said to the save (off by default).
+          if (did) stateReviewAllResolved(editor, tr, "reject");
           if (did && dispatch) dispatch(tr);
           return did;
         },
@@ -3000,13 +3364,11 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
         () =>
         ({ editor, state, tr, dispatch }) => {
           if (!editor.isEditable || resolutionIsLocked(tr)) return false;
-          const filter = readMarkupFilter(state);
-          if (filter === "all" || filter === "simple" || filter === "none") {
-            return false;
-          }
+          const view = readMarkupView(state);
+          if (!markupViewNarrowsChanges(view)) return false;
           tr.setMeta(TRACK_CHANGES_SKIP_META, true);
           const changes = listTrackedChanges(tr.doc)
-            .filter((change) => trackedChangeIsShown(change, filter))
+            .filter((change) => trackedChangeIsVisible(change, view))
             .sort((a, b) => b.from - a.from || b.to - a.to);
           let did = false;
           for (const change of changes) {
@@ -3019,13 +3381,11 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
         () =>
         ({ editor, state, tr, dispatch }) => {
           if (!editor.isEditable || resolutionIsLocked(tr)) return false;
-          const filter = readMarkupFilter(state);
-          if (filter === "all" || filter === "simple" || filter === "none") {
-            return false;
-          }
+          const view = readMarkupView(state);
+          if (!markupViewNarrowsChanges(view)) return false;
           tr.setMeta(TRACK_CHANGES_SKIP_META, true);
           const changes = listTrackedChanges(tr.doc)
-            .filter((change) => trackedChangeIsShown(change, filter))
+            .filter((change) => trackedChangeIsVisible(change, view))
             .sort((a, b) => b.from - a.from || b.to - a.to);
           let did = false;
           for (const change of changes) {
@@ -3041,6 +3401,7 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
           tr.setMeta(TRACK_CHANGES_SKIP_META, true);
           const did = acceptAllChanges(tr);
           if (!did) return false;
+          stateReviewAllResolved(editor, tr, "accept");
           stopTracking(tr);
           if (dispatch) dispatch(closeHistory(tr));
           return true;
@@ -3052,8 +3413,29 @@ export const TrackChanges = Extension.create<{ changeBarsOnlyWhenAsked: boolean 
           tr.setMeta(TRACK_CHANGES_SKIP_META, true);
           const did = rejectAllChanges(tr);
           if (!did) return false;
+          stateReviewAllResolved(editor, tr, "reject");
           stopTracking(tr);
           if (dispatch) dispatch(closeHistory(tr));
+          return true;
+        },
+      setHiddenReviewers:
+        (authors: readonly string[]) =>
+        ({ tr, dispatch }) => {
+          if (dispatch) {
+            tr.setMeta(SET_REVIEWER_VIEW_META, { hiddenAuthors: [...authors] });
+            tr.setMeta("addToHistory", false);
+            dispatch(tr);
+          }
+          return true;
+        },
+      setCommentsMarkupShown:
+        (shown: boolean) =>
+        ({ tr, dispatch }) => {
+          if (dispatch) {
+            tr.setMeta(SET_REVIEWER_VIEW_META, { commentsShown: shown === true });
+            tr.setMeta("addToHistory", false);
+            dispatch(tr);
+          }
           return true;
         },
       setTrackedChangeMarkupFilter:
@@ -3114,10 +3496,24 @@ export function getTrackedChanges(state: EditorState): TrackedChangeEntry[] {
 export function getShownTrackedChanges(
   state: EditorState,
 ): TrackedChangeEntry[] {
-  const filter = readMarkupFilter(state);
+  const view = readMarkupView(state);
   return listTrackedChanges(state.doc).filter((change) =>
-    trackedChangeIsShown(change, filter),
+    trackedChangeIsVisible(change, view),
   );
+}
+
+/**
+ * The reviewers Show Markup > Specific People lists: every author of a
+ * tracked change or of a comment thread, in name order (no author is ""),
+ * and every reviewer this session hides, so a hidden one can be shown again.
+ */
+export function listReviewers(state: EditorState): string[] {
+  const names = new Set<string>(readHiddenReviewers(state));
+  for (const change of listTrackedChanges(state.doc)) names.add(reviewerKey(change.author));
+  for (const thread of normalizeCommentThreads((state.doc.attrs as Record<string, unknown>).commentThreads)) {
+    names.add(reviewerKey(thread.comments[0]?.author));
+  }
+  return Array.from(names).sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
 }
 
 /** Whether Accept/Reject All Shown has a real live target. */

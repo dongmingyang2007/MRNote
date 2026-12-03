@@ -1,5 +1,16 @@
 "use client";
 
+
+
+
+
+
+
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useRef, useState, type DragEvent } from "react";
 import { useTranslations } from "next-intl";
 
@@ -61,6 +72,7 @@ export default function PageAppearancePicker({
   const maxMb = mode === "icon" ? ICON_PICTURE_MAX_MB : COVER_PICTURE_MAX_MB;
 
   // the store shows the change at once (and puts the old look back if the server refuses): the picker closes at once,
+  
   const apply = (change: () => Promise<void>, close = true) => {
     setProblem(null);
     void change().catch(() => toast({ title: t(`${A}failed` as never) }));
@@ -75,6 +87,7 @@ export default function PageAppearancePicker({
       ...ICON_CONCEPTS.map((name) => ({ kind: "concept" as const, name })),
       ...ICON_FILE_FORMATS.map((name) => ({ kind: "file" as const, name })),
     ].filter((picture) => iconToken(picture) !== look.icon);
+    
     apply(() => setPageIcon(pageId, iconToken(all[Math.floor(Math.random() * all.length)])), false);
   };
   const remove = () => apply(() => (mode === "icon" ? setPageIcon(pageId, null) : setPageCover(pageId, null)));

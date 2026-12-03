@@ -218,15 +218,16 @@ export function officeChartPlaceholderTitles(
   return TITLE_WORDS[contentLocaleOf(locale, "en")];
 }
 
-const REGION_FALLBACK: Readonly<Record<string, string>> = { CN: "中国", US: "美国", JP: "日本" };
+const REGION_FALLBACK: Readonly<Record<string, string>> = { DE: "德国", US: "美国", JP: "日本" };
 
-/**
- * A map chart's sample region named in the reader's language ("China",
- * "中国", "Chine"), from the platform's own CLDR region names; the Chinese
- * name the sample always had when the platform cannot say.
- */
+
+
+
+
+
+
 export function officeChartSampleRegionName(
-  regionCode: "CN" | "US" | "JP",
+  regionCode: "DE" | "US" | "JP",
   locale: string | null | undefined,
 ): string {
   if (typeof locale !== "string" || !locale.trim()) return REGION_FALLBACK[regionCode];

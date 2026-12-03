@@ -579,3 +579,11 @@ export function prepareDocumentHydration(
   if (hydrationWasRestored(content)) kept.restored(root);
   return { ok: true, flatContent, content };
 }
+
+// The names newer editors read from this module, which the frozen engine
+// predates: inert, as the frozen engine behaves.
+
+/** Whether a page holds node or mark types the editor's schema lacks (the frozen engine does not ask: never). */
+export function documentHoldsUnknownTypes(_document: unknown, _schema: unknown): boolean {
+  return false;
+}

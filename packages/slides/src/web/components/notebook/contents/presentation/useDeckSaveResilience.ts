@@ -208,12 +208,15 @@ export function deckFieldsToRestore(
  */
 const jsonOf = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-/**
- * The member's changes to a slide (`base` to `restored`) made on the slide as it
- * is now, the way the room merges them: words typed by both are both kept. Null
- * when both changed one thing to different values, or the member changed an
- * object someone has removed: then neither can stand for the other.
- */
+
+
+
+
+
+
+
+
+
 function mergeRecoveredSlide(now: DeckSlide, restored: DeckSlide, base: DeckSlide): DeckSlide | null {
   const crossed = (mine: Record<string, unknown>, theirs: Record<string, unknown>, before: Record<string, unknown>, merged: ReadonlySet<string>) =>
     [...new Set([...Object.keys(mine), ...Object.keys(before)])].some((key) => {
@@ -238,13 +241,15 @@ function mergeRecoveredSlide(now: DeckSlide, restored: DeckSlide, base: DeckSlid
     }
     if (crossed(block, has, was, new Set(["text", "paragraphs", "runs"]))) return null;
   }
+  let ambiguous = false;
   const merged = mergePageDocumentDelta(
     { slides: [jsonOf(now)] } as unknown as PageContentDocument,
     { slides: [jsonOf(restored)] } as unknown as PageContentDocument,
     { slides: [jsonOf(base)] } as unknown as PageContentDocument,
+    { onAmbiguousText: () => { ambiguous = true; } },
   ) as unknown as { slides?: DeckSlide[] };
   const slide = merged.slides?.[0];
-  return slide && slide.id === now.id ? slide : null;
+  return slide && slide.id === now.id && !ambiguous ? slide : null;
 }
 
 /**
@@ -252,12 +257,13 @@ function mergeRecoveredSlide(now: DeckSlide, restored: DeckSlide, base: DeckSlid
  * changed since gets the member's changes on top of it. Where those cross
  * someone's, both are kept: the member's as a real copy of the slide beside it.
  * Null when a slide can only be kept as a copy and cannot be copied: nothing is
- * restored and the copy stays.
+ * restored and the copy stays. `onCopied` hears the id of each slide kept so.
  */
 export function deckWithRecoveredSlides<S extends DeckSlide>(
   live: readonly S[],
   kept: readonly DeckRecoveredSlide[],
   newId: () => string,
+  onCopied?: (slideId: string) => void,
 ): S[] | null {
   const next = [...live];
   for (const entry of kept) {
@@ -282,6 +288,7 @@ export function deckWithRecoveredSlides<S extends DeckSlide>(
       const copied = duplicatePresentationSlideAt(asCopy as unknown as DuplicablePresentationSlide[], at, newId);
       if (!copied) return null;
       next.splice(at + 1, 0, copied.clone as unknown as S);
+      onCopied?.((copied.clone as unknown as S).id);
       continue;
     }
     const after = entry.after === null ? -1 : next.findIndex((slide) => slide.id === entry.after);
@@ -298,6 +305,7 @@ export interface DeckSaveResilienceOptions<S extends DeckSlide> {
     readonly saveStatus: PageSaveStatus;
     readonly isDirty?: boolean;
     readonly readOnly?: boolean;
+    readonly writeVerdictKnown?: boolean;
     readonly hasConflict?: boolean;
     readonly loading: boolean;
     readonly page: { readonly id?: string; readonly content_version?: number | null } | null;
@@ -445,16 +453,26 @@ export function useDeckSaveResilience<S extends DeckSlide>(options: DeckSaveResi
         if (back[at] === true) void deleteAutoRecoverCopy(pageId, copy.slot);
         return back[at] !== true;
       });
-      if (!cancelled && left.length > 0) setOffered(left);
+      if (!cancelled && left.length > 0) setOffered((list) => [...left, ...list]);
     })();
     return () => { cancelled = true; };
   }, [pageId, ready]);
+
+  // Read-only until the server says otherwise: a tab hidden or closed asks no
+  // more and `readOnly` falls back to false, with "saved" beside it -- taken
+  // for everything saved, the tab deleted the only copy of the words as it
+  
+  const readOnlyHeldRef = useRef<{ pageId: string; readOnly: boolean }>({ pageId, readOnly: false });
+  if (readOnlyHeldRef.current.pageId !== pageId || autosave.readOnly === true || autosave.writeVerdictKnown !== false) {
+    readOnlyHeldRef.current = { pageId, readOnly: autosave.readOnly === true };
+  }
+  const readOnly = readOnlyHeldRef.current.readOnly;
 
   // Everything is on the server: what is shown is the new base, and the copy goes.
   const restoredSlotsRef = useRef<string[]>([]);
   // Read-only says "saved" of edits it could only retire: their copy stays.
   const settled = ready && autosave.saveStatus === "saved" && autosave.isDirty !== true && autosave.hasConflict !== true &&
-    autosave.readOnly !== true;
+    !readOnly;
   const roomsHolding = enabled && options.roomsAwaitingServer();
   useEffect(() => {
     if (!settled || roomsHolding || !enabled) return;
@@ -506,8 +524,102 @@ export function useDeckSaveResilience<S extends DeckSlide>(options: DeckSaveResi
     await optionsRef.current.autosave.discardLocalAndReload?.();
   }, [buildEntry, enabled, pageId]);
 
-  return { noteEdit, sessionHeld, accountChanged, popupBlocked, signIn, offered, forgetCopy, copyRestored, discardForRemote };
+  // ── write access withdrawn, or the page locked ──────────────────────────
+  // What this member changed and the server has not got is set aside as the
+  // window becomes read-only, as a workbook's is, and said at once: the
+  // autosave then calls the window "saved", whether it hands it the saved page
+  // back or the words stay on the slide in the room's own document (real
+  
+  // can be written again the words are the server's by themselves, or they are
+  // offered to put back, by slide, over what others saved meanwhile.
+  const [kept, showKept] = useState<AutoRecoverCopy | null>(null);
+  const keptRef = useRef<AutoRecoverCopy | null>(null);
+  const setKept = useCallback((copy: AutoRecoverCopy | null) => { keptRef.current = copy; showKept(copy); }, []);
+  // Since the page last turned read-only: the copy made (`kept`), and the page the autosave last read put back into
+  // the window. What the slides show from then on is no edit of this member's: taken for one, it replaced the copy of
+  
+  const spellRef = useRef({ kept: false, handedBack: false });
+  // Copies replaced or saved before their own record was written: it goes as it comes.
+  const doneWithRef = useRef(new WeakSet<AutoRecoverCopy>());
+  if (!readOnly) spellRef.current = { kept: false, handedBack: false };
+  const slidesHandedBack = useCallback(() => { if (spellRef.current.kept) spellRef.current.handedBack = true; }, []);
+  /** False when nothing was kept now: no words of this member's, or the window already shows the page handed back. */
+  const keepReadOnlyEdit = useCallback((): boolean => {
+    if (spellRef.current.handedBack) return false;
+    const entry = enabled && pageId ? buildEntry() : null;
+    if (!entry) return false;
+    const wordsOf = (held: Pick<AutoRecoverCopy, "payload">) => JSON.stringify([held.payload.content.slides, held.payload.content.fields]);
+    const last = keptRef.current;
+    // Kept the last time the page was read-only and not judged yet: that copy is its own, never replaced.
+    const before = spellRef.current.kept ? last : null;
+    if (last && !before) setOffered((list) => [...list, last]);
+    if (before && wordsOf(before) === wordsOf(entry)) return true;
+    spellRef.current.kept = true;
+    const savedAt = Date.now();
+    const copy: AutoRecoverCopy = { ...entry, pageId, savedAt, slot: `kept:${savedAt}`, reason: "permission-lost" };
+    setKept(copy);
+    // The copy before this one, of the same moment: this one holds its letters and those that came since.
+    if (before) doneWithRef.current.add(before);
+    if (before && !before.slot.startsWith("kept:")) void deleteAutoRecoverCopy(pageId, before.slot);
+    void setAsideAutoRecoverCopy(pageId, { ...entry, reason: "permission-lost" }).catch(() => null).then((slot) => {
+      // Not stored (no room on the device): kept in this window's memory, the tab's own copy left as it is.
+      if (!slot) return;
+      if (doneWithRef.current.has(copy)) { void deleteAutoRecoverCopy(pageId, slot); return; }
+      if (keptRef.current !== copy) { setOffered((list) => list.map((held) => (held === copy ? { ...copy, slot } : held))); return; }
+      setKept({ ...copy, slot });
+      clearCurrentAutoRecover(pageId);
+    });
+    return true;
+  }, [buildEntry, enabled, pageId, setKept]);
+  // Given back: a save seen to land with the words on the slides says they are the server's. Otherwise they are
+  // offered: once the slides have been without them for a moment (the page's room may still bring them), or once no
+  // save of them has begun.
+  const savingSinceBackRef = useRef(false);
+  useEffect(() => {
+    if (!kept || readOnly) { savingSinceBackRef.current = false; return undefined; }
+    if (!settled) { savingSinceBackRef.current = true; return undefined; }
+    const began = Date.now();
+    let missingSince: number | null = null;
+    const judged = (): boolean => {
+      const { heldSlides, liveSlides } = optionsRef.current;
+      const live = new Map((heldSlides ?? liveSlides)().map((slide) => [slide.id, deckSlideSignature(slide)]));
+      const now = Date.now();
+      if (recoveredSlidesOf(kept).every((entry) => live.get(entry.id) === deckSlideSignature(entry.slide))) {
+        missingSince = null;
+        if (savingSinceBackRef.current) {
+          doneWithRef.current.add(kept);
+          void deleteAutoRecoverCopy(pageId, kept.slot);
+          setKept(null);
+          return true;
+        }
+        if (now - began < KEPT_OFFER_AFTER_MS) return false;
+      } else {
+        missingSince ??= now;
+        if (now - missingSince < KEPT_MISSING_FOR_MS) return false;
+      }
+      setOffered((list) => [...list, kept]);
+      setKept(null);
+      return true;
+    };
+    if (judged()) return undefined;
+    const timer = window.setInterval(() => { if (judged()) window.clearInterval(timer); }, 500);
+    return () => window.clearInterval(timer);
+  }, [kept, pageId, readOnly, setKept, settled]);
+
+  return {
+    noteEdit, sessionHeld, accountChanged, popupBlocked, signIn, offered, discardForRemote, keepReadOnlyEdit, slidesHandedBack, holdsUnsaved,
+    /** Words of this member's the server has not got, the page read-only. */
+    keptWhileReadOnly: readOnly && kept !== null,
+    /** Words kept as the page turned read-only, not known to be the server's yet: the window is not "saved". */
+    keptUnjudged: kept !== null,
+    forgetCopy, copyRestored,
+  };
 }
+
+/** How long the slides of a page written to again may be without the kept words before those are offered. */
+const KEPT_MISSING_FOR_MS = 2_000;
+/** How long the words on the slides of a page written to again may take to begin their save before they are offered. */
+const KEPT_OFFER_AFTER_MS = 10_000;
 
 export type DeckSaveResilience = ReturnType<typeof useDeckSaveResilience>;
 

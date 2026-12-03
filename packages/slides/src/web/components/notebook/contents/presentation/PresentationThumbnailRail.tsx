@@ -16,6 +16,7 @@
  * hook order is unchanged.
  */
 
+import { type PeerPlace } from "@/components/notebook/PeerPlaceAvatars";
 import presentationChrome from "@mrnote/core/web/lib/presentation/presentation-window-shell.module.css";
 import { isDoubleTap } from "@mrnote/core/web/lib/double-tap.ts";
 import { reducedMotionNow } from "@mrnote/core/web/lib/reduce-motion.ts";
@@ -55,7 +56,7 @@ import {
   Trash2,
 } from "@mrnote/core/web/components/office-ribbon/icons/houseIcons.tsx";
 import { SECTION_NAME_MAX_LENGTH, type SectionGroup } from "@mrnote/core/web/lib/presentation-sections.ts";
-import { nextSelection } from "../../../../lib/presentation-sorter";
+import { nextSelection, type PresentationViewMode } from "../../../../lib/presentation-sorter";
 import type { useTranslations } from "@mrnote/core/host/next-intl.tsx";
 import type { DeckTheme } from "@mrnote/core/web/lib/presentation-theme.ts";
 import type { SlideMaster } from "@mrnote/core/web/lib/presentation-master.ts";
@@ -96,7 +97,7 @@ export interface PresentationThumbnailRailCtl {
   /** A section header's right-click menu, at the press. */
   openSectionHeaderMenu: (sectionId: string, clientX: number, clientY: number) => void;
   toggleSectionCollapsed: (sectionId: string) => void;
-  viewMode: "rail" | "sorter" | "notes" | "reading" | "master";
+  viewMode: PresentationViewMode;
   outlineView: boolean;
   setCommentsPanelOpen: Dispatch<SetStateAction<boolean>>;
   setCommentComposerOpen: Dispatch<SetStateAction<boolean>>;
@@ -133,6 +134,10 @@ export interface PresentationThumbnailRailCtl {
   /** A deck held as parts: the copies a merge kept of slides someone else
    * changed too (this editor's version), marked until the deck reopens. */
   deckKeptCopies?: ReadonlySet<string>;
+  /** Who else is on each slide (by slide id); their avatars on its thumbnail. */
+  peersBySlide?: ReadonlyMap<string, readonly PeerPlace[]>;
+  /** Go to a slide someone is on (pressing their avatar). */
+  jumpToPeerSlide?: (slideId: string) => void;
 }
 
 
@@ -195,6 +200,7 @@ interface RailTileActions {
   contextMenu: (slide: SlideModel, event: ReactMouseEvent<HTMLButtonElement>) => void;
   keyDown: (slide: SlideModel, index: number, event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   gapMenu: (afterSlideId: string, clientX: number, clientY: number) => void;
+  peerJump: (slideId: string) => void;
 }
 
 /**
@@ -221,6 +227,7 @@ const RailSlideTile = memo(function RailSlideTile({
   headerFooter,
   deckDateNow,
   actions,
+  peers,
 }: {
   t: PresentationThumbnailRailCtl["t"];
   slide: SlideModel;
@@ -239,6 +246,8 @@ const RailSlideTile = memo(function RailSlideTile({
   headerFooter?: DeckHeaderFooter;
   deckDateNow: Date;
   actions: RefObject<RailTileActions>;
+  /** Who else is on this slide (the same array while that stays so). */
+  peers?: readonly PeerPlace[];
 }) {
   return (
     <Fragment>
@@ -257,8 +266,8 @@ const RailSlideTile = memo(function RailSlideTile({
       // stagger its place in the rail would give it.
       style={
         enters
-          ? { animationDelay: "0ms" }
-          : undefined
+          ? { animationDelay: "0ms", position: "relative" }
+          : { position: "relative" }
       }
       data-slide-id={slide.id}
       data-slide-number={index + 1}
@@ -315,6 +324,10 @@ const RailSlideTile = memo(function RailSlideTile({
         eager={eager}
       />
       )}
+      {/* Who else is on this slide: pressing one goes to it. */}
+      {peers && peers.length > 0 ? (
+        null
+      ) : null}
       {/* No title row under the miniature (PowerPoint draws
         none; the number sits beside it). A hidden slide
         still says so. */}
@@ -725,6 +738,7 @@ export function PresentationThumbnailRail({ ctl }: { ctl: PresentationThumbnailR
       }
     },
     gapMenu: (afterSlideId, clientX, clientY) => openSlideRailGapMenu(afterSlideId, clientX, clientY),
+    peerJump: (slideId) => ctl.jumpToPeerSlide?.(slideId),
   };
   const tileActionsRef = useRef<RailTileActions>(tileActions);
   useLayoutEffect(() => {
@@ -887,6 +901,7 @@ export function PresentationThumbnailRail({ ctl }: { ctl: PresentationThumbnailR
                         headerFooter={headerFooter}
                         deckDateNow={deckDateNow}
                         actions={tileActionsRef}
+                        peers={ctl.peersBySlide?.get(slide.id)}
                       />
                     );
                   };

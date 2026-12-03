@@ -77,6 +77,12 @@ interface FrameOffsets {
    * when it states none (the column it is drawn from). */
   readonly projected?: boolean;
   readonly width?: number;
+  /** Projected and set in the flow (projectedNotBesideInFlow): the side
+   * margins that leave the frame's own width at its place in the text area
+   * (the projection gives a block its track less its margins, and measures
+   * its lines there). */
+  readonly inlineStart?: number;
+  readonly inlineEnd?: number;
 }
 
 interface FramesState {
@@ -106,6 +112,28 @@ function frameKey(frame: WordFrame): string {
 function blockKey(node: ProseMirrorNode, pos: number): string {
   const id = node.attrs?.block_id ?? node.attrs?.blockId;
   return typeof id === "string" && id ? id : `@${pos}`;
+}
+
+/**
+ * A notBeside frame at its own paragraph on a page of projected columns
+ * (R537-D07: the title and author frames over a continuous two-column
+ * section, wrap="notBeside", vAnchor text): Word sets it where its paragraph
+ * stands and the text goes on below it -- no text beside it, so it is a block
+ * of the flow. Drawn as an overlay costing the flow nothing, it was placed
+ * from a stale reading 165 pt above the paper and the body started at the
+ * page's top (the title gone, page 1 holding Word's page 2 head; 3 pages,
+ * Word 4). `window.__docsProjectedNotBesideInFlowOff = true`: an overlay, as
+ * before.
+ */
+function projectedNotBesideInFlow(frame: WordFrame): boolean {
+  if (frame.wrap !== "notBeside") return false;
+  return !(typeof window !== "undefined" && (window as Window & { __docsProjectedNotBesideInFlowOff?: boolean }).__docsProjectedNotBesideInFlowOff === true);
+}
+
+/** A paragraph's own space after (points in its attributes), CSS px. */
+function spaceAfterPx(node: ProseMirrorNode): number {
+  const points = node.attrs?.spaceAfter;
+  return typeof points === "number" && Number.isFinite(points) && points > 0 ? (points * 4) / 3 : 0;
 }
 
 function px(twips: number | undefined): number {
@@ -174,7 +202,8 @@ function buildDecorations(doc: ProseMirrorNode, offsets: ReadonlyMap<string, Fra
     // The frame's width is its text's (Word draws a border and its spacing
     // outside it).
     if (width > 0) style.push(`width:${width}px`, "max-width:none", "box-sizing:content-box");
-    if (!pagePlaced(frame) && measured?.projected) {
+    const projectedOverlay = !pagePlaced(frame) && measured?.projected === true && !projectedNotBesideInFlow(frame);
+    if (projectedOverlay) {
       // A frame on a page of projected columns: the projection places every
       // block in its track, a frame among them squeezed into the column it
       // fell in (corpus R78-D30: a 74-letter frame one letter wide down the
@@ -203,15 +232,32 @@ function buildDecorations(doc: ProseMirrorNode, offsets: ReadonlyMap<string, Fra
       // frame is a float as wide as the column, so no text stands beside it.
       const notBeside = frame.wrap === "notBeside";
       const drop = member.first ? Math.max(0, measured?.drop ?? px(frame.y)) : 0;
-      if (notBeside) style.push("float:left", "clear:none");
-      else style.push(`float:${side}`, `clear:${side}`);
-      style.push(`margin-top:${drop}px`);
-      if (drop > 0) style.push(`shape-outside:inset(${drop}px 0px 0px 0px)`);
-      const inline = measured?.left ?? (frame.hAnchor === "page" ? 0 : px(frame.x));
-      if (notBeside) style.push(`margin-left:${inline}px`, `margin-right:${Math.max(0, measured?.fill ?? 0)}px`);
-      else if (side === "left") style.push(`margin-left:${inline}px`, `margin-right:${px(frame.hSpace)}px`);
-      else style.push(`margin-right:${inline}px`, `margin-left:${px(frame.hSpace)}px`);
-      if (member.last) style.push(`margin-bottom:${px(frame.vSpace)}px`);
+      if (notBeside && measured?.projected === true) {
+        // On a page of projected columns the frame is a block of its track
+        // (projectedNotBesideInFlow): at its drop, its own width, centred or
+        // set across as the frame states; the text goes on below it.
+        // Its place across as px side margins (auto ones read 0 where the
+        // projection measures and places it: the track's full width).
+        style.push("float:none", "clear:none", `margin-top:${drop}px`);
+        style.push(`margin-left:${measured.inlineStart ?? 0}px`, `margin-right:${measured.inlineEnd ?? 0}px`);
+      } else {
+        if (notBeside) style.push("float:left", "clear:none");
+        else style.push(`float:${side}`, `clear:${side}`);
+        style.push(`margin-top:${drop}px`);
+        if (drop > 0) style.push(`shape-outside:inset(${drop}px 0px 0px 0px)`);
+        const inline = measured?.left ?? (frame.hAnchor === "page" ? 0 : px(frame.x));
+        if (notBeside) style.push(`margin-left:${inline}px`, `margin-right:${Math.max(0, measured?.fill ?? 0)}px`);
+        else if (side === "left") style.push(`margin-left:${inline}px`, `margin-right:${px(frame.hSpace)}px`);
+        else style.push(`margin-right:${inline}px`, `margin-left:${px(frame.hSpace)}px`);
+      }
+      if (member.last) {
+        // In the flow the frame's last paragraph keeps its own space after
+        // inside the frame, the frame's vertical spacing outside it
+        // (R537-D07: the authors' 16 pt after and 9.35 pt vSpace both stand
+        // above the abstract in Word).
+        const ownAfter = notBeside && measured?.projected === true ? spaceAfterPx(member.node) : 0;
+        style.push(`margin-bottom:${ownAfter + px(frame.vSpace)}px`);
+      }
     }
     // One paragraph is the whole frame: its height is the frame's, border
     // and border spacing included (Word 16.86, frameh probes: an exact or
@@ -227,7 +273,7 @@ function buildDecorations(doc: ProseMirrorNode, offsets: ReadonlyMap<string, Fra
       Decoration.node(member.pos, member.pos + member.node.nodeSize, {
         [WORD_FRAME_ATTR]: member.first ? "head" : "member",
         style: style.join(";"),
-        ...(!pagePlaced(frame) && measured?.projected ? { "data-float-mode": "overlay" } : {}),
+        ...(projectedOverlay ? { "data-float-mode": "overlay" } : {}),
       }),
     );
   }
@@ -322,12 +368,20 @@ function measureOffsets(view: EditorView, state: EditorState): Map<string, Frame
       else if (frame.xAlign === "left" || frame.xAlign === "inside") left = areaLeft - insetLeft;
       else left = areaLeft + px(frame.x) - insetLeft;
       let y = anchorTop + px(frame.y) - insetTop;
+      // In the flow: the frame's place across the text area as side margins
+      // (R537-D07: the 468 pt title centred, the 453.6 pt authors 78.75 pt
+      // from the paper's edge; at the track's full width the title stood on
+      // one line where Word wraps it to two).
+      const inlineStart = Math.max(0, left - marginLeft);
+      const inlineEnd = Math.max(0, pageWidth - marginLeft - marginRight - inlineStart - ownWidth - insetLeft - insetRight);
       group.forEach((member, at) => {
         next.set(blockKey(member.node, member.pos), {
           top: Math.round(y * 100) / 100,
           left: Math.round(left * 100) / 100,
           projected: true,
           ...(frame.w && frame.w > 0 ? {} : { width: Math.round(ownWidth * 100) / 100 }),
+          inlineStart: Math.round(inlineStart * 100) / 100,
+          inlineEnd: Math.floor(inlineEnd * 100) / 100,
         });
         y += (elements[at] as HTMLElement).offsetHeight;
       });

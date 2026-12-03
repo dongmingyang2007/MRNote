@@ -79,8 +79,9 @@ export type InlineAtomRunStyle = {
   subscript?: boolean;
 };
 
-/** The editor marks that carry the run-style vocabulary. */
-const VOCABULARY_MARKS: ReadonlySet<string> = new Set([
+/** The editor marks that carry the run-style vocabulary (an atom's room
+ * carrier of its other marks leaves these to runStyle: atom-room-marks.ts). */
+export const INLINE_ATOM_RUN_STYLE_VOCABULARY_MARKS: ReadonlySet<string> = new Set([
   "bold",
   "italic",
   "underline",
@@ -201,7 +202,7 @@ export function inlineAtomMarksFromRunStyle(
   parent: ProseMirrorNode,
 ): readonly Mark[] {
   let marks: readonly Mark[] = current.filter(
-    (mark) => !VOCABULARY_MARKS.has(mark.type.name) || BASELINE_MARKS.has(mark.type.name),
+    (mark) => !INLINE_ATOM_RUN_STYLE_VOCABULARY_MARKS.has(mark.type.name) || BASELINE_MARKS.has(mark.type.name),
   );
   if (!style) return marks;
   for (const mark of stateMarks(schema, style)) {
@@ -241,7 +242,7 @@ function stepIsVocabularyMarkStep(step: Step): boolean {
     step instanceof AddNodeMarkStep ||
     step instanceof RemoveNodeMarkStep
   ) {
-    return VOCABULARY_MARKS.has(step.mark.type.name);
+    return INLINE_ATOM_RUN_STYLE_VOCABULARY_MARKS.has(step.mark.type.name);
   }
   return false;
 }

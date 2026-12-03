@@ -49,9 +49,19 @@ export interface PageSaveDiagnosticInput {
   baseContentVersion?: number | null;
   receiptContentVersion?: number | null;
   quarantined?: boolean | null;
+  /** The save is held, not refused: its edit is kept and goes out by itself
+   * once what it waits for arrives (a write verdict being read, a newer
+   * generation's save already on its way). */
+  held?: boolean | null;
+  /** Why the page's write verdict was unknown for a held save: `timeout`,
+   * `hidden`, `auth` (401/403), `network` or `other` -- a kind, never the error. */
+  verdictCause?: string | null;
+  /** False: kept here (the console reader, `dump()`) and not sent to the
+   * server's log -- a held save that is a queue, not a failure. Default true. */
+  report?: boolean;
 }
 
-export interface PageSaveDiagnostic extends Readonly<Partial<Omit<PageSaveDiagnosticInput, "pageId" | "stage" | "code">>> {
+export interface PageSaveDiagnostic extends Readonly<Partial<Omit<PageSaveDiagnosticInput, "pageId" | "stage" | "code" | "report">>> {
   readonly at: number;
   readonly webBuild: string;
   readonly pageId: string;
@@ -69,8 +79,8 @@ const STRUCTURE_PATH = /^[A-Za-z0-9_.:*|+/[\] -]{1,200}$/u;
 const NUMBERS = ["saveGeneration", "localGeneration", "queuedGeneration", "durableContentVersion",
   "durableCausalRevision", "baseContentVersion", "receiptContentVersion"] as const;
 const FLAGS = ["requestSent", "queuedGenerationMatches", "localDirty", "canonicalReady", "imeComposing",
-  "causalBound", "causalUnboundDraft", "quarantined"] as const;
-const CODES = ["reason", "caller", "causalStatus", "causalFailure", "causalCaptureFallback"] as const;
+  "causalBound", "causalUnboundDraft", "quarantined", "held"] as const;
+const CODES = ["reason", "caller", "causalStatus", "causalFailure", "causalCaptureFallback", "verdictCause"] as const;
 
 const entries: PageSaveDiagnostic[] = [];
 let lastPrinted: string | null = null;
@@ -134,8 +144,13 @@ export function recordPageSaveDiagnostic(input: PageSaveDiagnosticInput): PageSa
     const key = `${entry.pageId}|${entry.stage}|${entry.code}|${entry.reason ?? ""}|${entry.causalStatus ?? ""}`;
     if (key !== lastPrinted) {
       lastPrinted = key;
-      console.warn("[page-save]", entry.requestSent ? "receipt refused" : "not sent", entry);
-      reportPageSaveRefusal(entry);
+      if (input.report === false) {
+        // A held save (a queue): readable here, not a refusal in the server's log.
+        console.debug("[page-save]", "held", entry);
+      } else {
+        console.warn("[page-save]", entry.requestSent ? "receipt refused" : "not sent", entry);
+        reportPageSaveRefusal(entry);
+      }
     }
     return entry;
   } catch {

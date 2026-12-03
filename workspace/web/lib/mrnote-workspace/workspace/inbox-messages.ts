@@ -1,4 +1,8 @@
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import type { ChatMentionReminder, ChatThreadSummary } from "@/lib/messaging-sdk";
 
 export const DIRECT_READ_KEPT_MS = 14 * 24 * 60 * 60 * 1000;

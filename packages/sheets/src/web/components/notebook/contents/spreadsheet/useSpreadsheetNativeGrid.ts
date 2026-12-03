@@ -30,8 +30,10 @@ import { nativeGridFontForLocale, nativeGridLatinLocale, type SpreadsheetThemeFo
 export function useSpreadsheetNativeGrid(raw: unknown, widths: Record<string, number> | undefined, defaultWidth: number | undefined, themeId?: string, bodyFamily?: string, headingFamily?: string, localeFonts?: SpreadsheetThemeFontSet, locale?: string,
   // The sheet prints in the application's standard font's printer metrics
   // (officePrintsInApplicationStandardFont): the print scale alone changes,
-  // the screen grid keeps the workbook's own pixels.
-  applicationStandardPrint = false) {
+  // the screen grid keeps the workbook's own pixels. "pageBreaks": only its
+  // pages break by those metrics, the grid printing at its own scale (Save
+  // as PDF: officeSaveAsPdfApplicationStandardFont).
+  applicationStandardPrint: boolean | "pageBreaks" = false) {
   const grid = useMemo(() => normalizeNativeGrid(raw), [raw]);
   // The grid font as the UI's language draws it: Chinese Excel counts a
   // theme-bound Normal font's columns in the theme's Hans face (X-329).
@@ -44,7 +46,10 @@ export function useSpreadsheetNativeGrid(raw: unknown, widths: Record<string, nu
   return useMemo(
     () => {
       const resolved = resolveSpreadsheetNativeGrid(grid, widths, defaultWidth, themeId, bodyFamily, headingFamily, localeFamily, localeRows);
-      return resolved && applicationStandardPrint ? { ...resolved, printScale: officeApplicationStandardPrintScale() } : resolved;
+      if (!resolved || !applicationStandardPrint) return resolved;
+      return applicationStandardPrint === "pageBreaks"
+        ? { ...resolved, pageBreakScale: officeApplicationStandardPrintScale() }
+        : { ...resolved, printScale: officeApplicationStandardPrintScale() };
     },
     [grid, widths, defaultWidth, themeId, bodyFamily, headingFamily, localeFamily, localeRows, applicationStandardPrint],
   );

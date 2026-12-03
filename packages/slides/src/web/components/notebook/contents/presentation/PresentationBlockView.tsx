@@ -14,8 +14,15 @@
  * (structural split, no behaviour change).
  */
 
+import { PresentationMeasuredLeadingScope } from "./PresentationMeasuredLeadingScope";
+import {
+  PresentationPrintFigureContext,
+  PresentationPrintHeadingContext,
+  PresentationPrintSemanticsContext,
+  presentationPrintBlockSemantics,
+} from "../../../../lib/presentation/print-semantics";
 import { layoutUnitAxisSizes } from "@mrnote/core/web/lib/presentation-table-size.ts";
-import { PresentationEngineTableCellText, usePresentationEngineTable } from "./presentationEngineTable";
+import { PresentationEngineTableCellBox, PresentationEngineTableCellText, PresentationEngineTableOneRoot, presentationEngineTableOneRoot, usePresentationEngineTable } from "./presentationEngineTable";
 import { usePresentationMergedRowHeights } from "./usePresentationMergedRowHeights";
 import { PRESENTATION_TEXT_ENGINE_ATTRIBUTE, PresentationEngineLinksContext } from "./PresentationEngineTextBody";
 import { useAutofitMeasureVersion } from "../../../../lib/presentation/autofit-measure-store";
@@ -67,6 +74,7 @@ import {
   presentationAnimationEffect,
 } from "@mrnote/core/web/lib/presentation-anim-timeline.ts";
 import type { DeckTheme } from "@mrnote/core/web/lib/presentation-theme.ts";
+import { withPlaceholderInheritedPicture, withPlaceholderInheritedTextRect } from "../../../../lib/presentation-office-body-ladder";
 import { resolveSlideMaster, type SlideMaster } from "@mrnote/core/web/lib/presentation-master.ts";
 import { readZoomTileMarker } from "../../../../lib/presentation-zoom";
 import { presentationBlockFrameOverflow } from "../../../../lib/presentation/block-frame-overflow";
@@ -331,6 +339,8 @@ function PresentationBlockViewDrawing({
   editingSlots?: boolean;
 }) {
   const fontAliases = useContext(PresentationFontAliasesContext);
+  // The print page's semantics (PDF structure tags, GAP 16 commit 2b): null outside print.
+  const printContext = useContext(PresentationPrintSemanticsContext);
   // Shrink text on overflow measured on the slide's drawing: draw again when it lands.
   useAutofitMeasureVersion();
   const t = useTranslations("console-notebooks");
@@ -682,7 +692,8 @@ function PresentationBlockViewDrawing({
   // all hang past the frame here as they do there. A flow block (no slide
   // geometry) keeps its own layout, a shape its visible outline.
   const frameOverflow = geometry
-    ? presentationBlockFrameOverflow(block)
+    // A picture filling a placeholder lets its inherited shadow hang past the frame (K9p).
+    ? presentationBlockFrameOverflow(block.type === "image" ? withPlaceholderInheritedPicture(block, slide as { layout?: unknown; blocks?: readonly unknown[] } | undefined, theme) : block)
     : block.type === "shape"
       ? "visible"
       : undefined;
@@ -712,10 +723,19 @@ function PresentationBlockViewDrawing({
   // Mark as Decorative: the object and all it holds are skipped by assistive
   // readers in the show, as PowerPoint's are -- its words too, not only its
   
+  const printSemantics = printContext
+    ? presentationPrintBlockSemantics(block as unknown as Record<string, unknown>, printContext, decorativeGroup)
+    : null;
   const decorativeAria =
-    (block as { decorative?: unknown }).decorative === true || decorativeGroup
+    (block as { decorative?: unknown }).decorative === true || decorativeGroup || printSemantics?.hidden
       ? ({ "aria-hidden": true } as const)
       : {};
+  // In print, a text box (or a shape with words) is one element and a shape without words a figure.
+  const printRoleAria = printSemantics && !printSemantics.hidden && printSemantics.role
+    ? printSemantics.role === "img"
+      ? ({ role: "img", "aria-label": printSemantics.label ?? "" } as const)
+      : ({ role: "group" } as const)
+    : {};
   if (
     block.type === "image" &&
     !staticMedia &&
@@ -729,6 +749,7 @@ function PresentationBlockViewDrawing({
   if (block.type === "image") {
     content = (
       <figure
+        {...printRoleAria}
         {...decorativeAria}
         className={`${className} presentation-present__image`}
         style={style}
@@ -737,7 +758,8 @@ function PresentationBlockViewDrawing({
       >
         <PresentationModel3dFrame block={block} live={!staticMedia}>
         <CroppedImageContent
-          block={block}
+          // A picture filling a layout's picture placeholder in the placeholder's geometry, shadow and line (K9p).
+          block={withPlaceholderInheritedPicture(block, slide as { layout?: unknown; blocks?: readonly unknown[] } | undefined, theme)}
           themeColors={presentationThemeGridColors(theme, resolveSlideMaster(slide, masters))}
           fillParent={geometry}
           emptySlot={editingSlots ? "icon" : "fill"}
@@ -780,6 +802,8 @@ function PresentationBlockViewDrawing({
     );
   } else if (block.type === "table") {
     const displayedTable = engineTableBlock ?? tableWithFrameAlignedGrid(block);
+    // TRIAGE 195: the table's engine words in one SVG root (the layer after the table), each cell's `<td>` holding a box.
+    const oneRoot = presentationEngineTableOneRoot(block, engineTable);
     const displayedRowStyles =
       engineTable.status === "ok"
         ? layoutUnitAxisSizes(engineTable.rowHeightsPx).map((height) => ({ height }))
@@ -795,6 +819,7 @@ function PresentationBlockViewDrawing({
         {!geometry && block.caption ? <strong>{block.caption}</strong> : null}
         {engineTable.status === "pending" ? <span hidden {...{ [PRESENTATION_TEXT_ENGINE_ATTRIBUTE]: "pending" }} /> : null}
         <PresentationEngineLinksContext.Provider value={engineLinks}>
+        <PresentationEngineTableOneRoot cells={oneRoot && engineTable.status === "ok" ? engineTable.cells : null}>
         <PresentationTableShadowFrame block={displayedTable}>
         <table
           ref={tableRef}
@@ -816,6 +841,8 @@ function PresentationBlockViewDrawing({
                     <CellTag
                       scope={CellTag === "th" ? "col" : undefined}
                       key={`present-cell-${rowIndex}-${cellIndex}`}
+                      // Its words, drawn in the table's layer, read as the cell's own.
+                      aria-label={oneRoot && engineTable.status === "ok" && engineTable.cells[rowIndex]?.[cellIndex] ? (typeof cell.text === "string" ? cell.text : undefined) : undefined}
                       colSpan={cell.colspan}
                       rowSpan={cell.rowspan}
                       style={{
@@ -826,12 +853,18 @@ function PresentationBlockViewDrawing({
                       }}
                     >
                       <TableCellCompoundEdges tdStyle={tableCellTdStyle(displayedTable, cell, rowIndex, cellIndex)} />
+                      {/* The cell alone draws again once its face's half box is measured (GAP K9f): not the whole block. */}
+                      <PresentationMeasuredLeadingScope>{() => (
                       <div data-testid="presentation-static-table-cell" data-text-paint={cellStyle.textPaint ? "true" : undefined} style={{ ...tableCellVisualTextStyle(displayedTable, { ...cellStyle, superscript: false, subscript: false }, block.headerRow === true && rowIndex === 0, false, cell, tableCellStatedHeightPx(displayedTable, rowIndex, cell), engineTable.status === "ok" && !!engineTable.cells[rowIndex]?.[cellIndex]), textDecoration: "none", backgroundColor: undefined,
                         // A word the engine let run past the cell, as PowerPoint draws it: over the cells after it,
                         // whose `<td>` a table drawing its own lines positions (`tableEdgeStrokePlan`), and their lines.
                         ...(engineTable.status === "ok" && engineTable.cells[rowIndex]?.[cellIndex] ? { overflow: "visible", position: "relative", zIndex: 7 } : {}) }}>
                         {engineTable.status === "ok" && engineTable.cells[rowIndex]?.[cellIndex] ? (
-                          <PresentationEngineTableCellText cell={engineTable.cells[rowIndex][cellIndex]!} />
+                          oneRoot ? (
+                            <PresentationEngineTableCellBox cell={engineTable.cells[rowIndex][cellIndex]!} rowIndex={rowIndex} cellIndex={cellIndex} />
+                          ) : (
+                            <PresentationEngineTableCellText cell={engineTable.cells[rowIndex][cellIndex]!} />
+                          )
                         ) : (() => {
                           const drawRun = (run: ReturnType<typeof cellCharacterRuns>[number], index: number) =>
                             presentationShowTableRun(run, index, presentationCellTextRunCss(run.style, tableCellVisualTextStyle(displayedTable, { ...cellStyle, superscript: false, subscript: false }, block.headerRow === true && rowIndex === 0, false, cell), { superscript: cellStyle.superscript, subscript: cellStyle.subscript }));
@@ -865,6 +898,7 @@ function PresentationBlockViewDrawing({
                           });
                         })()}
                       </div>
+                      )}</PresentationMeasuredLeadingScope>
                     </CellTag>
                   );
                 })}
@@ -873,6 +907,7 @@ function PresentationBlockViewDrawing({
           </tbody>
         </table>
         </PresentationTableShadowFrame>
+        </PresentationEngineTableOneRoot>
         </PresentationEngineLinksContext.Provider>
       </div>
     );
@@ -901,11 +936,15 @@ function PresentationBlockViewDrawing({
         // The author's alternative text reaches assistive readers in the show
         // (its drawing is aria-hidden); a decorative shape stays silent, its
         
-        {...(typeof block.alt === "string" && block.alt.trim() && block.decorative !== true
+        {...(typeof block.alt === "string" && block.alt.trim() && block.decorative !== true && !printSemantics
           ? { role: "img", "aria-label": block.alt.trim() }
           : {})}
+        // Print: a shape with words is a text box (group); a figure's role sits on its painting element instead
+        // (`PresentationPrintFigureContext`), the only element whose drawing Chromium tags as the figure.
+        {...(printSemantics?.role === "img" ? {} : printRoleAria)}
         {...decorativeAria}
       >
+        <PresentationPrintFigureContext.Provider value={printSemantics && !printSemantics.hidden && printSemantics.role === "img" ? { label: printSemantics.label ?? "" } : null}>
         {isPresentationCameoBlock(block) ? (
           <PresentationCameoGraphic
             block={block}
@@ -1005,6 +1044,7 @@ function PresentationBlockViewDrawing({
             ) : null}
           </>
         )}
+        </PresentationPrintFigureContext.Provider>
       </div>
     );
   } else if (block.type === "embed") {
@@ -1101,6 +1141,9 @@ function PresentationBlockViewDrawing({
     // inset shrank to the frame's share of the slide and the words moved up
     // and left while the transition played.
     const insetReferenceWidth = fillParent ? undefined : bounds.width;
+    // An Office theme placeholder whose layout gives it a geometry other than a rect pads its words from that
+    // geometry's text rectangle (K9h: Ion's picture caption 1.37 pt in).
+    const insetBlock = withPlaceholderInheritedTextRect(block, slide as { layout?: unknown; blocks?: readonly unknown[] } | undefined, theme);
     const renderTextBody = (colorOverride?: string): ReactElement => (
       // The text BODY: `splitParagraphListTextStyle` resolves colour, family,
       // size and weight here and leaves only line/before/after spacing on each
@@ -1114,6 +1157,7 @@ function PresentationBlockViewDrawing({
     );
     content = (
       <div
+        {...printRoleAria}
         {...decorativeAria}
         className={`${className} presentation-present__text${
           isTextBox ? " presentation-present__textbox" : ""
@@ -1130,7 +1174,7 @@ function PresentationBlockViewDrawing({
           ...(isImportedPptxBlock(block)
             ? { ...importedPptxTextInsetsCss(block, insetReferenceWidth), boxSizing: "border-box" }
             : textBlockDrawsInsets(block)
-              ? { ...textBlockInsetsCss(block, insetReferenceWidth), boxSizing: "border-box" }
+              ? { ...textBlockInsetsCss(insetBlock, insetReferenceWidth), boxSizing: "border-box" }
               : {}),
         }}
         data-testid={
@@ -1162,7 +1206,7 @@ function PresentationBlockViewDrawing({
               ...(isImportedPptxBlock(block)
                 ? importedPptxTextInsetsCss(block)
                 : textBlockDrawsInsets(block)
-                  ? textBlockInsetsCss(block)
+                  ? textBlockInsetsCss(insetBlock)
                   : {}),
               boxSizing: "border-box",
               pointerEvents: "none",
@@ -1272,6 +1316,10 @@ function PresentationBlockViewDrawing({
         {content}
       </span>
     );
+  }
+  // A title placeholder's rows print as headings (PresentationEngineTextBody reads it).
+  if (printSemantics?.heading) {
+    content = <PresentationPrintHeadingContext.Provider value={printSemantics.heading}>{content}</PresentationPrintHeadingContext.Provider>;
   }
   // Any object's Action Settings may jump relative (PPT-B012); a media
   // action is an Action Button's own.

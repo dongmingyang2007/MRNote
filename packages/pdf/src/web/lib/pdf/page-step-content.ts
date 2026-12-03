@@ -54,3 +54,21 @@ export function pageStepContent(current: Content, target: Content, other: Conten
   }
   return next;
 }
+
+/**
+ * What a page step keeps of its two sides: only the collections that differ
+ * between them, each as that side has it -- all pageStepContent reads. The
+ * rest of the page (its native journal above all, which grows with every
+ * edit) is not kept with every step of the history: a step held both whole
+ * pages, so ten page turns kept twenty copies of every revision published
+ * before them.
+ */
+export function pageStepSides(before: Content, after: Content): [Content, Content] {
+  const keptBefore: Content = {}, keptAfter: Content = {};
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (same(before[key], after[key])) continue;
+    if (key in before) keptBefore[key] = before[key];
+    if (key in after) keptAfter[key] = after[key];
+  }
+  return [keptBefore, keptAfter];
+}

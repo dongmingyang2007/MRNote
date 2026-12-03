@@ -1013,6 +1013,40 @@ export const CLEARED_BORDER_PATCH: Required<CellBorderStyle> = {
   borderEdges: undefined as unknown as CellBorderEdges,
 };
 
+/**
+ * A conditional format's border edges laid over a cell's own, side by side,
+ * as the grid draws them and Windows Excel prints them (R523-X16: a formula
+ * rule's thin top edge over A1:N107 marks each group's first row). A side the
+ * rule clears (style "none", X-304) loses the cell's own line there; the
+ * cell's other sides stay. The API's print does the same
+ * (spreadsheet_export_view conditional borderEdges).
+ */
+export function borderEdgesUnderRule<T extends CellBorderStyle>(style: T | undefined, rule: unknown): T | undefined {
+  if (!rule || typeof rule !== "object") return style;
+  const sides = ["top", "right", "bottom", "left"] as const;
+  const legacy = { top: "borderTop", right: "borderRight", bottom: "borderBottom", left: "borderLeft" } as const;
+  const laid = normalizeBorderEdges(rule) ?? {};
+  const cleared = sides.filter((side) => ((rule as Record<string, { style?: unknown } | undefined>)[side])?.style === "none");
+  if (!sides.some((side) => laid[side]) && cleared.length === 0) return style;
+  const out: CellBorderStyle = { ...(style ?? {}) };
+  const edges: CellBorderEdges = { ...(normalizeBorderEdges(style?.borderEdges) ?? {}) };
+  if (cleared.length > 0 && out.border) {
+    out.border = false;
+    for (const side of sides) out[legacy[side]] = true;
+  }
+  for (const side of sides) {
+    const line = laid[side];
+    if (line) edges[side] = line;
+    else if (cleared.includes(side)) {
+      delete edges[side];
+      out[legacy[side]] = false;
+    }
+  }
+  if (Object.keys(edges).length > 0) out.borderEdges = edges;
+  else delete out.borderEdges;
+  return out as T;
+}
+
 function isHorizontalAlign(value: unknown): value is HorizontalAlign {
   return value === "left" || value === "center" || value === "right";
 }

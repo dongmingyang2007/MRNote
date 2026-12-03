@@ -136,6 +136,20 @@ export function officeTickLength(size: number, family?: unknown): number {
 }
 
 /**
+ * Windows Excel's distance from a worksheet chart's upright value axis to its
+ * labels' (right-aligned) box, in the unit of `size`: 0.76 of the face's line
+ * (OS/2 win ascent + descent) whatever the plot's own layout, tick marks or
+ * where the axis stands -- Calibri 0.93 em, Palatino Linotype 1.03 em
+ * (lookwin lw186/p186 and lw191, R527-X10's chartsheet varied and R350-X05,
+ * to the ink: Palatino 24 pt 25.4 pt, 10 pt 10.6, Calibri 10 pt 9.6; the
+ * digits' own side bearing makes up the rest). PowerPoint's half line and a
+ * tick (`officeValueLabelGap`) is a deck's.
+ */
+export function workbookUprightValueLabelGap(size: number, family: unknown): number {
+  return 0.76 * officeFaceLineEm(family) * size;
+}
+
+/**
  * How far a value axis's labels stand off its line, in the unit of `size`:
  * beside an upright axis, the gap between the line and the labels' near
  * (right-aligned) edge; under or over a level axis, between the line and the
@@ -198,6 +212,51 @@ export const workbookTurnedAxisTitle = {
   inset: (size: number) => 0.61 * size + 12.4,
 } as const;
 
+const WORKBOOK_TURNED_TITLE_EDGES_PT = 15.46;
+
+/** Of Excel's 15.46 pt beside a worksheet chart's axis title
+ * (`workbookTurnedAxisTitleRoom`), what stands between the labels' box and
+ * the near edge of the title's line: the rest, 12.34 pt, from its far edge
+ * to the chart's edge, as beside a left axis (`workbookTurnedAxisTitle`:
+ * the middle 0.61 of the size and 12.4 pt in, Calibri's half line 0.61). */
+const WORKBOOK_TITLE_LABELS_GAP_PT = 3.12;
+
+/**
+ * How far below a worksheet chart's level axis names' box (their face line
+ * about Excel's middle for them, `workbookLevelNamesBeyondAxis`) Windows
+ * Excel stands its title's text box as the engine sets one (a box its size
+ * high), in points, `size` the title's: its leaded line's near edge
+ * `WORKBOOK_TITLE_LABELS_GAP_PT` off the names, the box half the line's
+ * leading inside it (lookwin lw194, lw193/p193 xu: Palatino Linotype 24 pt
+ * under 24 pt values, the title's ink top 0.9 pt nearer them than Excel's).
+ */
+export function workbookLevelAxisTitleGap(size: number, family: unknown): number {
+  return WORKBOOK_TITLE_LABELS_GAP_PT + ((officeFaceLeadedLineEm(family) - 1) * size) / 2;
+}
+
+/**
+ * The room Windows Excel leaves a worksheet chart's turned title of
+ * `lines` lines beside its left axis when it lays the plot area out
+ * itself, in points from the chart's left edge to the labels' outer edge
+ * (the engine's label box): one face line (win ascent + descent) per line
+ * of the title, and 15.46 pt besides, whether the title stands at its axis
+ * or was dragged off it (lookwin lw192/p192, R527-X10's chart: Palatino
+ * Linotype 24 pt 1 / 2 / 3 lines 32.38 pt apart, 12 pt 16.2 apart, Calibri
+ * 24 pt 29.3 apart; the three one-line rooms leave the same 15.46 pt within
+ * 0.01). A dragged title's second line took no room, the plot laid out with
+ * PowerPoint's one-line offset, so the labels stood on it (p186 i/k: the
+ * plot 36 pt left of Excel's). A face with external leading takes its
+ * leaded line (`officeFaceLeadedLineEm`): lw193/p193, the title at its
+ * axis, Arial 10 pt one line 0.33 pt and 18 pt two lines 1.21 pt more than
+ * the win box, Times New Roman 14 pt 0.58 pt. A level title under a
+ * level axis takes the same room from the chart's bottom to its names' box
+ * (lw193/p193: Palatino 24 pt two lines 32.38 pt over one, Calibri 10 pt
+ * 20.18 under, at the axis as dragged, the names 10 or 16 pt alike).
+ */
+export function workbookTurnedAxisTitleRoom(size: number, family: unknown, lines: number): number {
+  return WORKBOOK_TURNED_TITLE_EDGES_PT + Math.max(1, lines) * officeFaceLeadedLineEm(family) * size;
+}
+
 
 
 
@@ -220,3 +279,8 @@ export function officeTurnedCategoryNameGap(size: number, family: unknown, offse
 /** The axis label key a plan leaves the gap its names take if they are
  * turned upright later (`officeTurnedCategoryNameGap`, px). */
 export const OFFICE_TURNED_NAME_MARGIN = "officeTurnedNameMargin";
+
+/** The axis label key a plan leaves a category axis's distance of its
+ * names from the axis in (Format Axis > Labels > Distance from axis,
+ * `c:lblOffset`, 100 by default), for a picture that sets the names itself. */
+export const OFFICE_CATEGORY_NAME_OFFSET = "officeCategoryNameOffset";

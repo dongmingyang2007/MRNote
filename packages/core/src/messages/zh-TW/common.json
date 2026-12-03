@@ -2,6 +2,8 @@
  "brand.short": "MR Note",
  "zoom.custom": "自訂",
  "zoom.levels": "縮放比例",
+ "webBuild.staleTitle": "網站已更新",
+ "webBuild.reload": "重新整理",
  "dialog.close": "關閉",
  "toast.close": "關閉通知",
  "button.confirm": "確定",

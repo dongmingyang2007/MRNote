@@ -151,11 +151,20 @@ function cellWords(cell: unknown): string {
  * stands, as in Excel's co-authoring. Offered as unsaved, it opened Document
  * Recovery over the grid of the member whose words were saved first.
  */
-export function typedCellsMissingFromPage(base: unknown, typed: unknown, page: unknown): boolean {
+export function typedCellsMissingFromPage(
+  base: unknown,
+  typed: unknown,
+  page: unknown,
+  /** The cells this window typed itself, by sheet index (`typedCellKeys`): only
+   * these are its words. Without it every cell `typed` changed over `base` is. */
+  own?: ReadonlyMap<number, ReadonlySet<string>> | null,
+): boolean {
   const edits = workbookClosingEdits(base, typed, 0);
   if (!edits || !isDict(page) || !Array.isArray(page.sheets) || "tiledWorkbook" in page) return false;
   const baseSheets = isDict(base) && Array.isArray(base.sheets) ? base.sheets : [];
   for (const [index, delta] of Object.entries(edits.sheets)) {
+    const mine = own ? own.get(Number(index)) : undefined;
+    if (own && !mine) continue;
     const sheet: unknown = page.sheets[Number(index)];
     if (!isDict(sheet) || !isDict(sheet.cells)) return true;
     const before: unknown = baseSheets[Number(index)];
@@ -165,13 +174,37 @@ export function typedCellsMissingFromPage(base: unknown, typed: unknown, page: u
     const unchangedSince = (key: string) => cellWords(cells[key]) === cellWords(beforeCells[key]) &&
       (key in cells) === (key in beforeCells);
     for (const [key, cell] of Object.entries(delta.cells)) {
+      if (mine && !mine.has(key)) continue;
       if (cellWords(cell) !== cellWords(cells[key]) && unchangedSince(key)) return true;
     }
     for (const key of delta.removed) {
+      if (mine && !mine.has(key)) continue;
       if (key in cells && unchangedSince(key)) return true;
     }
   }
   return false;
+}
+
+/**
+ * The cells `after` changed over `before` (a window's draft over the document
+ * it was made on), by sheet index; null when the two cannot be compared cell by
+ * cell (a sheet added, removed or moved). A collaborator's change the window
+ * had received is in `before` already, so it is not among them.
+ */
+export function typedCellKeys(before: unknown, after: unknown): Map<number, Set<string>> | null {
+  if (!isDict(before) || !isDict(after) || !Array.isArray(before.sheets) || !Array.isArray(after.sheets) ||
+      before.sheets.length !== after.sheets.length) return null;
+  for (let index = 0; index < after.sheets.length; index += 1) {
+    const a: unknown = before.sheets[index], b: unknown = after.sheets[index];
+    if (isDict(a) && isDict(b) && a.id !== b.id) return null;
+  }
+  const out = new Map<number, Set<string>>();
+  const edits = workbookClosingEdits(before, after, 0);
+  for (const [index, delta] of Object.entries(edits?.sheets ?? {})) {
+    const keys = new Set([...Object.keys(delta.cells), ...delta.removed]);
+    if (keys.size) out.set(Number(index), keys);
+  }
+  return out;
 }
 
 /**

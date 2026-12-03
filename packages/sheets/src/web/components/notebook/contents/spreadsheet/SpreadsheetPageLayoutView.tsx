@@ -5,7 +5,8 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-import { OFFICE_TITLE_THICK_GAP_DOTS } from "../../../../lib/spreadsheet/office-wrapped-bottom";
+import { OFFICE_TITLE_THICK_GAP_DOTS, officePrintedBaselineShiftPx, officePrintedBaselineSnapPx } from "../../../../lib/spreadsheet/office-wrapped-bottom";
+import { nativeStrutBaselinePx } from "../../../../lib/spreadsheet/native-text-layout";
 import { PX_PER_PT, pxToPt } from "@mrnote/core/web/lib/office-units.ts";
 import { OFFICE_PRINT_IDENTITY, officePrintedDrawingFrame, officePrintedDrawingReach, type OfficePrintScale } from "../../../../lib/spreadsheet/office-print-metrics";
 import { PRINT_DOT_PT, PRINTED_DIAGONAL_VARIABLE, PRINTED_GRID_FRAME_PT, PRINTED_GRID_INSET_PT, isPrintedDiagonal, printedBorderLine, printedDiagonalEdges, printedDiagonalStroke, printedGridOffset, printedLeftEdgeFloor, printedBorderLineOfVariable, printedEdgeStrokes, printedEdgeVariable, type PrintedEdge } from "../../../../lib/spreadsheet/printed-cell-borders";
@@ -62,7 +63,7 @@ import { extendPageLayoutForBrowsing, resolvePageLayoutViewportPlan } from "../.
 import { transformChartDrawingGroup } from "../../../../lib/spreadsheet/chart-groups";
 import { officeDrawingSelectionStyles } from "@mrnote/core/web/components/office-ribbon/OfficeDrawingSelection.tsx";
 import { SHEET_DRAWING_HANDLE, transformSpreadsheetDrawingSelection } from "../../../../lib/spreadsheet/drawing-selection";
-import { selectionEdgeTokens } from "../../../../lib/spreadsheet/range-preview";
+import { headerSelectionMark, selectionEdgeTokens } from "../../../../lib/spreadsheet/range-preview";
 import {
   clampColumnWidth,
   clampRowHeight,
@@ -92,7 +93,7 @@ import {
   headerFooterRunCss,
   headerFooterRunStyle,
 } from "../../../../lib/spreadsheet/header-footer-rich-text";
-import { clampNativeRowHeight, nativeRowCssClamp } from "@mrnote/core/web/lib/spreadsheet/native-typography.ts";
+import { clampNativeRowHeight, nativeRowCssClamp, nativeTypographyGeneration } from "@mrnote/core/web/lib/spreadsheet/native-typography.ts";
 
 import type { SpreadsheetCellControlFrame } from "./SpreadsheetCellCheckbox";
 import { registerSpreadsheetCellMaterializer, retargetSpreadsheetCellEvent } from "./spreadsheetCellLookup";
@@ -106,6 +107,9 @@ export interface SpreadsheetPageLayoutViewProps {
   /** Whether a spill or a drawing runs on into hidden columns past the last
    * shown one (false: only blanks reach them, and they print no blank band). */
   hiddenTailReached?: boolean;
+  /** Text spilling out past the cells' last column runs the printed range
+   * on (resolveSpreadsheetPageLayoutGeometry's spillWidened). */
+  spillWidened?: boolean;
   hiddenRows?: ReadonlySet<number>;
   hiddenCols?: ReadonlySet<number>;
   /** The sheet's tables' boxes (source rows / columns, inclusive): only a
@@ -136,7 +140,13 @@ export interface SpreadsheetPageLayoutViewProps {
     col: number,
     cellWidthPx: number,
     fontScale: number,
-  ) => { startCol: number; endCol: number; textWidthPx?: number; centred?: boolean; across?: boolean } | null;
+  ) => {
+    startCol: number; endCol: number; textWidthPx?: number;
+    /** How far it reaches as Excel lays out the range: a one-line text's
+     *  breaks as missing glyphs (excelOneLineBreaksReachEm); else textWidthPx. */
+    reachWidthPx?: number;
+    centred?: boolean; across?: boolean;
+  } | null;
   /** Whether a cell holds a value (a stored empty string and a formula
    * showing nothing too): a run carried on from an earlier page prints only
    * where it reaches a column holding one in the page's rows (Windows Excel's
@@ -172,6 +182,12 @@ export interface SpreadsheetPageLayoutViewProps {
   /** Windows Excel's printer scale of the grid (ResolvedNativeGrid.printScale):
    * pages are laid out, and break, at the printed row and column sizes. */
   printScale?: OfficePrintScale;
+  /** Where the pages break when another printer scale breaks them
+   * (ResolvedNativeGrid.pageBreakScale: Save as PDF, R505-X03). */
+  pageBreakScale?: OfficePrintScale;
+  /** The printed column-letter band, px, when it is not the default row
+   * (ResolvedNativeGrid.headingRowHeight). */
+  headingRowHeight?: number;
   /** The workbook's Normal font: printed headings are drawn in it. */
   headingFont?: { family: string; sizePt: number };
   /** Page Setup > Sheet > Comments and notes: As displayed on sheet. The
@@ -217,6 +233,10 @@ export interface SpreadsheetPageLayoutViewProps {
   /** The lines the selection's frame stands on (hidden rows and columns
    * resolved, as the grid's selectionEdgeRect). */
   selectionEdges?: Readonly<{ r1: number; c1: number; r2: number; c2: number }>;
+  /** Whether the selection takes whole rows / whole columns (the grid's
+   * selectionWholeRows / selectionWholeCols): their headings fill stronger,
+   * as Normal view's do. */
+  selectionWhole?: Readonly<{ rows: boolean; cols: boolean }>;
   viewportRef: RefObject<HTMLDivElement | null>;
   /** Interactive worksheet browsing; print-only previews stay content-bounded. */
   browseBlankPages?: boolean;
@@ -254,8 +274,9 @@ export interface SpreadsheetPageLayoutViewProps {
   /** `frame.dotPx`: one 600-dpi printer dot on the page at 100 % (a printed
    * offset the page's scale does not shrink, lookwin p123b-lw). Printed,
    * `frame.pageTop` is the content box's top below the paper's top edge (px),
-   * where a printed baseline's whole dot is counted from. */
-  renderCellContent?: (row: number, col: number, fontScale: number, nativeTextWidth?: number, frame?: { width: number; height: number; dotPx?: number; pageTop?: number }) => ReactNode;
+   * where a printed baseline's whole dot is counted from; `frame.pageCols` the
+   * page's columns as printed (an unmerged cell's). */
+  renderCellContent?: (row: number, col: number, fontScale: number, nativeTextWidth?: number, frame?: { width: number; height: number; dotPx?: number; pageTop?: number; pageCols?: readonly number[] }) => ReactNode;
   /** A cell whose painting leans past its box (an angled cell's band). */
   cellPaintsOutside?: (row: number, col: number) => boolean;
   getCellInputProps: (
@@ -397,12 +418,15 @@ function HeaderFooterSegment({
   paperScale,
   documentScale,
   printMode = false,
+  header = false,
 }: {
   segment: ResolvedHeaderFooterSegment | null;
   align: "left" | "center" | "right";
   paperScale: number;
   documentScale: number;
   printMode?: boolean;
+  /** In a header band (its words set against the band's top). */
+  header?: boolean;
 }) {
   // A section's picture prints at its own size on the paper; Scale with
   // Document scales it with the text.
@@ -419,13 +443,29 @@ function HeaderFooterSegment({
         // (R298-X21: a 205 pt centre footer on one line, centred on a page
         // 561 pt wide; wrapped to 187 pt here). The band's cell places it.
         flex: printMode ? "0 0 auto" : "1 1 0",
+        // ...but a section longer than the margins leave wraps between them,
+        // each line at the section's anchor: R508-X10's 158-character left
+        // header two lines from the left margin to the right, a centre or
+        // right one's lines centred or set against the right margin, a word
+        // longer than that broken between its letters (lookwin p144h-lw: 0.25,
+        // 0.7 and 2 in margins on either side). The band spans the margins,
+        // its three cells a third each.
+        ...(printMode ? { maxWidth: "300%" } : {}),
+        // A header's words stand 0.2 em above the band's padding, which is
+        // its pictures' (HeaderFooterBand).
+        ...(header && !segment?.picture ? { marginTop: "-0.2em" } : {}),
         // Spaces at either end are text the section is laid out by (B386):
         // break-spaces keeps a trailing run of them from hanging past the
         // right margin, so "Trail    " sits four spaces in, as Excel prints it.
-        whiteSpace: printMode ? "pre" : "break-spaces",
-        overflowWrap: printMode ? "normal" : "anywhere",
+        whiteSpace: "break-spaces",
+        overflowWrap: "anywhere",
         textAlign: align,
-        lineHeight: 1.15,
+        // Windows Excel's pitch between a section's lines, as the server's
+        // writer sets them: 1.27 em (its PDFs: Calibri 11 at 14.52 pt,
+        // Arial Bold 14 at 17.52 pt; lookwin p144h-lw). At 1.15 a header's
+        // first baseline also sat 1.6 pt below Excel's (R508-X10: 33.75 pt
+        // against 32.16, 0.96 em under the header margin).
+        lineHeight: 1.27,
       }}
     >
       {segment?.runs?.length
@@ -536,12 +576,15 @@ function HeaderFooterBand({
           minHeight: 28 * paperScale, height: 32 * paperScale,
           padding: printMode ? 0 : 4 * paperScale, margin: 0, border: printMode ? 0 : "1px solid #b8bec3",
           // Where Excel sets the words against the margin, in the text's own
-          // size (its PDF: a header's glyphs start 0.2 em below the header
-          // margin, a footer's end 0.07 em above the footer margin, at 11 pt
-          // and at 5.5 pt alike, P03 / P06).
+          // size: a header's first baseline 0.96 em below the header margin
+          // (Calibri 11 and Arial Bold 14 alike, lookwin p144h-lw; a line
+          // 1.27 em high puts it there by itself, HeaderFooterSegment), a
+          // picture's top 0.2 em under it (R305-X04's logo), a footer's last
+          // baseline 0.3 em above the footer margin (P03 / P06; the server's
+          // writer): 0.31 em with 0.01 em under a 1.27 em line.
           ...(kind === "header"
             ? { paddingTop: printMode ? "0.2em" : `calc(${4 * paperScale}px + 0.2em)` }
-            : { paddingBottom: printMode ? "0.07em" : `calc(${4 * paperScale}px + 0.07em)` }),
+            : { paddingBottom: printMode ? "0.01em" : `calc(${4 * paperScale}px + 0.01em)` }),
           borderRadius: 0, background: "transparent", boxShadow: "none",
           color: "inherit", font: "inherit", textAlign: align, transform: "none",
           // Excel sets a header's first line at the header margin and a
@@ -584,7 +627,7 @@ function HeaderFooterBand({
             }}
             style={cellStyle}
           >
-            <HeaderFooterSegment segment={segment} align={align} paperScale={paperScale} documentScale={documentScale} printMode={printMode} />
+            <HeaderFooterSegment segment={segment} align={align} paperScale={paperScale} documentScale={documentScale} printMode={printMode} header={kind === "header"} />
           </button>
         );
       })}
@@ -626,15 +669,31 @@ function PrintedNote({ text, left, top, scale, lineWidth }: {
  * p91-lw) and lie inside the edge they
  * mark, as Excel's do. */
 function PrintedHeadings({
-  left, top, gridLeft, headingWidth, headingHeight, gridWidth, gridHeight, lineWidth, font, fontSize, columns, rows,
+  left, top, gridLeft, headingWidth, headingHeight, gridWidth, gridHeight, lineWidth, font, fontSize, columns, rows, dotPx,
 }: {
   left: number; top: number; gridLeft: number; headingWidth: number; headingHeight: number;
   gridWidth: number; gridHeight: number; lineWidth: number;
   font?: { family: string; sizePt: number }; fontSize: number;
   columns: readonly { key: number; label: string; start: number; size: number }[];
   rows: readonly { key: number; label: string; start: number; size: number }[];
+  /** Printed: one 600-dpi dot on the page (px); `top` is then below the paper's top. */
+  dotPx?: number;
 }) {
   const numbersLeft = gridLeft === 0 ? gridWidth : 0;
+  // Printed, a row number stands on a whole printer dot as a cell's text does
+  // (officePrintedBaselineShiftPx): the browser put each on its nearest whole
+  // pixel, 0.04-0.72 pt off Excel's from row to row (R534-X32).
+  const family = font?.family ? `"${font.family}", Aptos, Calibri, sans-serif` : undefined;
+  const strut = dotPx !== undefined && dotPx > 0 && fontSize > 0
+    ? nativeStrutBaselinePx({ fontFamily: family, fontSize }, fontSize, nativeTypographyGeneration()) : undefined;
+  const numberPlace = (labelTop: number, height: number): CSSProperties | undefined => {
+    if (strut === undefined || dotPx === undefined) return undefined;
+    const above = (height - fontSize) / 2;
+    const baseline = top + labelTop + above + strut;
+    const shift = officePrintedBaselineShiftPx(baseline, dotPx);
+    return { display: "block", flex: "none", height: fontSize, marginTop: above + officePrintedBaselineSnapPx(baseline),
+      ...(shift !== undefined ? { transform: `translateY(${shift}px)` } : {}) };
+  };
   const label: CSSProperties = {
     position: "absolute", display: "flex", alignItems: "center", justifyContent: "center",
     overflow: "hidden", whiteSpace: "nowrap", lineHeight: 1,
@@ -645,7 +704,7 @@ function PrintedHeadings({
       data-testid="spreadsheet-page-layout-printed-headings"
       style={{
         position: "absolute", left, top, width: gridWidth + headingWidth, height: gridHeight + headingHeight,
-        fontFamily: font?.family ? `"${font.family}", Aptos, Calibri, sans-serif` : undefined,
+        fontFamily: family,
         fontSize, color: "#000", pointerEvents: "none",
       }}
     >
@@ -668,11 +727,20 @@ function PrintedHeadings({
           {column.label}
         </span>
       ))}
-      {rows.map((row) => (
-        <span key={row.key} style={{ ...label, left: numbersLeft, top: headingHeight + row.start, width: headingWidth, height: row.size }}>
-          {row.label}
-        </span>
-      ))}
+      {/* A row taller than the column-letter band (one line of the Normal
+          font, or the default row) has its number in a band's height at its
+          foot, as Windows Excel prints it and the API draws it (R534-X32: a
+          14.88 pt row's number ends 0.1 pt above the row's edge). */}
+      {rows.map((row) => {
+        const labelTop = headingHeight + row.start + Math.max(0, row.size - headingHeight);
+        const height = Math.min(row.size, headingHeight);
+        const placed = numberPlace(labelTop, height);
+        return (
+          <span key={row.key} style={{ ...label, left: numbersLeft, top: labelTop, width: headingWidth, height, ...(placed ? { alignItems: "flex-start" } : {}) }}>
+            {placed ? <span style={placed}>{row.label}</span> : row.label}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -808,6 +876,28 @@ export function printedSvgSnapRemainder(px: number): number {
   const layout = Math.trunc(px * 64) / 64;
   const rest = layout - Math.round(layout);
   return Math.abs(rest) < 1e-6 ? 0 : rest;
+}
+
+/**
+ * A printed drawing's (chart, shape, picture) fraction of a pixel, px, or
+ * null on a whole pixel: Chromium paints the box of an <svg>, an <img> or a
+ * background from its place rounded to a whole CSS pixel (as
+ * printedSvgSnapRemainder), so a chart at 688.41 px printed from 688, its
+ * text and lines with it. The drawing is laid out on the rounded pixel and
+ * its transform carries the rest, which is not rounded (look-win 125 snap
+ * probe: the transform's translation lands at the fraction).
+ */
+export function printedDrawingSnap(x: number, y: number, top = Infinity): { x: number; y: number } | null {
+  const rest = (px: number, whole: (px: number) => number) => {
+    if (!Number.isFinite(px)) return 0;
+    const value = px - whole(px);
+    return Math.abs(value) < 1 / 128 ? 0 : value;
+  };
+  // Never laid out above the box's top (`top` px below it): a drawing laid
+  // out above its sheet prints on the sheet before (R488-X46); it rounds up.
+  const restY = rest(y, Math.round);
+  const snap = { x: rest(x, Math.round), y: top - restY < 0 ? rest(y, Math.ceil) : restY };
+  return snap.x || snap.y ? snap : null;
 }
 
 /** A printed layer's place on its page, px (printedSvgSnapRemainder). */
@@ -1094,7 +1184,10 @@ function GridCell({
   spillBox,
   spillClip,
   paintsOutside = false,
+  paintClip,
   textOverPrintedBorders = false,
+  printedClip = false,
+  printedTextCut,
   sharedLeftEdge = false,
   sharedTopEdge = false,
 }: {
@@ -1141,11 +1234,27 @@ function GridCell({
   spillClip?: { left: number; width: number };
   /** Its painting leans past its box (an angled cell's band). */
   paintsOutside?: boolean;
+  /** Printed, where painting past its box may show across, relative to the
+   * cell: the page's grid. Windows Excel cuts an angled band leaning past the
+   * page's last column at that column's edge (R510-X34's 45-degree headers:
+   * the last one's slanted side and top stop at R3's right line). */
+  paintClip?: { left: number; width: number };
   /** The page prints its borders as a vector layer over the cells
    * (PrintedCellBorders): a run that spills over other columns paints above
    * that layer, as Excel prints text over the borders it crosses (R261-X03:
    * neighbours' white borders cut gaps into a spilled sentence). */
   textOverPrintedBorders?: boolean;
+  /** Printed: the cell's painting is cut at its row's true top and bottom
+   * by a clip path, not by its box's overflow, which Chromium snaps to whole
+   * CSS pixels (0.75 pt in print): up to 0.375 pt inside or outside the row
+   * (BL-060: lookwin wrapv page 5's b15 row cut 0.30 pt below its top). */
+  printedClip?: boolean;
+  /** Printed from an imported Windows grid: how far inside the cell's (or
+   * its spill run's) left and right edges its text is cut, in CSS px. Windows
+   * Excel cuts a text that does not fit four printer dots (0.48 pt) inside
+   * them at any scale, the page's last column too (BL-063: its PDFs clip
+   * at the gridline's centre + 3.5 / - 4.5 dots, 100 / 70 / 50 / 25 %). */
+  printedTextCut?: number;
   /** The neighbour drawn on its left / above states the shared edge itself
    * (its right / bottom border, inside its own box): this cell leaves its
    * own left / top out, so the edge is one line, as Excel draws it, not two
@@ -1165,6 +1274,13 @@ function GridCell({
   };
 }) {
   const secondaryMergeFragment = Boolean(mergeContent && !interactive);
+  // Printed, an unmerged cell that neither spills nor paints outside its box
+  // cuts its painting at its row's true top and bottom (printedClip).
+  const printedRowClip = printedClip && Boolean(nativeGridDpi) && !spillBox && !paintsOutside && !mergeContent;
+  // Across, the text is cut printedTextCut inside the cell's edges, the
+  // content box's own left standing nativeInset in from the cell's.
+  const rowClip = (left: number) => printedTextCut !== undefined && printedTextCut > 0
+    ? `inset(0px ${printedTextCut}px 0px ${printedTextCut - left}px)` : PRINTED_ROW_CLIP;
   const resting = interactive && !editor;
   const scaledCellStyle =
     typeof cellStyle?.fontSize === "number" &&
@@ -1237,7 +1353,10 @@ function GridCell({
     return clip ? (
       <span aria-hidden="true" data-page-layout-spill-clip=""
         style={{position:"absolute",left:clip.left,top:0,width:clip.width,height:"100%",overflow:"hidden",pointerEvents:"none",
-          ...(textOverPrintedBorders ? { zIndex: 3 } : {})}}>{box}</span>
+          ...(textOverPrintedBorders ? { zIndex: 3 } : {}),
+          // Printed, the run's text is cut printedTextCut inside its ends,
+          // where it meets a full cell or the page's last column's edge.
+          ...(printedTextCut !== undefined && printedTextCut > 0 ? { clipPath: `inset(0px ${printedTextCut}px)` } : {})}}>{box}</span>
     ) : box;
   };
   // A cell at rest is its painting only. Content that fills the cell needs
@@ -1315,6 +1434,15 @@ function GridCell({
         ...(spillBox || paintsOutside
           ? { overflow: "visible", zIndex: textOverPrintedBorders && spillBox && !paintsOutside ? undefined : 1 }
           : {}),
+        ...(paintsOutside && paintClip
+          ? { clipPath: `inset(-100000px ${width - paintClip.left - paintClip.width}px -100000px ${paintClip.left}px)` }
+          : {}),
+        // Printed, its painting is cut at the row's true top and bottom by
+        // its content's clip path (printedRowClip); across, it keeps the
+        // box's overflow clip. The box's own fill is not clipped: cut at a
+        // fraction of a pixel, two filled neighbours printed a white seam
+        // between them (R516-X27, R517-X38).
+        ...(printedRowClip ? { overflowX: "clip", overflowY: "visible" } : {}),
       }}
       onPointerDown={resting ? cellHandlers.pointerDown : undefined}
       onDoubleClick={resting ? cellHandlers.doubleClick : undefined}
@@ -1322,7 +1450,9 @@ function GridCell({
     >
       {resting ? (
         nativeTextDpi && restingPaint ? (
-          <div data-native-text-content-box="" style={{position:"absolute",inset:0,left:nativeInset}}>{restingPaint}</div>
+          <div data-native-text-content-box="" style={{position:"absolute",inset:0,left:nativeInset,...(printedRowClip ? { clipPath: rowClip(nativeInset) } : {})}}>{restingPaint}</div>
+        ) : printedRowClip && restingPaint ? (
+          <div data-printed-row-clip="" style={{position:"absolute",inset:0,clipPath:rowClip(0)}}>{restingPaint}</div>
         ) : restingPaint
       ) : (
       <div data-native-text-content-box={nativeTextDpi?"":undefined} style={nativeTextDpi?{position:"absolute",inset:0,left:nativeInset}:{display:"contents"}}>
@@ -1367,6 +1497,15 @@ function GridCell({
     </div>
   );
 }
+
+/** A printed cell's cut at its row's true top and bottom: a clip path, which
+ * Chromium does not snap to whole pixels as it does an overflow clip; across,
+ * the box's overflow clip stays (BL-060). */
+const PRINTED_ROW_CLIP = "inset(0px -100000px)";
+
+/** Windows Excel cuts a printed text that does not fit its cell (or run)
+ * this many printer dots inside its left and right edges (BL-063). */
+const PRINTED_TEXT_CUT_DOTS = 4;
 
 /** A cell at rest's handlers, one set shared by every cell of the view. */
 interface PageLayoutCellHandlers {
@@ -1433,6 +1572,7 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
   rowCount,
   columnCount,
   hiddenTailReached,
+  spillWidened,
   printSettings,
   fileName,
   filePath,
@@ -1454,6 +1594,8 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
   nativeTextDpi,
   nativeDigitWidth,
   printScale,
+  pageBreakScale,
+  headingRowHeight,
   headingFont,
   printedNotes,
   hasNativeTextLayout,
@@ -1478,6 +1620,7 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
   selection,
   multiSelection = false,
   selectionEdges,
+  selectionWhole,
   viewportRef,
   browseBlankPages = false,
   printMode = false,
@@ -1624,11 +1767,15 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
     nativeGridDpi: nativeTextDpi,
     nativeDigitWidth,
     printScale,
+    pageBreakScale,
+    headingRowHeight,
     rowOrder,
     totalCols: columnCount,
     hiddenTailReached,
+    spillWidened,
     hiddenRows,
     hiddenCols,
+    tableBoxes,
     printSettings: marginPreview
       ? {
           ...(normalizePrintSettings(printSettings) ?? {}),
@@ -1798,6 +1945,21 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
   const wideColumns = drawings.length ? pageLayoutWideColumns(geometry.colSizes, geometry.dataAreaWidth) : null;
   // The columns as the page prints them: one wider than the page at its width.
   const printedColSizes = geometry.colSizes.map((size) => Math.min(size, geometry.dataAreaWidth));
+  // How far right the drawings reach as the page prints them (from the
+  // sheet's left, in the printed columns' points), without a print area: the
+  // range Windows Excel lays out to them (pageLayoutCarriedRunPrints's
+  // drawingsEnd; the API's drawing_right_point).
+  const printedDrawingRight = geometry.settings.printArea ? 0 : drawings.reduce((right, drawing) => {
+    const printAnchor = drawing[4]?.printAnchor;
+    const [scaledLeft, , scaledWidth] = officePrintedDrawingFrame(drawing[1], printAnchor, geometry.printScale ?? OFFICE_PRINT_IDENTITY);
+    const scale = pxToPt(geometry.contentScale);
+    const colAt = (point: number) => printMode && printAnchor !== "absolute" && geometry.sourceColPoints
+      ? pageLayoutPrintedAxisPoint(point, geometry.sourceColPoints, geometry.colSizes) : point;
+    const end = printAnchor === undefined || printAnchor === "twoCell"
+      ? pageLayoutClampColumnPoint(colAt((scaledLeft + scaledWidth) * scale), wideColumns)
+      : pageLayoutClampColumnPoint(colAt(scaledLeft * scale), wideColumns) + scaledWidth * scale;
+    return Number.isFinite(end) ? Math.max(right, end) : right;
+  }, 0);
   const drawingBandsForPage = (page: (typeof pages)[number]) => {
     const overThenDown = geometry.settings.pageOrder === "overThenDown";
     const rowIndex = overThenDown ? Math.floor(page.index / pageColumnCount) : page.index % pageRowCount;
@@ -2509,6 +2671,14 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
           // prints at the page's printable width (lookwin p48-lw), from where
           // the grid starts (the API's wide_column_limit).
           const printedGridRoom = geometry.dataAreaWidth * paperScale - headingWidth;
+          // Where a printed page's grid is cut: past its columns, each wider
+          // than the page cut at that width (the API's wide_column_limit).
+          // Windows Excel breaks its pages by the grid's screen widths and
+          // prints them wider, so a page's last column can run on past the
+          // right margin and prints whole there (R510-X03: column F to
+          // 582 pt of a Letter page whose margin is at 561.6).
+          const printedGridRight = page.cols.reduce((sum, col) =>
+            sum + Math.min((geometry.colSizes[col] ?? geometry.colWidth) * paperScale, printedGridRoom), 0);
           // How far past its top and foot a printed page's grid shows: half a
           // thick border (3 px), where no merge the page cuts there would.
           const edgeBleed = (() => {
@@ -2668,26 +2838,53 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
           // value in the way.
           const unclippedIn = printMode && printRoute === "print" && !rightToLeft && unclippedTexts?.size ? unclippedTexts : undefined;
           const unclippedAt = (sourceRow: number, col: number) => unclippedIn?.get(sourceRow)?.some((entry) => entry.col === col) === true;
+          // The text a row carries onto the page from a cell left of its
+          // first column, if any.
+          const carriedSpillAt = (row: number) => {
+            if (pageFirstCol === undefined || !getTextSpill) return null;
+            const sourceRow = sourceRowAt(row);
+            if (mergeAt(sourceRow, pageFirstCol) || getCellDisplay(sourceRow, pageFirstCol)) return null;
+            let source = pageFirstCol - 1;
+            for (; source >= 0 && pageFirstCol - source <= 256; source -= 1) {
+              if (mergeAt(sourceRow, source)) return null;
+              if (getCellDisplay(sourceRow, source)) break;
+            }
+            if (source < 0 || pageFirstCol - source > 256
+              || unclippedIn?.get(sourceRow)?.some((entry) => entry.col === source && !entry.rich)) return null;
+            // At the width its column prints at: a column wider than the
+            // page is cut at the page's width and a text that fits the
+            // column but not the cut runs on from it (R34-X08's H10, 3 pt
+            // into page 5 in Excel's print; laid against all of H it never
+            // spilled and page 5 printed blank).
+            const sourceWidth = printedColSizes[source] ?? geometry.colWidth;
+            const spill = getTextSpill(sourceRow, source, sourceWidth * paperScale, fontScale);
+            if (!spill || spill.startCol !== source || spill.endCol < pageFirstCol) return null;
+            return { sourceRow, source, sourceWidth, spill };
+          };
+          // Where the furthest of them ends, from the sheet's left edge
+          // (printed points; pageLayoutCarriedRunPrints `farTailEnd`).
+          let pageFarTailEnd: number | undefined;
+          const farTailEnd = (): number => {
+            if (pageFarTailEnd !== undefined) return pageFarTailEnd;
+            let far = 0;
+            for (const pageRow of page.rows) {
+              const carried = carriedSpillAt(pageRow);
+              if (!carried || carried.spill.across === true) continue;
+              const width = carried.spill.reachWidthPx ?? carried.spill.textWidthPx;
+              if (typeof width !== "number" || !Number.isFinite(width)) continue;
+              let left = 0;
+              for (let col = 0; col < carried.source; col += 1) left += printedColSizes[col] ?? geometry.colWidth;
+              far = Math.max(far, left + 2 * geometry.contentScale + width / paperScale);
+            }
+            pageFarTailEnd = far;
+            return far;
+          };
           const continuationNodes = !printMode || rightToLeft || !ownColumns || pageFirstCol === undefined || pageFirstCol === 0 || !getTextSpill
             ? []
             : page.rows.flatMap((row) => {
-                const sourceRow = sourceRowAt(row);
-                if (mergeAt(sourceRow, pageFirstCol) || getCellDisplay(sourceRow, pageFirstCol)) return [];
-                let source = pageFirstCol - 1;
-                for (; source >= 0 && pageFirstCol - source <= 256; source -= 1) {
-                  if (mergeAt(sourceRow, source)) return [];
-                  if (getCellDisplay(sourceRow, source)) break;
-                }
-                if (source < 0 || pageFirstCol - source > 256
-                  || unclippedIn?.get(sourceRow)?.some((entry) => entry.col === source && !entry.rich)) return [];
-                // At the width its column prints at: a column wider than the
-                // page is cut at the page's width and a text that fits the
-                // column but not the cut runs on from it (R34-X08's H10, 3 pt
-                // into page 5 in Excel's print; laid against all of H it never
-                // spilled and page 5 printed blank).
-                const sourceWidth = printedColSizes[source] ?? geometry.colWidth;
-                const spill = getTextSpill(sourceRow, source, sourceWidth * paperScale, fontScale);
-                if (!spill || spill.startCol !== source || spill.endCol < pageFirstCol) return [];
+                const carried = carriedSpillAt(row);
+                if (!carried) return [];
+                const { sourceRow, source, sourceWidth, spill } = carried;
                 // A Center Across Selection run the page break cut: this page
                 // prints the part of its text over its own columns, centred
                 // over the whole run as the page before printed its part
@@ -2697,8 +2894,18 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                 // Save as PDF runs a wide column's text on from its cut only
                 // while the sheet holds no column past it (a value, or a
                 // row's spans two columns on: lookwin p262b-lw, R466-X13).
-                if (!acrossRun && printRoute !== "print" && (geometry.colSizes[source] ?? geometry.colWidth) > geometry.dataAreaWidth
-                  && (printedWideTailEdge ?? 0) > source + 1) return [];
+                // What it leaves undrawn is the text inside the column past
+                // the cut: a text running out past the column's own right
+                // edge still prints on, from the cut (R504-X09's INTRO2 B12
+                // and B22; the API's draw_spill_from_left).
+                const fullSourceWidth = geometry.colSizes[source] ?? geometry.colWidth;
+                if (!acrossRun && printRoute !== "print" && fullSourceWidth > geometry.dataAreaWidth
+                  && (printedWideTailEdge ?? 0) > source + 1) {
+                  const textWidth = (spill.textWidthPx ?? Number.NaN) / paperScale;
+                  const textEnd = spill.centred ? (fullSourceWidth + textWidth) / 2 : 2 * geometry.contentScale + textWidth;
+                  // (an unmeasured text, as before: not run on)
+                  if (!(textEnd > fullSourceWidth + .5)) return [];
+                }
                 const span = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, index) => from + index);
                 // A column wider than the page printed cut at the page's
                 // width: its text runs on from the cut (lookwin p61-lw).
@@ -2718,11 +2925,18 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                   runEndCol: spill.endCol,
                   // The text's left edge sits the cell's padding (2 pt at the
                   // print's scale) in from its own.
-                  textEnd: 2 * geometry.contentScale + (spill.textWidthPx ?? Number.NaN) / paperScale,
+                  // As far as Excel's range measures it: a one-line text's
+                  // breaks reach on as missing glyphs (R511-X24's Summary B7,
+                  // three breaks: 16 pt short of Y drawn, 6 pt into Y measured,
+                  // its page X..Y printed; the API's reach_text).
+                  textEnd: 2 * geometry.contentScale + (spill.reachWidthPx ?? spill.textWidthPx ?? Number.NaN) / paperScale,
                   padding: 2 * geometry.contentScale,
                   usedColumns: printedUsedColumns === undefined
                     || (geometry.colSizes[source] ?? geometry.colWidth) > geometry.dataAreaWidth
                     ? printedUsedColumns : Math.max(printedUsedColumns, printedStyledColumns ?? 0),
+                  drawingsEnd: printedDrawingRight > 0
+                    ? printedDrawingRight - sizeOf(span(0, source), printedColSizes, geometry.colWidth) : undefined,
+                  farTailEnd: farTailEnd() - sizeOf(span(0, source), printedColSizes, geometry.colWidth),
                   columnHolds: pageColumnHolds,
                   route: printRoute,
                 })) return [];
@@ -3131,9 +3345,17 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                     // A merge's box starts at its first row, above a fragment the page cut.
                     ...(printMode ? { pageTop: dataTop + ((rowOffsets.get(rows[0] ?? 0) ?? 0)
                       - (merge ? sourceRowHeight(merge.row, sourceRowAt(rows[0] ?? 0)) : 0)) * paperScale } : {}),
+                    // The page's columns, left to right: a row's printed text band (BL-038) opens at its first wrapped cell on the page.
+                    ...(printMode && !merge ? { pageCols: page.cols } : {}),
                   })}
                   paintsOutside={!merge && Boolean(cellPaintsOutside?.(anchorRow, anchorCol))}
+                  paintClip={printMode && !merge ? {
+                    left: -columnsLeft(cols[0], sizeOf(cols, geometry.colSizes, geometry.colWidth)) * paperScale,
+                    width: gridWidthPoints * paperScale,
+                  } : undefined}
                   textOverPrintedBorders={Boolean(printMode && nativeTextDpi)}
+                  printedClip={printMode && !merge}
+                  printedTextCut={printMode && !merge && nativeTextDpi ? PRINTED_TEXT_CUT_DOTS * PRINT_DOT_PT * paperScale : undefined}
                   sharedLeftEdge={sharedLeft}
                   sharedTopEdge={sharedTop}
                   spillBox={spillBox}
@@ -3217,8 +3439,14 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
             const offsets = column ? colOffsets : rowOffsets;
             const sizes = column ? geometry.colSizes : geometry.rowSizes;
             const fallback = column ? geometry.colWidth : geometry.rowHeight;
-            const active = column ? activeCell?.col : activeCell?.row;
             const axis = column ? "col" : "row";
+            // The headings answer the selection as Normal view's do: every
+            // line it crosses is shaded (a single active cell included), a
+            // whole selected line fills stronger. A drag's preview rewrites
+            // the same mark as it paints (range-preview's writeHeaderMarks).
+            const headingMark = (index: number) => column
+              ? headerSelectionMark(index, selection.c1, selection.c2, selectionWhole?.cols === true)
+              : headerSelectionMark(sourceRowAt(index), selection.r1, selection.r2, selectionWhole?.rows === true);
             let label: string;
             if (column) label = t("spreadsheet.helperCopy.pageLayout.resizeColumn");
             else label = t("spreadsheet.helperCopy.pageLayout.resizeRow");
@@ -3319,8 +3547,9 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                       ? { "data-page-layout-column": index }
                       : { "data-page-layout-row": sourceRowAt(index), "data-page-layout-visual-row": index })}
                     data-page-layout-chrome="outside-paper"
+                    data-selection-header={headingMark(index) ?? undefined}
                     role={column ? "columnheader" : "rowheader"}
-                    className="absolute box-border flex items-center justify-center border border-slate-300 text-[10px]"
+                    className="spreadsheet-window__page-heading absolute box-border flex items-center justify-center border border-slate-300 text-[10px]"
                     style={{
                       left: column
                         ? dataLeft + columnsLeft(index, sizes[index] ?? fallback) * paperScale
@@ -3336,8 +3565,6 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                       height: column
                         ? 24
                         : (sizes[index] ?? fallback) * paperScale,
-                      background: active === (column ? index : sourceRowAt(index)) ? "#d9eee2" : "#f5f6f8",
-                      color: active === (column ? index : sourceRowAt(index)) ? "#17633a" : "#4b5563",
                     }}
                   >
                     {column ? columnLabel(index) : sourceRowAt(index) + 1}
@@ -3489,8 +3716,8 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                     // edge (R305-X12's medium table foot: Excel's 2 pt line,
                     // the clip left 0.8 pt), unless a merge the page cuts
                     // there would show past it.
-                    clipPath: printMode && !rightToLeft && gridWidth > printedGridRoom + 0.5
-                      ? `inset(${-edgeBleed.top}px ${gridWidth - printedGridRoom}px ${-edgeBleed.bottom}px -100000px)`
+                    clipPath: printMode && !rightToLeft && gridWidth > printedGridRight + 0.5
+                      ? `inset(${-edgeBleed.top}px ${gridWidth - printedGridRight}px ${-edgeBleed.bottom}px -100000px)`
                       : `inset(${-edgeBleed.top}px -100000px ${-edgeBleed.bottom}px -100000px)`,
                     // Grid chrome must not move cells away from drawing/axis
                     // coordinates. Cell borders already own their box insets.
@@ -3546,7 +3773,7 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                   <PrintedGridFrame
                     left={dataLeft}
                     top={dataTop}
-                    width={rightToLeft ? gridWidth : Math.min(gridWidth, printedGridRoom)}
+                    width={rightToLeft ? gridWidth : Math.min(gridWidth, printedGridRight)}
                     height={gridHeight}
                     lineWidth={PRINTED_GRID_FRAME_PT * paperScale}
                   />
@@ -3583,6 +3810,7 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                     lineWidth={PRINTED_GRID_FRAME_PT * paperScale}
                     font={headingFont}
                     fontSize={(headingFont?.sizePt ?? 11) * geometry.contentScale * paperScale}
+                    dotPx={printMode ? paperScale * 72 / 600 : undefined}
                     columns={page.cols.map((col) => {
                       const width = geometry.colSizes[col] ?? geometry.colWidth;
                       return { key: col, label: columnLabel(col), start: columnsLeft(col, width) * paperScale, size: width * paperScale };
@@ -3634,10 +3862,19 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                   // line printed 0.75 pt (P20's text box). The page's own
                   // band still clips it.
                   const bleed = DRAWING_OUTLINE_BLEED_PT * geometry.contentScale;
+                  // Printed, an imported grid's charts, pictures and shapes
+                  // are cut at the page's printable right edge, where its
+                  // cells run on past it (R510-X03: the charts over G:N cut
+                  // at 561.6 pt, column F printed to 582; the API's
+                  // content_right).
+                  const printableRight = printMode && !rightToLeft && nativeTextDpi
+                    ? geometry.paperWidth - geometry.margins.right - drawingsLeft / paperScale - (colBand.offset - colBand.start)
+                    : Infinity;
+                  const bandEnd = Math.min(colBand.end, printableRight);
                   const clip = [
                     Math.max(left - bleed, colBand.start),
                     Math.max(top - bleed, rowBand.start),
-                    Math.min(left + width * scale + bleed, colBand.end),
+                    Math.min(left + width * scale + bleed, bandEnd),
                     Math.min(top + height * scale + bleed, rowBand.end),
                   ] as const;
                   if (clip[0] >= clip[2] || clip[1] >= clip[3]) return null;
@@ -3656,7 +3893,16 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                     : drawingsLeft + (bandLeft + clip[0]) * paperScale;
                   const clipX = mirrored
                     ? { left: colBand.end - clip[2], right: clip[0] - colBand.start }
-                    : { left: clip[0] - colBand.start, right: colBand.end - clip[2] };
+                    : { left: clip[0] - colBand.start, right: bandEnd - clip[2] };
+                  const boxTop = drawingsTop + (rowBand.offset + clip[1] - rowBand.start) * paperScale;
+                  const paintLeft = -(mirrored ? left + width * scale - clip[2] : clip[0] - left) * paperScale;
+                  const paintTop = Math.max(0, -(clip[1] - top) * paperScale);
+                  // Printed, the drawing is laid out on the whole pixel its
+                  // place rounds to and moved the rest of the way by its
+                  // transform (printedDrawingSnap): laid out at a fraction,
+                  // Chromium paints a chart's or picture's box from the
+                  // rounded pixel, up to 0.375 pt off Excel's place.
+                  const snap = printMode ? printedDrawingSnap(boxLeft + paintLeft, boxTop + paintTop, paintTop) : null;
                   return (
                     <div
                       key={`${rowPageIndex}.${colPageIndex}:${rowBandIndex}:${colBandIndex}:${id}`}
@@ -3691,7 +3937,7 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                         cursor: drawing[4] && !drawing[4].disabledReason ? "move" : undefined,
                         touchAction: drawing[4] && !drawing[4].disabledReason ? "none" : undefined,
                         left: boxLeft,
-                        top: drawingsTop + (rowBand.offset + clip[1] - rowBand.start) * paperScale,
+                        top: boxTop,
                         width: (clip[2] - clip[0]) * paperScale,
                         height: (clip[3] - clip[1]) * paperScale,
                         // The box (frame plus bleed) is what a press hits;
@@ -3705,17 +3951,17 @@ export default function SpreadsheetPageLayoutView(pageLayoutProps: SpreadsheetPa
                       <div
                         className="absolute origin-top-left"
                         style={{
-                          left: -(mirrored ? left + width * scale - clip[2] : clip[0] - left) * paperScale,
+                          left: paintLeft - (snap?.x ?? 0),
                           // A drawing the page's top cuts is laid out at the
                           // box's top and moved up by its transform: laid out
                           // above it, on the printed sheet before, Chromium
                           // paints it there (clipped away) and not on its own
                           // sheet (R488-X46's picture, missing from every
                           // lower page).
-                          top: Math.max(0, -(clip[1] - top) * paperScale),
+                          top: paintTop - (snap?.y ?? 0),
                           width: width / squeeze,
                           height,
-                          transform: `${clip[1] > top ? `translate(0px, ${-(clip[1] - top) * paperScale}px) ` : ""}${squeeze === 1 ? `scale(${scale * paperScale})` : `scale(${scale * paperScale * squeeze}, ${scale * paperScale})`}`,
+                          transform: `${snap ? `translate(${snap.x}px, ${snap.y}px) ` : ""}${clip[1] > top ? `translate(0px, ${-(clip[1] - top) * paperScale}px) ` : ""}${squeeze === 1 ? `scale(${scale * paperScale})` : `scale(${scale * paperScale * squeeze}, ${scale * paperScale})`}`,
                         }}
                       >
                         {content}

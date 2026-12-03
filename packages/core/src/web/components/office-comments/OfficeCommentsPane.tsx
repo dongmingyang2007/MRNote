@@ -17,8 +17,8 @@ import {
   ChevronUp,
   MessageSquare,
   MessageSquarePlus,
+  MoreHorizontal,
   RotateCcw,
-  Send,
   X,
 } from "../office-ribbon/icons/houseIcons";
 
@@ -27,6 +27,17 @@ import {
   officeDialogParts,
 } from "../office-ribbon/officeDialogChrome";
 import { useOfficeTaskPaneChrome } from "../office-ribbon/OfficeTaskPane";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 import { OfficeTaskPaneOptions } from "../office-ribbon/officeTaskPaneLayout";
 
 import {
@@ -36,6 +47,7 @@ import {
   type CommentMentionsController,
 } from "./CommentMentions";
 import defaultStyles from "./OfficeCommentsPane.module.css";
+import { CommentComposer } from "./CommentComposer";
 import UserAvatar from "../console/UserAvatar";
 
 /** The Comments pane's place in an editor's pane layout. */
@@ -115,6 +127,7 @@ type OfficeCommentsClassName =
   | "paneBody"
   | "paneCard"
   | "paneEmpty"
+  | "paneFilter"
   | "paneHeader"
   | "paneNewButton"
   | "paneSummary"
@@ -198,6 +211,8 @@ function officeCommentsStyle(
 }
 
 export interface OfficeCommentThreadProps<TThread, TMessage> {
+   
+  enterPosts?: boolean;
   canMutateThread: boolean;
   canPost: boolean;
   cellLabel: string;
@@ -247,6 +262,7 @@ export interface OfficeCommentThreadProps<TThread, TMessage> {
 }
 
 export function OfficeCommentThread<TThread, TMessage>({
+  enterPosts = false,
   canMutateThread,
   canPost,
   cellLabel,
@@ -281,29 +297,6 @@ export function OfficeCommentThread<TThread, TMessage>({
     messages.length === 0
       ? (labels.startPlaceholder ?? labels.replyPlaceholder)
       : labels.replyPlaceholder;
-  const handleComposerKeyDown = (
-    event: React.KeyboardEvent<HTMLTextAreaElement>,
-  ) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      // A composer with no close callback (an existing thread's reply box)
-      // still answers the shortcut it declares: the keyboard leaves the
-      // field, the draft stays (PPT-B440).
-      if (onClose) onClose();
-      else event.currentTarget.blur();
-      return;
-    }
-    if (
-      event.key === "Enter" &&
-      (event.ctrlKey || event.metaKey) &&
-      !event.altKey &&
-      !event.shiftKey
-    ) {
-      event.preventDefault();
-      onSubmitReply();
-    }
-  };
-
   return (
     <div
       className={mode === "compact" ? classes.threadCompact : classes.thread}
@@ -428,49 +421,27 @@ export function OfficeCommentThread<TThread, TMessage>({
           </button>
         ) : (
           <>
-            <MentionTextarea
+            { }
+            <CommentComposer
               mentions={mentions}
-              rows={1}
               maxLength={maxTextLength}
               value={replyDraft}
-              disabled={!canPost}
-              title={!canPost ? disabledReason : undefined}
+              locked={!canPost}
+              lockedReason={disabledReason}
               placeholder={composerPrompt}
-              aria-label={composerPrompt}
-              aria-keyshortcuts="Control+Enter Meta+Enter Escape"
-              data-testid={`${testIdPrefix}-textarea`}
-              onChange={(event) => onReplyDraftChange(event.target.value)}
-              onKeyDown={handleComposerKeyDown}
+              sendLabel={labels.post}
+              testId={`${testIdPrefix}-textarea`}
+              submitTestId={`${testIdPrefix}-reply-submit`}
+              submitControl={postControl}
+              onChange={onReplyDraftChange}
+              onSubmit={onSubmitReply}
+              // Esc: a composer with a close leaves (the draft card); an existing thread's reply box gives the
+              // keyboard back, its draft kept (PPT-B440)
+              onCancel={onClose}
+              cancelLabel={labels.close}
+              enterPosts={enterPosts}
+              classes={classes}
             />
-            <div className={classes.replyActions}>
-              <button
-                type="button"
-                className={classes.sendButton}
-                disabled={!canPost || !replyDraft.trim()}
-                // The words keep the focus while Post is pressed: in Safari a
-                // pressed button takes none, the composer lost its focus and
-                // its layout under the pointer, and the click never came.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={onSubmitReply}
-                aria-label={labels.post}
-                data-control-id={postControl?.controlId}
-                data-control-occurrence-id={postControl?.occurrenceId}
-                data-control-surface={postControl?.surface}
-                data-testid={`${testIdPrefix}-reply-submit`}
-              >
-                <Send size={17} />
-              </button>
-              {onClose ? (
-                <button
-                  type="button"
-                  className={classes.closeComposerButton}
-                  onClick={onClose}
-                  aria-label={labels.close}
-                >
-                  <X size={18} />
-                </button>
-              ) : null}
-            </div>
           </>
         )}
       </div>
@@ -558,8 +529,160 @@ export function OfficeCommentPopover({
   );
 }
 
+/** The list's filters, as Office's Comments pane offers them (all, the open
+ *  threads, the resolved ones, the ones that @mention the reader). */
+export type OfficeCommentFilterId = "all" | "open" | "resolved" | "mentions";
+/** Contextual (beside the content, resolved threads hidden) or list. */
+export type OfficeCommentViewMode = "contextual" | "list";
+
+/**
+ * The reviewer filter of the shared filter row (Word's Show Markup > Specific
+ * People): one check box per reviewer and All Reviewers. The host owns the
+ * hidden set (a view state of this session, never the document's); a
+ * Reviewing pane that is not a Comments pane renders the same control
+ * through OfficeReviewerFilter.
+ */
+export interface OfficeReviewerFilterControl {
+  /** Every reviewer, in the host's order; `key` is what `hidden` holds. Read
+   * when the menu opens (a long document's reviewers are not listed on
+   * every keystroke). */
+  reviewers: () => readonly { key: string; label: string }[];
+  hidden: readonly string[];
+  /** The button's name ("Reviewers"). */
+  label: string;
+  allLabel: string;
+  onChange: (hidden: string[]) => void;
+}
+
+function OfficeReviewerFilterItems({
+  control,
+  testId,
+}: {
+  control: OfficeReviewerFilterControl;
+  testId: string;
+}) {
+  const reviewers = control.reviewers();
+  const hidden = new Set(control.hidden);
+  const shownCount = reviewers.filter((reviewer) => !hidden.has(reviewer.key)).length;
+  const allShown = shownCount === reviewers.length;
+  return (
+    <>
+      <DropdownMenuCheckboxItem
+        checked={allShown ? true : shownCount === 0 ? false : "indeterminate"}
+        data-testid={`${testId}-all`}
+        onSelect={(event) => event.preventDefault()}
+        onCheckedChange={() =>
+          control.onChange(allShown ? reviewers.map((reviewer) => reviewer.key) : [])
+        }
+      >
+        {control.allLabel}
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuSeparator />
+      {reviewers.map((reviewer) => (
+        <DropdownMenuCheckboxItem
+          key={reviewer.key}
+          checked={!hidden.has(reviewer.key)}
+          data-testid={`${testId}-reviewer`}
+          data-reviewer={reviewer.key}
+          onSelect={(event) => event.preventDefault()}
+          onCheckedChange={(checked) => {
+            const next = new Set(hidden);
+            if (checked) next.delete(reviewer.key);
+            else next.add(reviewer.key);
+            control.onChange(Array.from(next));
+          }}
+        >
+          {reviewer.label}
+        </DropdownMenuCheckboxItem>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The reviewer filter (shared filter row): All Reviewers, then each reviewer.
+ * `asSubmenu` renders the items alone, for a host menu's own submenu (the
+ * Docs ribbon's Show Markup > Specific People).
+ */
+export function OfficeReviewerFilter({
+  control,
+  className,
+  testId,
+  asItems = false,
+}: {
+  control: OfficeReviewerFilterControl;
+  className?: string;
+  testId: string;
+  asItems?: boolean;
+}) {
+  if (asItems) return <OfficeReviewerFilterItems control={control} testId={testId} />;
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className={className}
+          aria-label={control.label}
+          data-testid={testId}
+          data-hidden-count={control.hidden.length > 0 ? String(control.hidden.length) : undefined}
+        >
+          {control.hidden.length === 0 ? control.allLabel : `${control.label} (−${control.hidden.length})`}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="docs-cupertino-menu w-max min-w-[11rem]">
+        <OfficeReviewerFilterItems control={control} testId={testId} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+
+
+
+
+
+
+export interface OfficeCommentsPaneControls {
+  filter?: {
+    value: OfficeCommentFilterId;
+    options: readonly OfficeCommentFilterId[];
+    labels: Record<OfficeCommentFilterId, string>;
+    ariaLabel: string;
+    onChange: (value: OfficeCommentFilterId) => void;
+  };
+  /** The row's reviewer filter (Show Markup > Specific People). */
+  reviewers?: OfficeReviewerFilterControl;
+  view?: {
+    value: OfficeCommentViewMode;
+    heading: string;
+    labels: Record<OfficeCommentViewMode, string>;
+    onChange: (value: OfficeCommentViewMode) => void;
+  };
+  deleteAll?: {
+    label: string;
+    disabled?: boolean;
+    onSelect: () => void;
+    testId?: string;
+  };
+  /** The "···" button's name. */
+  moreLabel?: string;
+}
+
 export interface OfficeCommentsPaneProps<TItem, TThread, TMessage> {
   accent?: string;
+  /** Row 1's "···" and row 2's filter (see OfficeCommentsPaneControls). */
+  controls?: OfficeCommentsPaneControls;
+  /**
+   * An empty list said in one line, with how a comment is added in this
+   * editor under it (select text, a cell, ...). Takes the place of emptyHint.
+   */
+  emptyState?: { title: string; hint?: string };
+  /**
+   * The editor is still reading its comments (a PDF lists every page once
+   * before it counts): said instead of the list, and the count waits, so it
+   * never jumps from 0 as pages arrive.
+   */
+  loading?: { label: string } | null;
   activeItemKey: Key | null;
   classNames?: OfficeCommentsClassNames;
   /**
@@ -584,6 +707,8 @@ export interface OfficeCommentsPaneProps<TItem, TThread, TMessage> {
     /** The button's test id, for a host whose tests predate the shared
      * button (`<prefix>-pane-new` otherwise). */
     testId?: string;
+    /** The editor's own shortcut for New Comment (aria-keyshortcuts). */
+    keyShortcuts?: string;
   };
   /** The page's @mention controller: summaries draw mentions as chips. */
   mentions?: CommentMentionsController | null;
@@ -608,7 +733,10 @@ export function OfficeCommentsPane<TItem, TThread, TMessage>({
   activeItemKey,
   beforeList,
   classNames,
+  controls,
   emptyHint,
+  emptyState,
+  loading = null,
   items,
   labels,
   mentions = null,
@@ -655,7 +783,9 @@ export function OfficeCommentsPane<TItem, TThread, TMessage>({
           <strong className={chromeTone ? officeDialogParts.title : undefined}>
             {labels.comments}
           </strong>
-          <span>{items.length}</span>
+          <span data-testid={`${testIdPrefix}-pane-count`} aria-busy={loading ? "true" : undefined}>
+            {loading ? "…" : items.length}
+          </span>
         </div>
         <nav aria-label={labels.browse}>
           <button
@@ -676,6 +806,54 @@ export function OfficeCommentsPane<TItem, TThread, TMessage>({
           >
             <ChevronDown size={16} />
           </button>
+          {controls?.view || controls?.deleteAll ? (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className={chromeTone ? officeDialogParts.iconButton : undefined}
+                  aria-label={controls.moreLabel}
+                  title={controls.moreLabel}
+                  data-testid={`${testIdPrefix}-pane-more`}
+                >
+                  <MoreHorizontal size={16} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="docs-cupertino-menu w-max min-w-[11rem]">
+                {controls.view ? (
+                  <>
+                    <DropdownMenuLabel>{controls.view.heading}</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={controls.view.value}
+                      onValueChange={(value) =>
+                        controls.view?.onChange(value as OfficeCommentViewMode)
+                      }
+                    >
+                      {(["contextual", "list"] as const).map((mode) => (
+                        <DropdownMenuRadioItem
+                          key={mode}
+                          value={mode}
+                          data-testid={`${testIdPrefix}-pane-view-${mode}`}
+                        >
+                          {controls.view?.labels[mode]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </>
+                ) : null}
+                {controls.view && controls.deleteAll ? <DropdownMenuSeparator /> : null}
+                {controls.deleteAll ? (
+                  <DropdownMenuItem
+                    disabled={controls.deleteAll.disabled}
+                    data-testid={controls.deleteAll.testId ?? `${testIdPrefix}-pane-delete-all`}
+                    onSelect={controls.deleteAll.onSelect}
+                  >
+                    {controls.deleteAll.label}
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
           {/* Office's Task Pane Options (Move, Size, Close), where the
               editor lays its panes out. */}
           <OfficeTaskPaneOptions
@@ -695,8 +873,33 @@ export function OfficeCommentsPane<TItem, TThread, TMessage>({
           </button>
         </nav>
       </header>
-      {newAction ? (
-        <div className={classes.paneToolbar}>
+      {newAction || controls?.filter || controls?.reviewers ? (
+        <div className={classes.paneToolbar} data-has-filter={controls?.filter || controls?.reviewers ? "true" : undefined}>
+          {controls?.filter ? (
+            <select
+              className={classes.paneFilter}
+              aria-label={controls.filter.ariaLabel}
+              value={controls.filter.value}
+              data-testid={`${testIdPrefix}-pane-filter`}
+              onChange={(event) =>
+                controls.filter?.onChange(event.target.value as OfficeCommentFilterId)
+              }
+            >
+              {controls.filter.options.map((option) => (
+                <option key={option} value={option}>
+                  {controls.filter?.labels[option]}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {controls?.reviewers ? (
+            <OfficeReviewerFilter
+              control={controls.reviewers}
+              className={classes.paneFilter}
+              testId={`${testIdPrefix}-pane-reviewers`}
+            />
+          ) : null}
+          {newAction ? (
           <button
             type="button"
             className={withChrome(classes.paneNewButton, officeDialogParts.compactButton)}
@@ -714,12 +917,14 @@ export function OfficeCommentsPane<TItem, TThread, TMessage>({
               newAction.disabled ? newAction.disabledReason : undefined
             }
             data-control-id={newAction.controlId}
+            aria-keyshortcuts={newAction.keyShortcuts}
             data-testid={newAction.testId ?? `${testIdPrefix}-pane-new`}
             onClick={newAction.onClick}
           >
             <MessageSquarePlus size={16} aria-hidden="true" />
             {newAction.label}
           </button>
+          ) : null}
         </div>
       ) : null}
       {beforeList}
@@ -729,7 +934,23 @@ export function OfficeCommentsPane<TItem, TThread, TMessage>({
         aria-label={labels.allComments}
         data-testid={`${testIdPrefix}-pane-list`}
       >
-        {items.length === 0 && emptyHint ? (
+        {loading ? (
+          <p
+            className={classes.paneEmpty}
+            role="status"
+            data-testid={`${testIdPrefix}-pane-loading`}
+          >
+            {loading.label}
+          </p>
+        ) : items.length === 0 && emptyState ? (
+          <div
+            className={classes.paneEmpty}
+            data-testid={`${testIdPrefix}-pane-empty`}
+          >
+            <p>{emptyState.title}</p>
+            {emptyState.hint ? <small>{emptyState.hint}</small> : null}
+          </div>
+        ) : items.length === 0 && emptyHint ? (
           <p
             className={classes.paneEmpty}
             data-testid={`${testIdPrefix}-pane-empty`}
@@ -737,7 +958,7 @@ export function OfficeCommentsPane<TItem, TThread, TMessage>({
             {emptyHint}
           </p>
         ) : null}
-        {items.map((item, index) => {
+        {(loading ? [] : items).map((item, index) => {
           const key = paneAdapter.getKey(item);
           const thread = paneAdapter.getThread(item);
           const messages = threadAdapter.getMessages(thread);

@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
@@ -130,6 +133,7 @@ export function subscriptionEventToItem(event: SubscriptionEvent, subscription: 
   };
 }
 
+ 
 export const TASK_DATES_CALENDAR = "mrnote-workspace:my-tasks";
 
 export interface TaskDate {

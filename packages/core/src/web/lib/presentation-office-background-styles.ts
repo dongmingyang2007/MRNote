@@ -3,30 +3,6 @@
  * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
  * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
  */
-/**
- * Design ▸ Variants ▸ Background Styles for an Office theme deck (PPT-A073).
- *
- * PowerPoint's gallery offers twelve styles: the three background fills of
- * the theme's format scheme (`a:bgFillStyleLst`, which a master's
- * `p:bgRef@idx` 1001..1003 names), each in four colours. A master's bgRef
- * only ever names the background slots bg1 / bg2 -- the 26 Office themes'
- * masters and variants in the server catalog all do -- so the four colours are
- * bg1 and bg2 under the light colour map (lt1, lt2) and bg2 and bg1 under the
- * dark one (dk2, dk1), the map dark variants use: bg1 = dk1, tx1 = lt1,
- * bg2 = dk2, tx2 = lt2. A dark style therefore turns the text light too.
- *
- * The fills are `presentation-office-background-styles.json`, generated from
- * the server catalog (MRAI-corpus/ppt-audit/L17/scripts/
- * build_background_styles.py): transform names and numbers only. The canvas
- * draws a style through the deck theme's background fields (a picture fill,
- * which the browser has no picture for, as its placeholder colour); the
- * download writes the style itself (`p:bgRef` and the master's `p:clrMap`).
- *
- * The gallery's column order (light bg1, light bg2, dark bg2, dark bg1) is
- * PowerPoint's as remembered from its Windows gallery, not yet measured on
- * this machine's PowerPoint.
- */
-
 import source from "./presentation-office-background-styles.json";
 import { officeTransformedHex } from "./office-color-transform";
 import {

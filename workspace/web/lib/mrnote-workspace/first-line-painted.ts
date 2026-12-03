@@ -1,5 +1,8 @@
-
-
+/*!
+ * MR Office - https://mroffice.ai
+ * Copyright (C) 2026 MRNote. SPDX-License-Identifier: AGPL-3.0-only
+ * Licensed under the GNU AGPL v3 with the additional terms in NOTICE.md.
+ */
 const BLOCKS = "p, h1, h2, h3, h4, h5, h6, li, td, th, pre, blockquote";
 
 /** A block of `root` that has a box: one with words when the document has any, else the first block. */
