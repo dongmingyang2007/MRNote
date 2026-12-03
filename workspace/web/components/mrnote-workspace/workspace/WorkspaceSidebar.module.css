@@ -1,0 +1,387 @@
+
+
+.root {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+/* ---- the search row: "Search or ask" | Inbox | New page ---------------------------------- */
+
+.searchRow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  margin-top: 4px;
+}
+
+.search {
+  display: flex;
+  min-width: 0;
+  height: 30px;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--console-text-primary) 9%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--console-card, #ffffff) 72%, transparent);
+  color: var(--console-text-muted, #6b7280);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.search:hover {
+  border-color: color-mix(in srgb, var(--console-text-primary) 16%, transparent);
+}
+
+.searchLabel {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kbd {
+  flex: none;
+  color: var(--console-text-muted, #6b7280);
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.searchActions {
+  position: relative;
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.iconButton {
+  position: relative;
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--console-text-secondary);
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    color 140ms ease;
+}
+
+/* the create menu's button: its label stays its accessible name, unseen */
+.newPageButton {
+  font-size: 0;
+}
+
+.iconButton:hover,
+.iconButton[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--console-text-primary) 6%, transparent);
+  color: var(--console-text-primary);
+}
+
+.iconButton:focus-visible,
+.search:focus-visible,
+.sectionToggle:focus-visible,
+.sectionAdd:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--console-accent) 70%, transparent);
+  outline-offset: 1px;
+}
+
+.newPage {
+  display: inline-flex;
+}
+
+.badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--console-accent-strong, #0a6e66);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+/* ---- Home / Chat / Calendar ------------------------------------------------------------- */
+
+.modes {
+  flex: none;
+  margin-top: 6px;
+}
+
+/* ---- the one scrolling column ----------------------------------------------------------- */
+
+.scroller {
+  display: block;
+  min-height: 0;
+  flex: 1 1 auto;
+  margin: 8px -4px 0;
+  padding: 0 4px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* "New page" is the host's create menu, drawn as a row */
+.createRow {
+  display: block;
+}
+
+.createRow > :global(.native-create-page-menu) {
+  display: block;
+}
+
+.createRowButton {
+  width: 100%;
+}
+
+
+.column {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  margin: 8px -4px 0;
+  padding: 0 4px 8px;
+  overflow: hidden;
+}
+
+.column > * {
+  flex: none;
+}
+
+.column > .sectionsInner {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.sectionsScroll {
+  min-height: 0;
+  flex: 1 1 auto;
+  margin: 0 -4px;
+  padding: 0 4px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sectionsInner {
+  display: block;
+}
+
+.section {
+  display: block;
+}
+
+/* a section's heading: the shared label (SidebarRow.module.css .heading) with its toggle and "+" */
+.sectionHead {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  gap: 2px;
+  margin-top: 12px;
+  padding: 0 4px 0 8px;
+  border-radius: 8px;
+}
+
+.sectionHead[data-drop] {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 14%, transparent);
+}
+
+.sectionToggle {
+  display: inline-flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--console-text-muted, #6b7280);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sectionToggle > svg {
+  flex: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sectionHead:hover .sectionToggle > svg,
+.sectionToggle:focus-visible > svg,
+.sectionToggle[aria-expanded="false"] > svg {
+  opacity: 1;
+}
+
+/* a section's body: SectionDisclosure's grid (its open / close motion) */
+.sectionBody {
+  min-width: 0;
+}
+
+.sectionAdd {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--console-text-muted, #6b7280);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sectionHead:hover .sectionAdd,
+.sectionAdd:focus-visible {
+  opacity: 1;
+}
+
+.sectionAdd:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 6%, transparent);
+  color: var(--console-text-primary);
+}
+
+/* "More" under a section's first rows: a row's measure, muted, indented to the labels */
+.moreRow {
+  display: flex;
+  width: 100%;
+  height: 30px;
+  align-items: center;
+  padding: 0 8px 0 50px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-muted, #6b7280);
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.moreRow:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 5%, transparent);
+}
+
+/* the utilities after the sections: templates, import, trash, customize */
+.utilities {
+  display: block;
+  flex: none;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--console-text-primary, #0f172a) 8%, transparent);
+}
+
+.trashDrop {
+  background: color-mix(in srgb, var(--error, #dc2626) 12%, transparent) !important;
+}
+
+.favorite[data-on] {
+  color: var(--console-accent, #0d9488);
+}
+
+.favorite[data-on] svg {
+  fill: currentColor;
+}
+
+/* ---- the right edge's resize handle: invisible until pointed at, then the accent line ---- */
+
+.resizer {
+  position: absolute;
+  z-index: 2;
+  top: 18px;
+  right: -3px;
+  bottom: 18px;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resizer::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  content: "";
+  transition: background 140ms ease;
+}
+
+.resizer:hover::after,
+.resizer:focus-visible::after,
+.resizer:active::after {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 55%, transparent);
+}
+
+.resizer:focus-visible {
+  outline: none;
+}
+
+/* the panel's opening / narrowing: its width is final at once (no width or left transition: nothing beside
+   it is re-measured frame by frame); the sidebar layer is revealed / folded by a clip */
+.reveal {
+  transition: transform 460ms var(--ease-settle) !important;
+}
+
+/* [data-docked]: above main's .panel[data-docked] { animation: none } */
+.reveal[data-docked][data-reveal="opening"] {
+  animation: wsReveal 240ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.reveal[data-docked][data-reveal="closing"] {
+  animation: wsFold 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes wsReveal {
+  from {
+    clip-path: inset(0 calc(100% - 56px) 0 0 round 22px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 22px);
+  }
+}
+
+@keyframes wsFold {
+  from {
+    clip-path: inset(0 0 0 0 round 22px);
+  }
+  to {
+    clip-path: inset(0 calc(100% - 56px) 0 0 round 22px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal[data-docked][data-reveal] {
+    animation: none;
+  }
+}

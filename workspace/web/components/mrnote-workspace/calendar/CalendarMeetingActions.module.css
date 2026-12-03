@@ -1,0 +1,38 @@
+
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.action {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--console-accent, #0d9488) 24%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 9%, transparent);
+  color: var(--console-accent, #0d9488);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 15%, transparent);
+}
+
+.action:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.action:focus-visible {
+  outline: 2px solid var(--console-accent, #0d9488);
+  outline-offset: 2px;
+}

@@ -1,0 +1,111 @@
+# MRNote
+
+<p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
+
+<p align="center"><b>本物のオフィスエディターを備えた AI ワークスペース。ノートブック、文書、スプレッドシート、プレゼンテーション、PDF、コードに、キャンバス、データベース、カレンダー。AI があなたのファイルの中で一緒に作業します。</b></p>
+
+<p align="center"><a href="https://mr-note.com/ja"><b>▶ オンラインで試す</b></a> · <a href="https://mr-note.com/ja/office/download"><b>⬇ ダウンロード</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/ja/developers">🧑‍💻 開発者向け</a> · <a href="https://mr-note.com/ja/developers/embed">🧩 埋め込み</a> · <a href="https://mr-note.com/ja/developers/mcp">🤖 AI アプリ向け MCP</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 npm SDK</a></p>
+
+<p align="center"><a href="../LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a></p>
+
+<p align="center"><a href="https://mr-note.com/ja"><img src="../docs/media/mr-office-demo.webp" alt="MRNote：ノートブック、オフィスエディター、キャンバス、データベース、カレンダー。AI がファイルの中で作業します" width="100%"></a></p>
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="https://mr-note.com/ja"><img src="../docs/screenshots/docs.png" alt="文書" width="100%"></a><br><b>文書</b></td>
+<td align="center" width="50%"><a href="https://mr-note.com/ja"><img src="../docs/screenshots/sheets.png" alt="スプレッドシート" width="100%"></a><br><b>スプレッドシート</b></td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="https://mr-note.com/ja"><img src="../docs/screenshots/slides.png" alt="プレゼンテーション" width="100%"></a><br><b>プレゼンテーション</b></td>
+<td align="center" width="50%"><a href="https://mr-note.com/ja"><img src="../docs/screenshots/pdf.png" alt="PDF" width="100%"></a><br><b>PDF</b></td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="https://mr-note.com/ja"><img src="../docs/screenshots/code.png" alt="コード" width="100%"></a><br><b>コード</b></td>
+</tr>
+</table>
+
+MRNote は実際の仕事のための AI ワークスペースです。ノートブックには Word、Excel、PowerPoint、PDF のファイルと、メモ、キャンバス、データベース、カレンダーを一緒に置けます。どのページにも AI がいて、リアルタイムで共同編集できます。**MR Office は MRNote の一部になりました**。エディター、デスクトップアプリ、開発者プラットフォームはここで引き続き提供され、mroffice.ai は mr-note.com に移ります。このリポジトリでは、MRNote のエディターとワークスペースのフロントエンドのソースコードを公開しています。
+
+## MRNote でできること
+
+- **オフィスエディター** — 文書、スプレッドシート、プレゼンテーション、PDF、コード。本物の Word、Excel、PowerPoint ファイルを、Microsoft Office と同じレイアウトで開いて保存します。
+- **ノートブックとキャンバス** — ページ、ファイル、ウィンドウを無限キャンバスに配置。手書きインク、図形、付箋、SmartArt、埋め込みエディターに対応し、ノートブックを共有して一緒に編集できます。
+- **データベース** — 型付きプロパティを持つテーブル。表、ボード、カレンダー、タイムライン、ギャラリー、リストのビュー、フォーム、リレーション、オートメーション。
+- **カレンダー** — 予定、イベント、AI が覚えていることを一つのカレンダーに。
+- **ファイルの中で働く AI** — 変えたい部分を選択するか丸で囲み、望む結果を伝えるだけ。AI が段落、セル、数式、図形、スライドをその場で編集し、反映前に変更を見せ、どの変更も元に戻せます。回答にはグラフ、表、チェックリスト、その場で使える小さなツールも付きます。
+- **エージェントとメモリ** — ノートブックで複数ステップの作業をこなすエージェントと、大事な人、プロジェクト、決定を覚えておくメモリグラフ。AI が毎回ゼロから始めることはありません。
+
+**[MRNote を無料で試す →](https://mr-note.com/ja)** · [プランと料金](https://mr-note.com/ja/pricing)
+
+## AI エージェントに Office ファイルを編集させる（MCP）
+
+Claude、ChatGPT、Cursor、Codex、VS Code など、あらゆる MCP クライアントが MCP サーバーを通じて文書とスプレッドシートの作成、オープン、編集、読み戻し、画像化、書き出しを行えます（`create_document`、`open_document`、`update_document`、`get_document`、`render_page`、`export_document`。docx、xlsx、pptx、pdf、md、html、csv に書き出し）。あなたと AI は同じ文書を編集します。AI がまだ見ていない編集の上に重ねた更新は、内容を失わないよう拒否されます。
+
+```bash
+# Claude Code
+claude mcp add mroffice -- npx -y mroffice-mcp
+# Codex
+codex mcp add mroffice -- npx -y mroffice-mcp
+```
+
+インストール不要：ホスト版エンドポイント `https://mcp.mroffice.ai/mcp` に接続し、アカウントでサインインするだけです。MCP サーバーのソースは `apps/mcp` にあります。[MCP ガイド →](https://mr-note.com/ja/developers/mcp)
+
+## 開発者向け
+
+開発者向けの情報はすべて **[開発者向け](https://mr-note.com/ja/developers)** にあります。セルフサービスで、どのアカウントでもサインインしてすぐ始められます。
+
+- **エディターを自分の Web アプリに埋め込む** — サーバーが短時間有効なセッショントークンに署名し、ページがエディターを開きます。本物の .docx、.xlsx、.pptx、.pdf を、完全な数式エンジン、共同編集、すべての書き出し形式、オートメーション API とともに編集できます。Free プランですべて利用可能（localhost で月 1,000 セッション、自分のドメインで月 100、アプリは 2 つまで、カード不要）。Starter は月 29 米ドルで 5,000 セッション、Pro は月 149 米ドルで 40,000 セッション。ホスト型サービスなので、あなたのアプリに AGPL の義務は生じません。[埋め込みガイド](https://mr-note.com/ja/developers/embed) · [料金と上限](https://mr-note.com/ja/developers/pricing)
+- **ユーザーのアカウントでサインイン（OAuth 2.1）** — PKCE、クライアント ID メタデータドキュメント、動的登録に対応。[OAuth ガイド →](https://mr-note.com/ja/developers/oauth)
+- **npm** — 埋め込み SDK は `npm i mroffice-embed`。エディターの React コンポーネント：`mroffice-docs`、`mroffice-sheets`、`mroffice-slides`、`mroffice-pdf`、`mroffice-code` と `mroffice-core`。
+
+## このリポジトリに含まれるもの
+
+| 部分 | 場所 | 補足 |
+|---|---|---|
+| 5 つのエディターと共通コア | `packages/` | 文書、スプレッドシート、プレゼンテーション、PDF、コード。`apps/playground` でまとめて動きます |
+| ワークスペースのフロントエンド | `workspace/web` | ワークスペースのフロントエンドのソース：サイドバー、ライブラリ、キャンバス、データベース、カレンダー、AI パネル。 |
+| デスクトップシェル | `apps/desktop` | MRNote デスクトップアプリの Electron シェル |
+| MCP サーバー | `apps/mcp` | AI アプリ向け |
+
+## エディターを動かす
+
+**▶ [インストール不要でオンラインで試す](https://mr-note.com/ja)**
+
+```bash
+npm install
+npm run fonts     # Office フォントのオープンな代替フォント
+npm run build
+npm run preview   # http://localhost:5178
+```
+
+`npm run dev` は同じアドレスで開発サーバーを起動し、`npm run smoke` はビルドを確認します。各パッケージの README に機能と埋め込み方法があります。エディター単体では独自形式（.mrdoc、.mrsheet、.mrslides）、CSV、HTML、Markdown、PDF を開けます。Word、Excel、PowerPoint ファイル、数式の関数、PDF の編集をファイルに保存する機能は、デスクトップアプリの無料コンポーネントとホスト型の埋め込みで提供されます。
+
+## デスクトップアプリ
+
+[`apps/desktop`](../apps/desktop) は MRNote デスクトップアプリのシェルのソースです。Releases の無料コンポーネントを入れると、Word、Excel、PowerPoint、PDF をサインインと AI 付きで開けます。コンポーネントなしでは、オープンソースのエディターだけで動きます。`npm run build` の後に `npm run desktop`。**[デスクトップアプリを無料でダウンロード →](https://mr-note.com/ja/office/download)**
+
+## 構成
+
+```mermaid
+flowchart LR
+  subgraph OSS["オープンソース · AGPL-3.0"]
+    direction LR
+    core["@mrnote/core"] --> E["5 つのエディター<br/>文書 · スプレッドシート · プレゼンテーション · PDF · コード"]
+    E --> PG["apps/playground"]
+    E --> DS["apps/desktop"]
+    E --> WS["workspace/web<br/>ワークスペースのフロントエンド"]
+    MCP["apps/mcp"]
+  end
+  COMP["無料コンポーネント：Office ファイル · 数式エンジン · ページ分割 · PDF 書き換え"] -.-> DS
+  SVC["MRNote サービス：AI · エージェント · 共同編集 · アカウント"] -.-> WS
+```
+
+## ライセンス
+
+GNU Affero General Public License v3.0（LICENSE）でオープンソース化されており、NOTICE.md の追加条項があります。「MRNote」の表記と https://mr-note.com へのリンクを残してください。MRNote と MR Office の名称とロゴの権利は許諾されません。コントリビューションには CONTRIBUTING.md のコントリビューターライセンス契約への同意が必要です。商用ライセンスは support@mr-note.com へお問い合わせください。サードパーティのソフトウェアとデータは THIRD_PARTY_NOTICES.md に記載しています。
+
+## もっと詳しく
+
+Web サイト：**https://mr-note.com** · ご質問とフィードバック：support@mr-note.com
+
+<p align="center">MRNote が役に立ったら、GitHub で ⭐ をお願いします。ほかの人が見つけやすくなります。</p>

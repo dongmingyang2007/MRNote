@@ -1,0 +1,184 @@
+
+
+.frame {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: 5px 0 8px;
+}
+
+.field,
+.bar {
+  display: flex;
+  height: 30px;
+  flex: none;
+  align-items: center;
+  border-radius: 9px;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.field {
+  margin-right: 68px;
+  padding-left: 32px;
+  border: 1px solid color-mix(in srgb, var(--console-text-primary) 9%, transparent);
+}
+
+.bar {
+  margin-top: 7px;
+  background: color-mix(in srgb, var(--console-text-primary) 5%, transparent);
+  font-size: 12px;
+}
+
+.bar > span {
+  flex: 1;
+  text-align: center;
+}
+
+.list {
+  position: relative;
+  flex: none;
+}
+
+/* every row */
+.list > * {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 6px;
+  border-radius: 8px;
+  color: var(--console-text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  outline: none;
+}
+
+.list > :hover,
+.list > :focus-visible {
+  background: color-mix(in srgb, var(--console-text-primary) 5%, transparent);
+}
+
+/* held until the full sidebar is in: a light press, so a click is never lost to the eye */
+.list [data-pressed] {
+  background: color-mix(in srgb, var(--console-accent) 14%, transparent);
+}
+
+.kh {
+  color: var(--console-text-muted, #6b7280);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: default;
+}
+
+.list > [data-current] {
+  background: color-mix(in srgb, var(--console-accent) 12%, transparent);
+  color: var(--console-accent-strong);
+  font-weight: 600;
+}
+
+.words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slot {
+  width: 34px;
+  flex: none;
+}
+
+
+.list > [data-snapshot-row="p"] {
+  gap: 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 21px;
+}
+
+/* the rail's paper with its format's corner (--k), until the page's picture comes: the 34 px miniature's sheet */
+.paper {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+
+.paper::before,
+.paper::after {
+  position: absolute;
+  content: "";
+}
+
+.paper::before {
+  top: 3px;
+  left: 6px;
+  width: 22px;
+  height: 28px;
+  border: 0.5px solid rgba(15, 23, 42, 0.18);
+  border-radius: 3px;
+  background: #ffffff;
+}
+
+.paper::after {
+  right: 0;
+  bottom: 0;
+  width: 13px;
+  height: 13px;
+  border-radius: 6.5px;
+  background: var(--k);
+}
+
+.dot,
+.acts {
+  margin-left: auto;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--console-accent);
+}
+
+.acts {
+  display: none;
+}
+
+.list > :hover > .acts {
+  display: flex;
+}
+
+.acts > * {
+  width: 22px;
+  text-align: center;
+  border-radius: 6px;
+  color: var(--console-text-secondary);
+}
+
+
+.reload {
+  margin: 8px 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.12));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.reload:hover { background: rgba(0, 0, 0, 0.04); }

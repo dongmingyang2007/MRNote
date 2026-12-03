@@ -1,0 +1,116 @@
+
+.dialog {
+  max-width: 520px;
+}
+
+.loading {
+  height: 120px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--console-topbar) 40%, transparent);
+}
+
+.note,
+.muted {
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.75rem;
+}
+
+.totals {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 0.8125rem;
+}
+
+.totals strong {
+  margin-inline-end: 4px;
+  font-size: 1.25rem;
+}
+
+.chart {
+  display: flex;
+  height: 96px;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--console-border-subtle);
+}
+
+.bar {
+  flex: 1;
+  min-width: 4px;
+  border-radius: 3px 3px 0 0;
+  background: var(--console-accent, #0d9488);
+}
+
+.bar[data-empty] {
+  background: color-mix(in srgb, var(--console-text-primary) 10%, transparent);
+}
+
+.heading {
+  margin: 10px 0 2px;
+  color: var(--console-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.people li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--console-border-subtle);
+  font-size: 13px;
+}
+
+.switchRow > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.switchRow input {
+  accent-color: var(--console-accent, #0d9488);
+}
+
+.spanButton {
+  padding: 6px 12px;
+  border: 1px solid var(--console-border, rgba(15, 42, 45, 0.12));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.spanButton:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 6%, transparent);
+}
+
+/* the 「谁可以加入」 rows inside the share panel's card: the card draws the frame, the first row no rule above it */
+.shareRows {
+  padding: 2px 14px 12px;
+}
+
+.shareRows > .switchRow:first-child {
+  border-top: 0;
+}

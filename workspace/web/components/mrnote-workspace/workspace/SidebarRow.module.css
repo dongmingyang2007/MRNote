@@ -1,0 +1,111 @@
+/*
+   18 px MR icon (sidebar tile or page artwork), 8 px to the label, 8 px in. The page tree's rows (WorkspaceTree.module.css) keep the
+   same measures, so every level lines up. MR Office's tokens only. */
+
+.row {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  text-align: start;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 5%, transparent);
+}
+
+.row:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--console-accent) 70%, transparent);
+  outline-offset: -2px;
+}
+
+.row[data-active] {
+  background: color-mix(in srgb, var(--console-accent) 12%, transparent);
+  color: var(--console-accent-strong);
+  font-weight: 600;
+}
+
+/* the 18 px icon centred in the 34 px slot a page row's thumbnail takes: every label starts at one x */
+.icon {
+  display: inline-flex;
+  width: 34px;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--console-text-secondary);
+}
+
+.row[data-active] .icon {
+  color: var(--console-accent-strong);
+}
+
+.label {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trailing {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+  color: var(--console-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* a section's or group's heading: the same small label everywhere */
+.heading {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 0 4px 0 8px;
+  color: var(--console-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.group + .group {
+  margin-top: 12px;
+}
+
+.group {
+  display: block;
+}
+
+/* a quiet note in a list (nothing yet, failed): the row's measures, muted */
+.note {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  padding: 0 8px;
+  color: var(--console-text-muted);
+  font-size: 12px;
+}
+
+/* MR's page artwork at the row's icon size */
+.art {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+

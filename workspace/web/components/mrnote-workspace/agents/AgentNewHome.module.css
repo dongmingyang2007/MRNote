@@ -1,0 +1,210 @@
+
+
+.home {
+  --agent-raised: linear-gradient(var(--console-card, #fff), var(--console-card, #fff)), var(--bg-base, #fff);
+  --agent-line: var(--console-border-subtle, rgb(0 0 0 / 8%));
+  --agent-ink: var(--console-text-primary, #1d1d1f);
+  --agent-muted: var(--console-text-secondary, #6e6e73);
+  --agent-accent: var(--console-accent-strong, var(--console-accent, #0f766e));
+  --agent-tint: color-mix(in srgb, var(--agent-accent) 10%, transparent);
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  container-type: inline-size;
+  color: var(--agent-ink);
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: min(940px, 100%);
+  margin: 0 auto;
+  padding: clamp(24px, 5vh, 48px) 28px 40px;
+  animation: rise 260ms var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.headArt {
+  flex: none;
+  width: 52px;
+  height: 52px;
+}
+
+.question {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.lead {
+  margin: 3px 0 0;
+  color: var(--agent-muted);
+  font-size: 13px;
+}
+
+.composer.composer {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.input {
+  min-height: 64px;
+  max-height: 220px;
+  resize: none;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* the Office section heading: a small label, a hairline to the edge */
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--agent-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sectionHead::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--agent-line);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.template {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-height: 136px;
+  overflow: hidden;
+  padding: 12px 12px 13px;
+  border: 1px solid var(--agent-line);
+  border-radius: 14px;
+  background: var(--agent-raised);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  animation: rise 240ms var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  transition: transform var(--motion-fast, 150ms) var(--ease-out-v2, ease), box-shadow var(--motion-fast, 150ms) ease, border-color var(--motion-fast, 150ms) ease;
+}
+
+.template:hover,
+.template:focus-visible {
+  border-color: color-mix(in srgb, var(--agent-accent) 45%, var(--agent-line));
+  box-shadow: 0 0 0 3px var(--agent-tint), 0 10px 24px color-mix(in srgb, var(--agent-ink) 8%, transparent);
+  transform: translateY(-2px);
+  outline: none;
+}
+
+.template:active {
+  transform: translateY(0);
+}
+
+.art {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 4px;
+}
+
+
+.scene {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  aspect-ratio: 2 / 1;
+  margin: -12px -12px 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--agent-accent) 7%, var(--console-card, #fff));
+  border-bottom: 1px solid var(--agent-line);
+}
+
+.template b {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.template > span:not(.scene) {
+  color: var(--agent-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+
+.template:focus-visible {
+  outline: 2px solid var(--agent-accent);
+  outline-offset: 2px;
+}
+
+.blank {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--console-card, #fff) 60%, transparent);
+}
+
+@container (max-width: 760px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .column {
+    padding: 20px 16px 32px;
+  }
+}
+
+@container (max-width: 480px) {
+  .grid {
+    gap: 8px;
+  }
+
+  .template {
+    min-height: 0;
+  }
+
+  .question {
+    font-size: 19px;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .column,
+  .template {
+    animation: none;
+  }
+
+  .template {
+    transition: none;
+  }
+}

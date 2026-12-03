@@ -1,0 +1,84 @@
+/* A one-time feature hint (FeatureHint.tsx): a ring round the control that lets clicks through, and a card above it. */
+.ring {
+  position: fixed;
+  z-index: 3200;
+  border-radius: 10px;
+  border: 2px solid var(--console-accent, #0d9488);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--console-accent, #0d9488) 22%, transparent);
+  pointer-events: none;
+  animation: hintPulse 1.6s ease-in-out infinite;
+}
+
+.card {
+  position: fixed;
+  z-index: 3201;
+  padding: 12px 14px 10px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--console-accent, #0d9488) 18%, rgba(118, 118, 128, 0.2));
+  background: var(--console-surface, #ffffff);
+  color: var(--console-text, #1f2328);
+  box-shadow: 0 14px 34px -12px rgba(24, 24, 27, 0.28);
+  font-size: 13px;
+  line-height: 1.45;
+  animation: hintIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.body {
+  margin: 4px 0 0;
+  color: var(--console-text-muted, #5f6b6a);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.ok {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--console-accent, #0d9488);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ok:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--console-accent, #0d9488) 60%, #ffffff);
+  outline-offset: 2px;
+}
+
+/* the arrow under the card, pointing at the control */
+.arrow {
+  position: absolute;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: var(--console-surface, #ffffff);
+  border-right: 1px solid color-mix(in srgb, var(--console-accent, #0d9488) 18%, rgba(118, 118, 128, 0.2));
+  border-bottom: 1px solid color-mix(in srgb, var(--console-accent, #0d9488) 18%, rgba(118, 118, 128, 0.2));
+  transform: rotate(45deg);
+}
+
+@keyframes hintPulse {
+  0%, 100% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--console-accent, #0d9488) 22%, transparent); }
+  50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--console-accent, #0d9488) 8%, transparent); }
+}
+
+@keyframes hintIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring, .card { animation: none; }
+}

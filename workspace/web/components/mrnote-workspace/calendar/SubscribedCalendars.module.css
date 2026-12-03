@@ -1,0 +1,173 @@
+
+
+.section {
+  margin-top: 18px;
+}
+
+.row {
+  position: relative;
+}
+
+.toggle {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  padding-inline-end: 34px;
+}
+
+.check {
+  color: #fff;
+}
+
+.name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  color: var(--console-text-muted, #71827f);
+}
+
+.warn {
+  color: #c2410c;
+}
+
+.more {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 6px;
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-muted, #71827f);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    opacity 120ms ease,
+    background 150ms ease;
+}
+
+.row:hover .more,
+.row:focus-within .more,
+.more[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.more:hover,
+.more:focus-visible {
+  background: color-mix(in srgb, var(--console-accent) 10%, transparent);
+  color: var(--console-text-primary, #173a35);
+}
+
+.add {
+  grid-template-columns: 18px minmax(0, 1fr);
+  color: var(--console-text-muted, #71827f);
+}
+
+.addIcon {
+  display: inline-flex;
+  width: 15px;
+  height: 15px;
+  align-items: center;
+  justify-content: center;
+}
+
+.notice {
+  margin: 4px 9px 0;
+  color: var(--console-text-muted, #71827f);
+  font-size: 11px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+}
+
+.dialog {
+  width: min(520px, calc(100vw - 56px));
+}
+
+.small {
+  width: min(420px, calc(100vw - 56px));
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 22px 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--console-text-secondary, #4e6864);
+}
+
+.field input,
+.field select {
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--calendar-grid, #d8e2df) 90%, transparent);
+  border-radius: 10px;
+  background: var(--console-bg-raised, #fff);
+  color: var(--console-text-primary, #173a35);
+  font: inherit;
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--console-accent) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatchButton {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  cursor: pointer;
+  transition: transform 110ms ease;
+}
+
+.swatchButton:active {
+  transform: scale(0.92);
+}
+
+.swatchButton[aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--console-bg-raised, #fff), 0 0 0 4px currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more,
+  .swatchButton {
+    transition: none;
+  }
+}

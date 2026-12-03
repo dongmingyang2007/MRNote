@@ -1,0 +1,356 @@
+
+
+.tree {
+  display: block;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  
+  height: 50px;
+  align-items: center;
+  gap: 12px;
+  padding-inline-end: 6px;
+  border-radius: 9px;
+  color: var(--console-text-primary);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 21px;
+  cursor: pointer;
+  user-select: none;
+  /* thousands of rows: only those on screen are laid out and painted */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 50px;
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 5%, transparent);
+}
+
+
+.row[data-enter="change"] {
+  overflow: hidden;
+  animation: rowUnfold var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
+}
+
+.row[data-enter="appear"] {
+  animation: rowAppear var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
+}
+
+.row[data-leaving] {
+  overflow: hidden;
+  pointer-events: none;
+  animation: rowFold var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)) both;
+}
+
+@keyframes rowUnfold {
+  from {
+    height: 0;
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes rowAppear {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes rowFold {
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+/* the page in front (the focused window or tab) */
+.row[data-current] {
+  background: color-mix(in srgb, var(--console-accent) 12%, transparent);
+  color: var(--console-accent-strong);
+  font-weight: 600;
+}
+
+.row:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--console-accent) 70%, transparent);
+  outline-offset: -2px;
+}
+
+.row[data-pending] {
+  opacity: 0.6;
+}
+
+/* drop indicators: a line before / after at the depth the page will take, the row itself to nest */
+.row[data-drop="inside"] {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--console-accent, #0d9488) 45%, transparent);
+}
+
+.row[data-drop="before"]::before,
+.row[data-drop="after"]::after {
+  position: absolute;
+  right: 4px;
+  left: var(--drop-indent, 8px);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--console-accent, #0d9488);
+  content: "";
+  pointer-events: none;
+}
+
+.row[data-drop="before"]::before {
+  top: -1px;
+}
+
+.row[data-drop="after"]::after {
+  bottom: -1px;
+}
+
+/* the Recent rows' 34 x 34 picture: the page's miniature (or its format artwork) with its badge; under the
+   pointer, a page with children shows its expand arrow in the picture's place */
+.lead {
+  position: relative;
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+
+.icon {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  /* the miniature's card and badge carry z-index 1 / 2 (DockThumbnail): kept inside the picture, so
+     the expand arrow above it is reachable */
+  isolation: isolate;
+}
+
+/* the rail's miniature at the row's size (DockThumbnail reads --dock-box / --dock-badge) */
+.thumb {
+  --dock-box: 34px;
+  --dock-badge: 13px;
+}
+
+/* the rail's placeholder (the format artwork) until a picture exists */
+.art {
+  display: block;
+  width: 23px;
+  height: 28px;
+}
+
+
+.toggle {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--console-text-secondary, var(--console-text-primary));
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1));
+}
+
+.toggle:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 7%, transparent);
+  color: var(--console-text-primary);
+}
+
+.lead[data-has-children] .icon {
+  transition: opacity var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1));
+}
+
+
+.row:hover .toggle,
+.row:focus-visible .toggle,
+.lead:has(.toggle:focus-visible) .toggle {
+  opacity: 1;
+  transition: opacity var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.row:hover .lead[data-has-children] .icon,
+.row:focus-visible .lead[data-has-children] .icon,
+.lead[data-has-children]:has(.toggle:focus-visible) .icon {
+  opacity: 0;
+  transition: opacity var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+/* a chosen icon (one of MR's pictures, or an uploaded one) */
+.chosen {
+  display: block;
+  width: 28px;
+  height: 28px;
+}
+
+.emoji {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.title {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rename {
+  min-width: 0;
+  flex: 1;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--console-accent, #0d9488);
+  border-radius: 6px;
+  background: var(--glass-float-bg, #ffffff);
+  color: var(--console-text-primary);
+  font: inherit;
+}
+
+/* a page open in a window or tab: a small accent dot, as its thumbnail stands on the rail */
+
+
+.actions {
+  display: none;
+  flex: none;
+  gap: 2px;
+  opacity: 0;
+  transition:
+    opacity var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)),
+    display var(--menu-exit, 110ms) allow-discrete;
+}
+
+.row:hover .actions,
+.row:focus-visible .actions,
+.row:has(.action:focus-visible) .actions,
+.row[data-menu-open] .actions {
+  display: inline-flex;
+  opacity: 1;
+  transition:
+    opacity var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    display var(--menu-enter, 150ms) allow-discrete;
+}
+
+@starting-style {
+  .row:hover .actions,
+  .row:focus-visible .actions,
+  .row:has(.action:focus-visible) .actions,
+  .row[data-menu-open] .actions {
+    opacity: 0;
+  }
+}
+
+.action {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--console-text-secondary);
+  cursor: pointer;
+}
+
+.action:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 8%, transparent);
+  color: var(--console-text-primary);
+}
+
+
+.trail {
+  display: grid;
+  flex: none;
+  align-items: center;
+  justify-items: end;
+}
+
+.trail > * {
+  grid-area: 1 / 1;
+}
+
+.readers {
+  display: inline-flex;
+  align-items: center;
+  padding-inline-end: 2px;
+  transition:
+    opacity var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)),
+    transform var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1));
+}
+
+.reader {
+  box-shadow: 0 0 0 1.5px var(--glass-float-bg, #ffffff);
+}
+
+.reader + .reader {
+  margin-inline-start: -5px;
+}
+
+.readersMore {
+  margin-inline-start: 3px;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.trail .actions {
+  display: inline-flex;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-4px);
+  transition:
+    opacity var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)),
+    transform var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1));
+}
+
+.row:hover .trail .readers,
+.row:focus-visible .trail .readers,
+.row:has(.action:focus-visible) .trail .readers,
+.row[data-menu-open] .trail .readers {
+  opacity: 0;
+  transform: translateX(10px);
+  pointer-events: none;
+}
+
+.row:hover .trail .actions,
+.row:focus-visible .trail .actions,
+.row:has(.action:focus-visible) .trail .actions,
+.row[data-menu-open] .trail .actions {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition:
+    opacity var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .readers,
+  .actions,
+  .trail .actions {
+    transition: none;
+  }
+
+  .row[data-enter],
+  .row[data-leaving] {
+    animation: none;
+  }
+
+  .toggle,
+  .lead[data-has-children] .icon {
+    transition: none !important;
+  }
+}

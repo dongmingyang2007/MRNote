@@ -1,0 +1,67 @@
+
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 6px 8px;
+}
+
+.monthHead {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 3px;
+}
+
+.monthHead strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--console-text-primary);
+  font-size: 12.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.monthHead button {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--console-text-muted, #6b7280);
+  cursor: pointer;
+}
+
+.monthHead button:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 6%, transparent);
+  color: var(--console-text-primary);
+}
+
+.month {
+  padding: 0 2px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.list h3 {
+  margin: 8px 0 2px 4px;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* the calendar's rows are 39 px tall for its own sidebar; the workspace sidebar's rows are tighter */
+.list > button {
+  min-height: 32px;
+}

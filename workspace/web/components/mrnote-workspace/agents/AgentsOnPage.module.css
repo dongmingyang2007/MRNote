@@ -1,0 +1,63 @@
+/* B29: the agents of a page, a group of the page's share sheet (its rows' rhythm, the sheet's tokens) */
+.group {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
+}
+
+.heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, inherit);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+
+.icon {
+  width: 28px;
+  height: 28px;
+}
+
+.copy {
+  display: grid;
+  min-width: 0;
+}
+
+.copy strong,
+.copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copy small {
+  color: var(--text-secondary, inherit);
+}
+
+.remove {
+  border: 0;
+  background: transparent;
+  color: var(--danger, #c62828);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.remove:hover:not(:disabled) {
+  background: var(--surface-hover, rgba(0, 0, 0, 0.05));
+}
+
+.remove:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

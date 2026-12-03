@@ -1,0 +1,24 @@
+/* ⌘K's AI answer: the AI panel's transcript in a glass card at the top of the results, its height kept to the
+   answer (no empty panel), "continue in the AI panel" at its foot. */
+.quickAnswer {
+  composes: panel from "../../console/glass/GlassPanel.module.css";
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  max-height: min(420px, 55vh);
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.transcript {
+  flex: 1 1 auto;
+  min-height: 0;
+  background: transparent;
+}
+
+.foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 12px 10px;
+}

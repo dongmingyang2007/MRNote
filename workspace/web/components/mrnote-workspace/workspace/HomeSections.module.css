@@ -1,0 +1,169 @@
+
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+  margin: 18px 0 6px;
+}
+
+.card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px 10px;
+  border: 1px solid var(--console-border-subtle);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--console-card, #ffffff) 62%, transparent);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 4px;
+  padding: 0 9px;
+  color: var(--console-text-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.more {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--console-accent, #0d9488);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.loading {
+  height: 34px;
+  margin: 0 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--console-topbar) 40%, transparent);
+}
+
+.note {
+  margin: 4px 9px;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.8125rem;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 9px;
+  border-radius: 10px;
+}
+
+.task:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 6%, transparent);
+}
+
+.check {
+  flex: none;
+  accent-color: var(--console-accent, #0d9488);
+}
+
+.taskBody {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--console-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.taskTitle,
+.taskWhere {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskTitle {
+  font-size: 13px;
+}
+
+.taskWhere {
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.6875rem;
+}
+
+.status,
+.due {
+  flex: none;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.6875rem;
+}
+
+.due[data-overdue] {
+  color: var(--console-danger, #dc2626);
+}
+
+/* "My tasks" of every workspace (the sidebar's 我的任务): the card takes the row, grouped by due date */
+.row[data-tasks-expanded] {
+  grid-template-columns: 1fr;
+}
+
+.row[data-tasks-expanded] > [data-testid="office-home-my-tasks"] {
+  order: -1;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+}
+
+.groupHeading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 9px 2px;
+  color: var(--console-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.groupHeading[data-overdue] {
+  color: var(--error, #dc2626);
+}
+
+.count {
+  color: var(--console-text-muted, #6b7280);
+  font-weight: 500;
+}
+
+.undoNote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 9px 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 10%, transparent);
+  color: var(--console-text-primary);
+  font-size: 0.75rem;
+}

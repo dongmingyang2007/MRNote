@@ -1,0 +1,449 @@
+/* The workspace inbox's side panel (InboxSidePanel.tsx): the sidebar card's material and corners, a
+   second column at its right edge, over the canvas (pinned: the canvas keeps clear of it). */
+
+.panel {
+  --inbox-edge: color-mix(in srgb, var(--console-accent, #0d9488) 8%, rgba(118, 118, 128, 0.12));
+  --inbox-fill: color-mix(in srgb, var(--console-topbar, #ffffff) 86%, transparent);
+  --inbox-drop: 0 18px 48px color-mix(in srgb, var(--console-shadow-ink, #062b28) 12%, transparent);
+
+  position: fixed;
+  z-index: 41;
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--inbox-edge);
+  border-radius: 22px;
+  background: var(--inbox-fill);
+  -webkit-backdrop-filter: var(--glass-pane-blur, blur(18px) saturate(1.4));
+  backdrop-filter: var(--glass-pane-blur, blur(18px) saturate(1.4));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    var(--inbox-drop);
+  color: var(--console-text-primary);
+  /* the shared menu motion's curves (styles/office-motion.css office-menu-in / -out), a little longer,
+     sliding out of the sidebar */
+  animation: inboxIn 200ms var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.panel[data-state="closed"] {
+  animation: inboxOut 160ms var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)) both;
+  pointer-events: none;
+}
+
+.panel[data-narrow] {
+  z-index: 42;
+}
+
+@keyframes inboxIn {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes inboxOut {
+  to {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .panel[data-state="closed"] {
+    animation: none;
+  }
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px 6px 18px;
+}
+
+.title {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headActions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.iconButton {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-secondary);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.iconButton:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 7%, transparent);
+  color: var(--console-text-primary);
+}
+
+.iconButton[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 14%, transparent);
+  color: var(--console-accent, #0d9488);
+}
+
+.filters {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 14px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--console-text-primary) 7%, transparent);
+}
+
+.filter {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--console-text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.filter:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 6%, transparent);
+}
+
+.filter[aria-selected="true"] {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 14%, transparent);
+  color: var(--console-accent, #0d9488);
+  font-weight: 600;
+}
+
+.markAll {
+  margin-inline-start: auto;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--console-accent, #0d9488);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.list {
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 4px 8px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.loading {
+  height: 64px;
+  margin: 12px 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--console-text-primary) 5%, transparent);
+}
+
+.group + .group {
+  margin-top: 6px;
+}
+
+.groupHead {
+  margin: 10px 10px 4px;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  position: relative;
+  border-radius: 12px;
+}
+
+.item:hover,
+.item:focus-within {
+  background: color-mix(in srgb, var(--console-text-primary) 5%, transparent);
+}
+
+.itemOpen {
+  display: grid;
+  width: 100%;
+  align-items: start;
+  padding: 10px 10px 10px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  gap: 10px;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+
+/* an unread item: a dot at its left, its words a little stronger */
+.item[data-unread]::before {
+  position: absolute;
+  top: 22px;
+  left: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--console-accent, #0d9488);
+  content: "";
+}
+
+.avatar {
+  display: inline-flex;
+}
+
+.itemText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.itemPage {
+  overflow: hidden;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemLine {
+  color: var(--console-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.item[data-unread] .itemLine {
+  color: var(--console-text-primary);
+  font-weight: 560;
+}
+
+.itemExcerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.75rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.itemWhen {
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
+/* under the pointer, the time gives way to read / unread and archive */
+.itemActions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--inbox-fill);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--console-shadow-ink, #062b28) 10%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.item:hover .itemActions,
+.item:focus-within .itemActions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.item:hover .itemWhen,
+.item:focus-within .itemWhen {
+  visibility: hidden;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 56px 24px;
+  color: var(--console-text-secondary);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.empty p {
+  margin: 0;
+}
+
+.emptyMark {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 14%, transparent);
+  color: var(--console-accent, #0d9488);
+}
+
+/* the right edge: drag to widen */
+.edge {
+  position: absolute;
+  top: 16px;
+  right: -3px;
+  bottom: 16px;
+  width: 8px;
+  cursor: col-resize;
+}
+
+.edge:hover {
+  background: linear-gradient(90deg, transparent 3px, color-mix(in srgb, var(--console-accent, #0d9488) 40%, transparent) 3px, color-mix(in srgb, var(--console-accent, #0d9488) 40%, transparent) 5px, transparent 5px);
+}
+
+
+.filtersMeasure {
+  position: absolute;
+  top: 0;
+  left: 14px;
+  display: inline-flex;
+  gap: 4px;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.filter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.moreWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.moreMenu {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  min-width: 160px;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--inbox-edge);
+  border-radius: 12px;
+  background: var(--glass-float-bg, #ffffff);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  animation: moreIn var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.moreMenu[data-state="closed"] {
+  animation: moreOut var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)) both;
+  pointer-events: none;
+}
+
+@keyframes moreIn {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes moreOut {
+  to {
+    opacity: 0;
+    transform: translateY(-1px);
+  }
+}
+
+.moreItem {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  cursor: pointer;
+}
+
+.moreItem:hover,
+.moreItem:focus-visible {
+  background: color-mix(in srgb, var(--console-text-primary) 7%, transparent);
+  outline: none;
+}
+
+.moreItem[aria-checked="true"] {
+  color: var(--console-accent, #0d9488);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moreMenu,
+  .moreMenu[data-state="closed"] {
+    animation: none;
+  }
+}
+
+/* The calendar bell's notices (CalendarInboxNotifications): the inbox's head and rows in the calendar's popover
+   frame; the list scrolls inside it. An event's glyph takes the avatar's place. */
+.calendarNotices {
+  display: flex;
+  min-height: 0;
+  max-height: inherit;
+  flex-direction: column;
+}
+
+.calendarNotices .empty {
+  padding: 32px 20px;
+}
+
+.calendarGlyph {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 12%, transparent);
+  color: var(--console-accent, #0d9488);
+}

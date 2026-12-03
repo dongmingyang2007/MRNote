@@ -1,0 +1,78 @@
+/* A sidebar section's body in motion (SectionDisclosure.tsx): the menus' pair of curves and lengths
+   (--menu-enter 150 ms on --enter-ease, --menu-exit 110 ms on --exit-ease; styles/office-motion.css). */
+.disclosure {
+  display: grid;
+  
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+}
+
+.inner {
+  min-width: 0;
+  min-height: 0;
+}
+
+.disclosure[data-motion="open"] {
+  animation: disclosureOpen var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.disclosure[data-motion="open"] > .inner {
+  overflow: hidden;
+  animation: disclosureContentIn var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.disclosure[data-motion="closed"] {
+  animation: disclosureClose var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)) both;
+  pointer-events: none;
+}
+
+.disclosure[data-motion="closed"] > .inner {
+  overflow: hidden;
+  animation: disclosureContentOut var(--menu-exit, 110ms) var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)) both;
+}
+
+@keyframes disclosureOpen {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+
+@keyframes disclosureClose {
+  to {
+    grid-template-rows: 0fr;
+  }
+}
+
+@keyframes disclosureContentIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes disclosureContentOut {
+  to {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+.chevron {
+  display: inline-flex;
+  transition: transform var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure[data-motion],
+  .disclosure[data-motion] > .inner {
+    animation: none;
+  }
+
+  .chevron {
+    transition: none;
+  }
+}

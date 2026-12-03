@@ -1,0 +1,281 @@
+
+
+.dialog {
+  max-width: 640px;
+}
+
+.loading {
+  height: 34px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--console-topbar) 40%, transparent);
+}
+
+.note {
+  margin: 4px 0;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.8125rem;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+}
+
+.item:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 6%, transparent);
+}
+
+.toggle input {
+  accent-color: var(--console-accent, #0d9488);
+}
+
+.text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.muted {
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.75rem;
+}
+
+.error {
+  color: var(--error, #dc2626);
+  font-size: 0.75rem;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--console-border-subtle);
+  border-radius: 12px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.row > span {
+  min-width: 72px;
+  color: var(--console-text-secondary);
+}
+
+.input {
+  min-width: 0;
+  flex: 1;
+  height: 32px;
+  /* in a column the flex basis would let a text field shrink to its text: every field keeps the shared height */
+  min-height: var(--fc-field-height, 32px);
+  padding: 0 8px;
+  border: 1px solid var(--console-border, rgba(15, 42, 45, 0.12));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.textButton {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-accent, #0d9488);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.primary {
+  align-self: flex-start;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--console-accent, #0d9488);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+}
+
+.heading {
+  margin: 10px 0 0;
+  color: var(--console-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--console-border-subtle);
+  border-radius: 10px;
+}
+
+.card > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* "Only when": the database's condition rows (their fields read the database tokens) at the form's own size -- they
+   inherited the dialog's 16px and drew borderless before, larger than every other row of the form */
+.conditions {
+  font-size: 13px;
+}
+
+.conditions > span {
+  color: var(--console-text-secondary);
+}
+
+.inline {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.insert {
+  width: 52px;
+  height: 32px;
+  border: 1px solid var(--console-border, rgba(15, 42, 45, 0.12));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-secondary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.iconText {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.iconText:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 8%, transparent);
+}
+
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rowTools {
+  display: flex;
+  flex: none;
+  gap: 0;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.item:hover .rowTools,
+.item:focus-within .rowTools {
+  opacity: 1;
+}
+
+.runs {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item[data-paused] {
+  background: color-mix(in srgb, var(--error, #dc2626) 6%, transparent);
+}
+
+
+.card[data-attention] {
+  border-color: var(--error, #dc2626);
+}
+
+
+.runNote {
+  animation: runNoteIn 180ms ease-out;
+}
+
+@keyframes runNoteIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .runNote { animation: none; }
+}
+
+/* DESIGN-13 3.2 A3: a "Run spreadsheet commands" step's list, typed as JSON */
+.commandsInput {
+  height: auto;
+  min-height: 88px;
+  padding: 6px 8px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+}

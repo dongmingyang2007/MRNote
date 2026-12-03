@@ -1,0 +1,342 @@
+
+
+.layer {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+  background: rgba(15, 23, 42, 0.14);
+}
+
+.dialog {
+  display: flex;
+  width: min(460px, calc(100vw - 32px));
+  max-height: 66vh;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--glass-float-border, rgba(15, 23, 42, 0.1));
+  border-radius: 14px;
+  background: var(--glass-float-bg, #ffffff);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(18px);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 4px 14px;
+  color: var(--console-text-primary);
+  font-size: 0.875rem;
+}
+
+.close,
+.iconButton {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-secondary);
+  cursor: pointer;
+}
+
+.close:hover,
+.iconButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--console-topbar) 70%, transparent);
+  color: var(--console-text-primary);
+}
+
+.iconButton[data-danger]:hover:not(:disabled) {
+  color: var(--error, #dc2626);
+}
+
+.iconButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 10px;
+  padding: 0 10px;
+  height: 34px;
+  border: 1px solid var(--console-border, rgba(15, 42, 45, 0.12));
+  border-radius: 8px;
+  color: var(--console-text-muted, #6b7280);
+}
+
+.field input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--console-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.list {
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 6px 8px;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--console-text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.item:hover,
+.item:focus-visible {
+  background: color-mix(in srgb, var(--console-text-primary) 6%, transparent);
+}
+
+.itemArt {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.itemTitle {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trashRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+}
+
+.trashRow:hover {
+  background: color-mix(in srgb, var(--console-text-primary) 6%, transparent);
+}
+
+.trashText {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  font-size: 13px;
+}
+
+.trashWhere {
+  overflow: hidden;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loading {
+  height: 34px;
+  margin: 4px 14px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--console-topbar) 40%, transparent);
+}
+
+.dialog[data-previewing] {
+  width: min(760px, calc(100vw - 32px));
+  max-height: 82vh;
+}
+
+.preview {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.previewHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.textLink {
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--console-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.textLink:hover {
+  background: color-mix(in srgb, var(--console-topbar) 70%, transparent);
+  color: var(--console-text-primary);
+}
+
+.trashBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--error, #dc2626) 10%, transparent);
+  color: var(--console-text-primary);
+  font-size: 12.5px;
+}
+
+.trashBannerActions {
+  display: flex;
+  gap: 6px;
+}
+
+.bannerButton {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--console-border, rgba(15, 42, 45, 0.16));
+  border-radius: 6px;
+  background: var(--glass-float-bg, #ffffff);
+  color: var(--console-text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bannerButton[data-danger] {
+  color: var(--error, #dc2626);
+}
+
+.bannerButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.previewFrame {
+  min-height: 320px;
+  flex: 1;
+  border: 1px solid var(--console-border-subtle, rgba(15, 23, 42, 0.08));
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.trashOpen {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.trashOpen:hover .itemTitle {
+  text-decoration: underline;
+}
+
+.trashFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 14px 6px;
+}
+
+.trashChip {
+  max-width: 200px;
+  padding: 3px 9px;
+  border: 1px solid var(--console-border, rgba(15, 42, 45, 0.12));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--console-text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.note {
+  margin: 6px 14px 12px;
+  color: var(--console-text-muted, #6b7280);
+  font-size: 0.8125rem;
+}
+
+
+.layer[data-state="open"] {
+  animation: scrimIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.layer[data-state="closed"] {
+  animation: scrimOut 160ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+.dialog[data-state="open"] {
+  animation: cardIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dialog[data-state="closed"] {
+  animation: cardOut 160ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes scrimIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scrimOut {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: scale(0.965);
+  }
+}
+
+@keyframes cardOut {
+  to {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer[data-state],
+  .dialog[data-state] {
+    animation: none;
+  }
+}

@@ -1,0 +1,1849 @@
+
+.board {
+  position: absolute;
+  left: 0;
+  top: 0;
+  /* the drawn width over 1000 is the canvas zoom (WhiteboardLayer MEASURE) */
+  width: 1000px;
+  height: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  pointer-events: auto;
+  contain: layout style;
+  user-select: none;
+  touch-action: none;
+  cursor: default;
+}
+
+
+.item[data-selected] {
+  outline: 1.5px solid var(--console-accent, #0d9488);
+  outline-offset: 0;
+}
+
+.item_sticky {
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 6px 16px rgb(0 0 0 / 0.08);
+  padding: 14px 16px;
+  color: #1f2328;
+}
+
+.item_shape {
+  color: #1f2328;
+}
+
+.item_frame {
+  border: 1.5px solid var(--console-border, #c9ced6);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 3%, transparent);
+}
+
+.frameTitle {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  font-size: 13px;
+  color: var(--console-text-muted, #59636e);
+  white-space: nowrap;
+}
+
+/* a text box: words without paper (its WordArt paints them) */
+.item_text {
+  padding: 4px 6px;
+  color: #1f2328;
+}
+.iconArt {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.iconArt > svg {
+  display: block;
+}
+
+.pictureArt {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  border-radius: 2px;
+  pointer-events: none;
+  user-select: none;
+}
+.picturePending {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--console-text-primary, #0f172a) 6%, transparent);
+}
+
+.smartArtArt {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+}
+.smartArtArt > svg {
+  width: 100%;
+  height: 100%;
+}
+/* a SmartArt graphic's words, written as an outline over it */
+.smartArtEditor {
+  position: absolute;
+  inset: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--console-accent, #0d9488) 40%, transparent);
+  background: color-mix(in srgb, var(--console-surface, #fff) 94%, transparent);
+  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.3);
+  tab-size: 2;
+}
+
+.shapeArt {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+
+.shapeArt > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.text {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  cursor: text;
+}
+
+.textCentered {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.placeholder {
+  color: rgb(31 35 40 / 0.45);
+}
+
+.resize {
+  position: absolute;
+  /* centred on the corner (border-box: 12 px all told) */
+  box-sizing: border-box;
+  right: -6px;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--console-accent, #0d9488);
+  border: 2px solid #fff;
+  cursor: nwse-resize;
+}
+.resize[data-corner="nw"] {
+  right: auto;
+  bottom: auto;
+  left: -6px;
+  top: -6px;
+}
+.resize[data-corner="ne"] {
+  bottom: auto;
+  top: -6px;
+  cursor: nesw-resize;
+}
+.resize[data-corner="sw"] {
+  right: auto;
+  left: -6px;
+  cursor: nesw-resize;
+}
+
+/* a selected sticky note's four + (D): a click puts the next note on that side, same colour and size, 24 apart */
+.grow {
+  position: absolute;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--console-accent, #0d9488) 40%, transparent);
+  border-radius: 50%;
+  background: var(--console-surface, #fff);
+  color: var(--console-accent, #0d9488);
+  font: 600 15px/1 system-ui, sans-serif;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--motion-fast, 100ms) ease;
+}
+.item:hover .grow,
+.grow:focus-visible {
+  opacity: 1;
+}
+.grow[data-side="right"] {
+  right: -34px;
+  top: calc(50% - 11px);
+}
+.grow[data-side="left"] {
+  left: -34px;
+  top: calc(50% - 11px);
+}
+.grow[data-side="down"] {
+  bottom: -34px;
+  left: calc(50% - 11px);
+}
+.grow[data-side="up"] {
+  top: -34px;
+  left: calc(50% - 11px);
+}
+
+/* The context bars' menus, palettes and dialogs (PortalLayerProvider in WhiteboardLayer): a layer of its own over the
+   bars, which stand at 3100, and over the task panes at the right (3200); zero-size, its popups fixed to the window */
+.contextPopups {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 3300;
+}
+
+.toolbar {
+  position: fixed;
+  margin-bottom: var(--canvas-bottom-lift, 0px);
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 3100;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--console-topbar, #fff);
+  border: 1px solid var(--console-border-subtle, #e3e6ea);
+  box-shadow: 0 4px 18px var(--console-shadow-ink, rgb(0 0 0 / 0.12));
+  max-width: calc(100vw - 32px);
+  overflow-x: auto;
+}
+
+.toolbar[data-context-only] {
+  bottom: 80px;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--console-accent, #0a7d72) 10%, rgba(118, 118, 128, 0.16));
+  /* the compact selection bar's glass (BoardQuickBar): a line's bar and a shape's look the same */
+  background: color-mix(in srgb, var(--console-surface, #ffffff) 90%, transparent);
+  -webkit-backdrop-filter: var(--glass-chip-blur, blur(16px) saturate(160%));
+  backdrop-filter: var(--glass-chip-blur, blur(16px) saturate(160%));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 10px 28px -10px rgba(24, 24, 27, 0.18);
+}
+.toolbar[data-context-only] .command {
+  border-radius: 8px;
+}
+.toolbar[data-context-only] {
+  transition: transform var(--sidebar-narrow-duration, 380ms) var(--sidebar-ease-width, cubic-bezier(0.32, 0.72, 0, 1));
+}
+.toolbar[data-motion="open"] {
+  animation: contextIn var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+.toolbar[data-motion="closed"] {
+  animation: contextOut 110ms var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)) both;
+  pointer-events: none;
+}
+/* the shared menu keyframes' shape (styles/office-motion.css office-menu-in / -out), from below: the bar sits low */
+@keyframes contextIn {
+  from {
+    opacity: 0;
+    translate: 0 2px;
+  }
+}
+@keyframes contextOut {
+  to {
+    opacity: 0;
+    translate: 0 1px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toolbar[data-motion] {
+    animation: none;
+  }
+  .toolbar[data-context-only] {
+    transition: none;
+  }
+}
+:global(html[data-reduce-motion]) .toolbar[data-motion] {
+  animation: none;
+}
+:global(html[data-reduce-motion]) .toolbar[data-context-only] {
+  transition: none;
+}
+
+
+.command {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--console-text-primary, #1f2328);
+  cursor: pointer;
+  flex: none;
+}
+
+.command:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 8%, transparent);
+}
+
+.command[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 16%, transparent);
+  color: var(--console-accent, #0d9488);
+}
+
+.command:disabled {
+  color: var(--console-text-muted, #8b949e);
+  opacity: 0.5;
+  cursor: default;
+}
+
+.separator {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--console-border-subtle, #e3e6ea);
+  flex: none;
+}
+
+.swatches {
+  display: inline-flex;
+  gap: 4px;
+  padding: 0 4px;
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid rgb(0 0 0 / 0.15);
+  cursor: pointer;
+  padding: 0;
+}
+
+.swatch:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.readOnly {
+  font-size: 13px;
+  color: var(--console-text-muted, #59636e);
+  padding: 0 8px;
+}
+
+/* a card: the shared embedded-object host fills it */
+.item_card {
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 8px 20px rgb(0 0 0 / 0.08);
+  background: var(--console-topbar, #fff);
+}
+
+.item_card :global(.wb-card__object) {
+  margin: 0;
+}
+
+.item_connector {
+  display: none;
+}
+
+.item_group {
+  pointer-events: none;
+  background: transparent;
+}
+
+.item_group[data-selected] {
+  outline: 1.5px dashed var(--console-accent, #0d9488);
+}
+
+.guides {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.guideV,
+.guideH {
+  position: absolute;
+  background: #e8467c;
+}
+
+.guideV {
+  width: 1px;
+  height: 4000px;
+}
+
+.guideH {
+  height: 1px;
+  width: 4000px;
+}
+
+/* the pen's way out, said for a few seconds as the pen is taken (WhiteboardLayer): the canvas's lower left */
+.penHint {
+  position: fixed;
+  bottom: 24px;
+  z-index: 3100;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #1f2328 88%, transparent);
+  color: #fff;
+  font: 500 12px/1.2 system-ui, sans-serif;
+  pointer-events: none;
+  animation: penHintIn var(--motion-fast, 140ms) ease-out;
+}
+@keyframes penHintIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Lasso Select's loop as it is drawn (WhiteboardLayer, lasso.ts): dashed, closing back to its start */
+.lassoLoop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 3050;
+  pointer-events: none;
+  overflow: visible;
+}
+.lassoLoop polyline {
+  fill: color-mix(in srgb, var(--console-accent, #0d9488) 6%, transparent);
+  stroke: var(--console-accent, #0d9488);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+/* a note, shape or text box being drawn out (WhiteboardLayer, placement.ts): dashed, its size under it, made on release */
+.placing {
+  position: fixed;
+  z-index: 3050;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--console-accent, #0d9488);
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 6%, transparent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+/* a shape drawn out is the shape itself, see-through, at the size it will be made (its renderer: BoardShapeArt) */
+.placing[data-shape] {
+  border: 0;
+  background: none;
+  border-radius: 0;
+}
+.placing[data-shape] > .shapeArt {
+  opacity: 0.6;
+}
+.placingSize {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translate(-50%, 6px);
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #1f2328;
+  color: #fff;
+  font: 600 11px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.marquee {
+  position: fixed;
+  z-index: 3050;
+  border: 1px solid var(--console-accent, #0d9488);
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 10%, transparent);
+  pointer-events: none;
+}
+
+.item_ink {
+  pointer-events: none;
+}
+
+.item_ink[data-selected] {
+  outline: 1.5px dashed var(--console-accent, #0d9488);
+}
+
+/* the board holds the keys of what is selected on it (tabIndex -1): no focus ring of its own */
+.board:focus {
+  outline: none;
+}
+
+.board[data-inking] [data-board-kind="ink"] {
+  visibility: hidden;
+}
+
+.inkSurface {
+  position: fixed;
+  z-index: 3000;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* ink is picked by its strokes, not its box */
+.item_ink svg path {
+  pointer-events: visibleStroke;
+}
+
+/* a connector's words, written where they stand (a double click on the line) */
+.connectorLabelEditor {
+  position: absolute;
+  z-index: 5;
+  transform: translate(-50%, -50%);
+  min-width: 80px;
+  padding: 3px 8px;
+  border: 1.5px solid var(--console-accent, #0d9488);
+  border-radius: 6px;
+  background: var(--console-surface, #fff);
+  color: var(--console-text-primary, #1f2328);
+  font: 500 14px/1.3 system-ui, -apple-system, "PingFang SC", sans-serif;
+  text-align: center;
+  outline: none;
+  pointer-events: auto;
+}
+
+
+.connectorBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--console-surface, #fff), 0 0 0 3.5px var(--console-accent, #0d9488);
+}
+.connectorEndButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--console-text-primary, #1f2328);
+  cursor: pointer;
+}
+.connectorEndButton:hover,
+.connectorEndButton[data-state="open"] {
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 8%, transparent);
+}
+.connectorMenu {
+  padding: 8px;
+}
+.connectorEndGrid {
+  display: grid;
+  grid-template-columns: repeat(5, 64px);
+  gap: 4px;
+}
+.connectorEndCell,
+.connectorLineCell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--console-text-primary, #1f2328);
+  cursor: pointer;
+}
+.connectorEndCell[data-current],
+.connectorLineCell[data-current] {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 14%, transparent);
+  color: var(--console-accent, #0d9488);
+}
+.connectorLineGrid {
+  display: grid;
+  grid-template-columns: 76px;
+  gap: 2px;
+}
+.connectorLineGrid > :nth-child(4) {
+  border-top: 1px solid var(--console-border-subtle, #e3e6ea);
+  border-radius: 0 0 8px 8px;
+}
+
+
+.anchor {
+  position: absolute;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  box-sizing: border-box;
+  border: 2px solid var(--console-accent, #0d9488);
+  border-radius: 50%;
+  background: var(--console-surface, #fff);
+  cursor: crosshair;
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.anchor:hover {
+  transform: scale(1.35);
+  background: var(--console-accent, #0d9488);
+}
+.anchor[data-side="n"] { left: 50%; top: 0; }
+.anchor[data-side="e"] { left: 100%; top: 50%; }
+.anchor[data-side="s"] { left: 50%; top: 100%; }
+.anchor[data-side="w"] { left: 0; top: 50%; }
+.item:hover > .anchor,
+.windowAnchors > .anchor {
+  opacity: 1;
+}
+:global(html[data-reduce-motion]) .anchor {
+  transition: none;
+}
+.windowAnchors {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+}
+/* the line being drawn or an end being moved (LinkOverlay): over the whole page, windows included, never pressed */
+.linkOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  width: 100vw;
+  height: 100vh;
+  overflow: visible;
+  pointer-events: none;
+}
+.linkTarget {
+  fill: color-mix(in srgb, var(--console-accent, #0d9488) 6%, transparent);
+  stroke: var(--console-accent, #0d9488);
+  stroke-width: 1.5;
+  stroke-opacity: 0.7;
+}
+.linkAnchor {
+  fill: var(--console-surface, #fff);
+  stroke: var(--console-accent, #0d9488);
+  stroke-width: 2;
+}
+.linkPoint {
+  fill: var(--console-accent, #0d9488);
+  stroke: var(--console-surface, #fff);
+  stroke-width: 2;
+}
+
+.wireEnd {
+  position: absolute;
+  z-index: 4;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  box-sizing: border-box;
+  border: 2px solid var(--console-surface, #fff);
+  border-radius: 50%;
+  background: var(--console-accent, #0d9488);
+  box-shadow: 0 0 0 1px var(--console-accent, #0d9488), 0 1px 3px rgba(0, 0, 0, 0.25);
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+.wireEnd:hover {
+  transform: scale(1.25);
+}
+.wireSegment {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  border: 1.5px solid var(--console-accent, #0d9488);
+  border-radius: 4px;
+  background: var(--console-surface, #fff);
+  pointer-events: auto;
+  touch-action: none;
+}
+/* along the segment: a horizontal segment (dragged up / down) has a wide capsule, a vertical one a tall one */
+.wireSegment[data-axis="y"] {
+  width: 18px;
+  height: 8px;
+  margin: -4px 0 0 -9px;
+  cursor: ns-resize;
+}
+.wireSegment[data-axis="x"] {
+  width: 8px;
+  height: 18px;
+  margin: -9px 0 0 -4px;
+  cursor: ew-resize;
+}
+.wireSegment:hover,
+.wireControl:hover,
+.wireTurn:hover {
+  background: var(--console-accent, #0d9488);
+}
+.wireControl,
+.wireTurn {
+  position: absolute;
+  z-index: 3;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--console-accent, #0d9488);
+  background: var(--console-surface, #fff);
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+.wireControl {
+  transform: rotate(45deg);
+}
+.wireTurn {
+  border-radius: 2px;
+}
+/* an end held: the side of the thing it is on, and what is said beside it (where, or that it lets go) */
+.linkSide {
+  stroke: var(--console-accent, #0d9488);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.linkNote rect {
+  fill: var(--console-text-primary, #1f2328);
+  opacity: 0.86;
+}
+.linkNote text {
+  fill: #fff;
+  font-size: 12px;
+  font-family: inherit;
+}
+.linkNote[data-detached] rect {
+  fill: #c2410c;
+}
+
+
+/* the lines' pins, over the cards they are stuck in (BoardPins) */
+.pins {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+
+.item {
+  transform-origin: 50% 50%;
+}
+/* the board's backdrop (layer "background"): under everything, never pressed or caught; a right click on the canvas
+   over it offers to unlock it */
+.item[data-layer="background"] {
+  z-index: -1;
+  pointer-events: none;
+}
+/* coming in (animateIncoming): one after another, a fade and a small grow; reduced motion never asks for it */
+.item[data-incoming] {
+  animation: boardIncoming 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: var(--incoming-delay, 0ms);
+}
+@keyframes boardIncoming {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+:global(html[data-reduce-motion]) .item[data-incoming] {
+  animation: none;
+}
+
+/* any colour beside the palette's swatches (the browser's colour picker) */
+.customColor {
+  position: relative;
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: conic-gradient(#e03131, #f08c00, #fcc419, #37b24d, #1c7ed6, #7048e8, #e03131);
+  border: 1px solid rgb(0 0 0 / 0.15);
+  cursor: pointer;
+  overflow: hidden;
+}
+.customColor[data-current] {
+  box-shadow: 0 0 0 2px var(--console-surface, #fff), 0 0 0 3.5px var(--console-accent, #0d9488);
+}
+.customColor > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+
+/* a sub-page's card (PageCards): the board's card look, its head with the page's icon, title and view switch */
+.pageCard {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--console-text-primary, #1f2328) 12%, transparent);
+  border-radius: 12px;
+  background: var(--console-surface, #fff);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px -12px rgb(15 23 42 / 0.25);
+  pointer-events: auto;
+  user-select: none;
+  touch-action: none;
+  outline: none;
+  transition: width var(--motion-base, 200ms) var(--ease-out-v2, ease), height var(--motion-base, 200ms) var(--ease-out-v2, ease);
+  animation: pageCardIn 300ms var(--enter-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
+}
+.pageCard[data-selected] {
+  outline: 1.5px solid var(--console-accent, #0d9488);
+}
+@keyframes pageCardIn {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+:global(html[data-reduce-motion]) .pageCard {
+  transition: none;
+  animation: none;
+}
+.pageCardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 6px 12px;
+  min-width: 0;
+}
+.pageCardIcon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  color: var(--console-accent, #0d9488);
+  flex: none;
+}
+.pageCardIcon > svg {
+  width: 18px;
+  height: 18px;
+}
+.pageCardTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: 600 14px/1.3 system-ui, -apple-system, "PingFang SC", sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--console-text-primary, #1f2328);
+}
+.pageCardViews {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 6%, transparent);
+  flex: none;
+}
+.pageCardView {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--console-text-secondary, #5b6472);
+  font-size: 11px;
+  cursor: pointer;
+}
+.pageCardView[aria-checked="true"] {
+  background: var(--console-surface, #fff);
+  color: var(--console-text-primary, #1f2328);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.12);
+}
+.pageCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 12px 12px;
+  font-size: 12px;
+  color: var(--console-text-secondary, #5b6472);
+}
+.pageCardCount {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 12%, transparent);
+  color: var(--console-accent, #0d9488);
+  font-weight: 600;
+}
+.pageCardHint {
+  opacity: 0.8;
+}
+.pageCardEmbed {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 6px 6px;
+}
+.pageCard .grow {
+  opacity: 1;
+}
+
+
+.connectorPanelGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+.connectorPreview {
+  display: block;
+  width: 100%;
+  height: 64px;
+  border-radius: 12px;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--console-text-primary, #1f2328) 9%, transparent) 1px, transparent 1.2px) 0 0 / 12px 12px,
+    color-mix(in srgb, var(--console-text-primary, #1f2328) 3%, var(--console-surface, #ffffff));
+  border: 1px solid color-mix(in srgb, var(--console-text-primary, #1f2328) 7%, transparent);
+}
+.connectorFields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 12px;
+}
+.connectorFieldLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--console-text-secondary, #5b6472);
+  white-space: nowrap;
+}
+.connectorFieldControls {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.connectorEndField {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.connectorEndCaption {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--console-text-secondary, #5b6472);
+}
+.connectorSwap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-secondary, #5b6472);
+  cursor: pointer;
+}
+.connectorSwap:hover {
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 7%, transparent);
+  color: var(--console-text-primary, #1f2328);
+}
+.connectorEndButton[data-size="large"] {
+  width: 76px;
+  height: 36px;
+  border: 1px solid color-mix(in srgb, var(--console-text-primary, #1f2328) 12%, transparent);
+  border-radius: 9px;
+  background: var(--console-surface, #ffffff);
+}
+/* the dash: one segmented control, the current one raised */
+.connectorSegment {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  width: 100%;
+  padding: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 6%, transparent);
+}
+.connectorSegmentButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-secondary, #5b6472);
+  cursor: pointer;
+}
+.connectorSegmentButton:hover {
+  color: var(--console-text-primary, #1f2328);
+}
+.connectorSegmentButton[aria-checked="true"] {
+  background: var(--console-surface, #ffffff);
+  color: var(--console-text-primary, #1f2328);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12), 0 0 0 0.5px rgba(15, 23, 42, 0.06);
+}
+/* the width: a slider filled up to its value, the number beside it */
+.widthSlider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.widthSlider input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  margin: 0;
+  border-radius: 999px;
+  appearance: none;
+  background: linear-gradient(to right, var(--console-accent, #0d9488) var(--fill, 0%), color-mix(in srgb, var(--console-text-primary, #1f2328) 14%, transparent) var(--fill, 0%));
+  cursor: pointer;
+}
+.widthSlider input[type="range"]::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  appearance: none;
+  background: var(--console-surface, #ffffff);
+  box-shadow: 0 0 0 1.5px var(--console-accent, #0d9488), 0 1px 3px rgba(15, 23, 42, 0.25);
+}
+.widthSlider input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--console-surface, #ffffff);
+  box-shadow: 0 0 0 1.5px var(--console-accent, #0d9488), 0 1px 3px rgba(15, 23, 42, 0.25);
+}
+.widthSlider input[type="range"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--console-accent, #0d9488) 45%, transparent);
+  outline-offset: 4px;
+}
+.widthValue {
+  min-width: 44px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--console-text-primary, #1f2328);
+}
+/* a selected line's line menu: the slider under the presets */
+.connectorMenuSlider {
+  width: 184px;
+  margin-top: 6px;
+  padding: 8px 6px 2px;
+  border-top: 1px solid var(--console-border-subtle, #e3e6ea);
+}
+.swatch[data-size="large"],
+.customColor[data-size="large"] {
+  width: 24px;
+  height: 24px;
+}
+/* a line's words stand on a little ground of the canvas's colour, the line stopping short of them */
+/* a page card's first words: three lines at most */
+.pageCardSummary {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  white-space: pre-line;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--console-text-secondary, #5b6472);
+}
+.pageCard[data-growing] {
+  animation: none;
+}
+
+
+.item[data-shadow="none"] {
+  box-shadow: none;
+}
+.item[data-shadow="paper"] {
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.16), 0 2px 5px rgb(0 0 0 / 0.1);
+}
+.item[data-shadow="lifted"] {
+  box-shadow: 0 4px 10px rgb(0 0 0 / 0.16), 0 16px 32px -6px rgb(0 0 0 / 0.28);
+}
+/* a sub-page the reader may not open: a neutral card (§13) */
+.pageCardNoAccess {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--console-text-secondary, #5b6472);
+  font-size: 13px;
+}
+.pageCardNoAccess > span {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+}
+.pageCard[data-no-access] {
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 4%, var(--console-surface, #fff));
+  border-style: dashed;
+}
+
+
+.ribbon {
+  position: fixed;
+  z-index: 3100;
+  
+  margin-bottom: var(--canvas-bottom-lift, 0px);
+  transform: translateX(calc(-50% + var(--ribbon-offset, 0px)));
+  transition: transform var(--sidebar-narrow-duration, 380ms) var(--sidebar-ease-width, cubic-bezier(0.32, 0.72, 0, 1));
+  
+  max-width: min(calc(100vw - 32px), 900px);
+  padding: 4px 6px 2px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--console-accent, #0a7d72) 10%, rgba(118, 118, 128, 0.16));
+  background: color-mix(in srgb, var(--console-surface, #ffffff) 90%, transparent);
+  -webkit-backdrop-filter: var(--glass-chip-blur, blur(16px) saturate(160%));
+  backdrop-filter: var(--glass-chip-blur, blur(16px) saturate(160%));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 10px 28px -10px rgba(24, 24, 27, 0.18);
+}
+.ribbon[data-state="open"] {
+  animation: contextIn var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+.ribbon[data-state="closed"] {
+  animation: contextOut 110ms var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)) both;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ribbon[data-state] {
+    animation: none;
+  }
+}
+.ribbonTrack {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  /* groups that do not fit fold (RibbonParts): a folded group's panel stands above the ribbon */
+  overflow: visible;
+}
+/* the Draw ribbon's band: the editors' strip (its scroller), so a window too narrow folds the groups (pdfRibbonFit)
+   instead of running past the ribbon's edge; a folded group's panel is placed in the shell (PdfRibbonGroupFlyout) */
+.drawRibbonShell {
+  position: relative;
+  min-width: 0;
+}
+.drawRibbonSkin {
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.ribbon > .drawRibbonShell > .drawRibbonSkin {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.ribbon > .drawRibbonShell > .drawRibbonSkin :global(.note-editor-ribbon-strip),
+.ribbon > .drawRibbonShell > .drawRibbonSkin :global(.note-editor-ribbon-body),
+.ribbon > .drawRibbonShell > .drawRibbonSkin :global(.note-editor-ribbon-track) {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.drawRibbonShell :global([data-pdf-ribbon-flyout-panel]) {
+  width: max-content;
+}
+.ribbonGlyph {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+.ribbonGlyph sup {
+  font-size: 9px;
+}
+/* Office's bare letter A over the live colour's bar */
+.ribbonFontColor {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+.ribbonFontColor::after {
+  content: "";
+  width: 14px;
+  height: 3px;
+  margin-top: 1px;
+  border-radius: 1px;
+  background: var(--ribbon-font-color, #1f2328);
+}
+
+/* Arrange > Flip: the drawing mirrored, its words not (PowerPoint's flip of a shape with text) */
+.item[data-flip-h] :is(.shapeArt, .iconArt, .pictureArt, .smartArtArt) {
+  transform: scaleX(-1);
+}
+.item[data-flip-v] :is(.shapeArt, .iconArt, .pictureArt, .smartArtArt) {
+  transform: scaleY(-1);
+}
+.item[data-flip-h][data-flip-v] :is(.shapeArt, .iconArt, .pictureArt, .smartArtArt) {
+  transform: scale(-1, -1);
+}
+/* Arrange > Lock: no move cursor on a locked thing */
+.item[data-locked] {
+  cursor: default;
+}
+
+/* Alt Text: the editors' pane, standing at the canvas's right under its top bar */
+.altTextPane {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  z-index: 3200;
+  width: 320px;
+  max-height: calc(100vh - 200px);
+  display: flex;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--console-surface, #ffffff);
+  border: 1px solid var(--console-border-subtle, #e3e6ea);
+  box-shadow: 0 12px 32px -12px rgba(24, 24, 27, 0.24);
+}
+.altTextPane > * {
+  flex: 1;
+}
+
+/* one shape of a SmartArt selected (its second click): PowerPoint's dashed box over the shape */
+.smartArtNodeOutline {
+  position: absolute;
+  pointer-events: none;
+  outline: 1.5px dashed var(--console-accent, #0a7d72);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ink's Pens: the colour as a filled dot, the thickness as a line of that width */
+.ribbonInkColor {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ribbon-font-color, #1f2328);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+.ribbonInkWidth {
+  display: inline-block;
+  width: 22px;
+  height: var(--ink-width, 2px);
+  border-radius: 999px;
+  background: currentColor;
+  margin-inline-end: 6px;
+  vertical-align: middle;
+}
+.ribbonNotice {
+  align-self: center;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--console-text-muted, #5c6670);
+  white-space: nowrap;
+}
+
+/* a ribbon part (one or more groups) and a folded part's panel, above the ribbon (RibbonParts.tsx) */
+.ribbonPart {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: none;
+}
+
+.ribbonPart > :global(.note-editor-office-toolbar__group) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 4px 7px 2px;
+  min-height: 84px;
+  position: relative;
+  border-inline-end: 0;
+}
+.ribbonPart > :global(.note-editor-office-toolbar__group) > :first-child {
+  margin-block: auto;
+}
+.ribbonPart + .ribbonPart > :global(.note-editor-office-toolbar__group):first-child::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 18px;
+  left: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--console-text-primary, #0f172a) 13%, transparent);
+}
+/* WordArt Styles: the gallery's tiles at the height of the three rows beside them (they stood taller) */
+.ribbon :global([data-testid$="text-styles-group"]) :global([data-testid*="text-styles-inline-"]) {
+  width: 40px;
+  height: 40px;
+  font-size: 22px;
+}
+/* Size: the boxes as wide as their numbers, the unit after them */
+.ribbon :global([data-testid$="size-group"]) input {
+  width: 58px;
+  min-width: 0;
+}
+.ribbonFoldPanel {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  padding: 4px 6px 2px;
+  border-radius: 12px;
+  border: 1px solid var(--console-border-subtle, #e3e6ea);
+  background: var(--console-surface, #ffffff);
+  box-shadow: 0 12px 32px -12px rgba(24, 24, 27, 0.26);
+}
+
+/* Crop (BoardCropOverlay.tsx): the whole picture dimmed, the part kept bright with its eight handles */
+.cropOverlay {
+  position: absolute;
+  z-index: 5;
+}
+.cropWhole {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.35;
+  pointer-events: none;
+}
+.cropPart {
+  position: absolute;
+  overflow: hidden;
+  outline: 1.5px solid var(--console-accent, #0a7d72);
+}
+.cropKept {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+/* the part's box again, unclipped: its eight handles stand half outside the part, where they are pressed */
+.cropFrame {
+  position: absolute;
+  pointer-events: none;
+}
+.cropFrame > .cropHandle {
+  pointer-events: auto;
+}
+.cropHandle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  background: var(--console-surface, #ffffff);
+  border: 2px solid #1f2328;
+  border-radius: 2px;
+  z-index: 1;
+}
+.cropHandle[data-handle="n"], .cropHandle[data-handle="s"] { width: 18px; height: 6px; margin: -3px 0 0 -9px; cursor: ns-resize; }
+.cropHandle[data-handle="e"], .cropHandle[data-handle="w"] { width: 6px; height: 18px; margin: -9px 0 0 -3px; cursor: ew-resize; }
+.cropHandle[data-handle="nw"], .cropHandle[data-handle="se"] { cursor: nwse-resize; }
+.cropHandle[data-handle="ne"], .cropHandle[data-handle="sw"] { cursor: nesw-resize; }
+.cropHandle[data-handle="nw"] { left: 0; top: 0; }
+.cropHandle[data-handle="n"] { left: 50%; top: 0; }
+.cropHandle[data-handle="ne"] { left: 100%; top: 0; }
+.cropHandle[data-handle="e"] { left: 100%; top: 50%; }
+.cropHandle[data-handle="se"] { left: 100%; top: 100%; }
+.cropHandle[data-handle="s"] { left: 50%; top: 100%; }
+.cropHandle[data-handle="sw"] { left: 0; top: 100%; }
+.cropHandle[data-handle="w"] { left: 0; top: 50%; }
+
+/* the canvas's Selection Pane (BoardSelectionPane): the editors' task pane at the canvas's right, under its top bar */
+.selectionPane {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  z-index: 3200;
+  width: 300px;
+  max-height: calc(100vh - 200px);
+  display: flex;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--console-surface, #ffffff);
+  border: 1px solid var(--console-border-subtle, #e3e6ea);
+  box-shadow: 0 12px 32px -12px rgba(24, 24, 27, 0.24);
+}
+.selectionPane > * {
+  flex: 1;
+  min-height: 0;
+}
+.selectionPaneHelp {
+  margin: 0 12px 6px;
+  font-size: 12px;
+  color: var(--console-text-muted, #5c6670);
+}
+
+/* an empty text box's prompt (BoardRichText: its words are spans, the prompt is the box's own) */
+.text[data-empty-placeholder]:empty::before {
+  content: attr(data-empty-placeholder);
+  color: rgb(31 35 40 / 0.45);
+}
+
+/* the slide an equation is written on (CANVAS-PPT-PORT P1): the part of the canvas in view when the editor opened, the
+   deck's box editor placed in it; the presses outside the editor are the canvas's */
+.equationSlide {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+}
+.equationSlide > * {
+  pointer-events: auto;
+}
+
+
+.item_folder {
+  border: 1.5px solid color-mix(in srgb, var(--folder-hue, #5b8def) 38%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--folder-hue, #5b8def) 7%, transparent);
+}
+
+.folderHead {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px 0 20px;
+  border-radius: 12px 12px 0 0;
+  background: color-mix(in srgb, var(--folder-hue, #5b8def) 14%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--folder-hue, #5b8def) 22%, transparent);
+  cursor: grab;
+  user-select: none;
+}
+
+.folderIcon {
+  width: 42px;
+  height: 42px;
+  flex: none;
+}
+
+.folderName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--console-text-primary, #1f2328);
+}
+
+.folderCount {
+  flex: none;
+  font-size: 18px;
+  color: var(--console-text-muted, #59636e);
+}
+
+.folderToggle {
+  margin-left: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--console-text-muted, #59636e);
+  cursor: pointer;
+}
+
+.folderToggle:hover,
+.folderToggle:focus-visible {
+  background: color-mix(in srgb, var(--folder-hue, #5b8def) 20%, transparent);
+  color: var(--console-text-primary, #1f2328);
+}
+
+.folderToggle svg {
+  transition: transform var(--motion-base, 200ms) var(--ease-out-v2, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.item_folder[data-folder-collapsed] {
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--folder-hue, #5b8def) 10%, var(--console-surface, #ffffff));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.08);
+  animation: folder-card-in var(--panel-enter, 300ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.item_folder[data-folder-collapsed] .folderHead {
+  inset: 0;
+  height: auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.item_folder[data-folder-collapsed] .folderIcon {
+  width: 64px;
+  height: 64px;
+}
+
+.item_folder[data-folder-collapsed] .folderName {
+  max-width: 100%;
+  font-size: 20px;
+}
+
+.item_folder[data-folder-collapsed] .folderCount {
+  font-size: 14px;
+}
+
+.item_folder[data-folder-collapsed] .folderToggle {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+}
+
+.item_folder[data-folder-collapsed] .folderToggle svg {
+  transform: rotate(-90deg);
+}
+
+@keyframes folder-card-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item_folder[data-folder-collapsed] {
+    animation: none;
+  }
+  .folderToggle svg {
+    transition: none;
+  }
+}
+
+/* ---- zoomed out under 60 % (the layer sets --title-boost, 1 / zoom up to 2.2): a page card's title and a folder's name
+   grow so they read at 35 % as at 100 %, the boxes the same size; the card shows its title alone then ---- */
+.board[data-title-boost] .pageCardHead {
+  flex: 1;
+  align-items: center;
+  padding: 10px 12px;
+}
+
+.board[data-title-boost] .pageCardTitle {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: calc(14px * var(--title-boost, 1));
+  line-height: 1.15;
+}
+
+.board[data-title-boost] .pageCardIcon,
+.board[data-title-boost] .pageCardIcon > svg {
+  width: calc(18px * var(--title-boost, 1));
+  height: calc(18px * var(--title-boost, 1));
+}
+
+.board[data-title-boost] .pageCardViews,
+.board[data-title-boost] .pageCardBody {
+  display: none;
+}
+
+.board[data-title-boost] .folderName {
+  font-size: min(calc(26px * var(--title-boost, 1)), 50px);
+}
+
+.board[data-title-boost] .folderCount {
+  font-size: min(calc(18px * var(--title-boost, 1)), 34px);
+}
+
+.board[data-title-boost] .item_folder[data-folder-collapsed] .folderHead {
+  padding: 8px 12px;
+}
+
+.board[data-title-boost] .item_folder[data-folder-collapsed] .folderIcon {
+  width: 36px;
+  height: 36px;
+}
+
+.board[data-title-boost] .item_folder[data-folder-collapsed] .folderName {
+  font-size: min(calc(20px * var(--title-boost, 1)), 40px);
+  line-height: 1.1;
+}
+
+.board[data-title-boost] .item_folder[data-folder-collapsed] .folderCount {
+  font-size: min(calc(14px * var(--title-boost, 1)), 26px);
+}
+
+
+.quickBar {
+  position: fixed;
+  z-index: 3100;
+  margin-bottom: var(--canvas-bottom-lift, 0px);
+  transform: translateX(calc(-50% + var(--ribbon-offset, 0px)));
+  transition: transform var(--sidebar-narrow-duration, 380ms) var(--sidebar-ease-width, cubic-bezier(0.32, 0.72, 0, 1));
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: min(calc(100vw - 32px), 560px);
+  /* (a folded group's panel stands above the bar: nothing is clipped) */
+  overflow: visible;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--console-accent, #0a7d72) 10%, rgba(118, 118, 128, 0.16));
+  background: color-mix(in srgb, var(--console-surface, #ffffff) 90%, transparent);
+  -webkit-backdrop-filter: var(--glass-chip-blur, blur(16px) saturate(160%));
+  backdrop-filter: var(--glass-chip-blur, blur(16px) saturate(160%));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 10px 28px -10px rgba(24, 24, 27, 0.18);
+}
+.quickBar[data-state="open"] {
+  animation: contextIn var(--menu-enter, 150ms) var(--enter-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+.quickBar[data-state="closed"] {
+  animation: contextOut 110ms var(--exit-ease, cubic-bezier(0.4, 0, 1, 1)) both;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quickBar[data-state] {
+    animation: none;
+  }
+  .quickBar {
+    transition: none;
+  }
+}
+.quickCommand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--console-text-primary, #1f2328);
+  cursor: pointer;
+  flex: none;
+}
+.quickCommand[data-menu] {
+  padding: 0 4px 0 6px;
+}
+.quickCommand:hover:not(:disabled),
+.quickCommand[data-state="open"] {
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 8%, transparent);
+}
+.quickCommand[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 16%, transparent);
+  color: var(--console-accent, #0d9488);
+}
+.quickCommand:disabled {
+  color: var(--console-text-muted, #8b949e);
+  opacity: 0.5;
+  cursor: default;
+}
+.quickCommand:focus-visible {
+  outline: 2px solid var(--console-accent, #0d9488);
+  outline-offset: -2px;
+}
+.quickChevron {
+  opacity: 0.6;
+}
+.quickSeparator {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--console-border-subtle, #e3e6ea);
+}
+.quickSwatch {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--quick-swatch);
+  border: 1px solid color-mix(in srgb, var(--console-text-primary, #1f2328) 22%, transparent);
+}
+.quickSwatch[data-as="ring"] {
+  background: transparent;
+  border: 3px solid var(--quick-swatch);
+}
+.quickSwatch[data-none] {
+  background: linear-gradient(to top right, transparent calc(50% - 1px), #d1242f calc(50% - 1px), #d1242f calc(50% + 1px), transparent calc(50% + 1px));
+  border: 1px solid color-mix(in srgb, var(--console-text-primary, #1f2328) 30%, transparent);
+}
+.quickGlyph {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+.quickUnder {
+  width: 16px;
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 1px;
+}
+.quickUnder[data-none] {
+  box-shadow: inset 0 0 0 1px var(--console-border-subtle, #e3e6ea);
+}
+.quickSize {
+  min-width: 18px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.quickPanel {
+  max-width: min(360px, calc(100vw - 32px));
+}
+.quickPanel[data-wide] {
+  max-width: min(480px, calc(100vw - 32px));
+}
+.quickChoices {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+}
+.quickChoicesLabel {
+  font-size: 11px;
+  color: var(--console-text-muted, #6b7280);
+}
+.quickChoicesRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.quickChoice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.quickChoice:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 8%, transparent);
+}
+.quickChoice[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 16%, transparent);
+  color: var(--console-accent, #0d9488);
+}
+.quickWeight {
+  display: block;
+  width: 22px;
+  background: currentColor;
+  border-radius: 1px;
+}
+.quickDash {
+  display: block;
+  width: 24px;
+  border-top: 2px solid currentColor;
+}
+.quickDash[data-dash="dashed"] {
+  border-top-style: dashed;
+}
+.quickDash[data-dash="dotted"] {
+  border-top-style: dotted;
+}
+.quickMenuCheck {
+  display: inline-block;
+  min-width: 12px;
+  margin-left: auto;
+  color: var(--console-accent, #0d9488);
+}
+/* the full ribbon's way back to the compact bar (top right, over the ribbon's edge) */
+.ribbonCompact {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--console-border-subtle, #e3e6ea);
+  border-radius: 50%;
+  background: var(--console-surface, #fff);
+  color: var(--console-text-primary, #1f2328);
+  box-shadow: 0 2px 8px rgba(24, 24, 27, 0.14);
+  cursor: pointer;
+}
+.ribbonCompact:hover {
+  background: color-mix(in srgb, var(--console-accent, #0d9488) 12%, var(--console-surface, #fff));
+}
+
+/* a SmartArt graphic's frame is pressed through to its shapes; its resize handles (the graphic selected whole) are not */
+.item_group > .resize {
+  pointer-events: auto;
+}
+.quickFold {
+  position: relative;
+  display: inline-flex;
+}

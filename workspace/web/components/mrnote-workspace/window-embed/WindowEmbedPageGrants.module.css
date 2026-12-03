@@ -1,0 +1,164 @@
+
+
+.group {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.label {
+  margin: 0;
+  color: var(--sheet-muted, #53635f);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.hint,
+.note {
+  margin: 0;
+  color: var(--sheet-subtle, #71807c);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sheet-line, rgba(38, 53, 49, 0.1));
+  border-radius: 14px;
+  background: var(--sheet-card, rgba(255, 255, 255, 0.72));
+  list-style: none;
+}
+
+.list > li + li {
+  border-top: 1px solid var(--sheet-line, rgba(38, 53, 49, 0.1));
+}
+
+.row {
+  display: grid;
+  min-height: 52px;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 12px;
+}
+
+.icon {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--sheet-accent, #07877d) 12%, transparent);
+  color: var(--sheet-accent-strong, #066e66);
+}
+
+.text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.title {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sheet-ink, #17211f);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title:is(button) {
+  cursor: pointer;
+  transition: color var(--motion-fast, 150ms) ease;
+}
+
+.title:is(button):hover {
+  color: var(--sheet-accent-strong, #066e66);
+}
+
+.revoke {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px;
+  border: 1px solid var(--sheet-line, rgba(38, 53, 49, 0.1));
+  border-radius: 10px;
+  background: var(--sheet-card-strong, rgba(255, 255, 255, 0.94));
+  color: var(--sheet-ink, #17211f);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast, 150ms) ease,
+    color var(--motion-fast, 150ms) ease,
+    border-color var(--motion-fast, 150ms) ease,
+    scale var(--motion-slow, 300ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.revoke:hover:not(:disabled) {
+  border-color: color-mix(in srgb, #c2410c 35%, transparent);
+  color: #b43c0b;
+}
+
+.revoke:active:not(:disabled) {
+  scale: 0.96;
+}
+
+.revoke:focus-visible,
+.title:is(button):focus-visible {
+  outline: 2px solid var(--sheet-accent, #07877d);
+  outline-offset: 2px;
+}
+
+.revoke:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--sheet-accent, #07877d) 25%, transparent);
+  border-top-color: var(--sheet-accent-strong, #066e66);
+  border-radius: 50%;
+  animation: pageGrantSpin 700ms linear infinite;
+}
+
+.error {
+  margin: 0;
+  color: #b43c0b;
+  font-size: 12px;
+}
+
+.row[data-present="false"] .icon {
+  background: color-mix(in srgb, var(--sheet-ink, #17211f) 7%, transparent);
+  color: var(--sheet-subtle, #71807c);
+}
+
+@keyframes pageGrantSpin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 1400ms;
+  }
+
+  .revoke,
+  button.title {
+    transition: none;
+  }
+}

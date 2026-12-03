@@ -1,0 +1,323 @@
+
+
+.lock {
+  color: var(--console-text-muted, #71827f);
+}
+
+/* the default calendar (a new event is made in it): a quiet pill beside the name */
+.defaultBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--console-accent-strong, #0d9488) 12%, transparent);
+  color: var(--console-accent-strong, #0d9488);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  animation: defaultIn 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes defaultIn {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .defaultBadge { animation: none; }
+}
+
+.body {
+  display: grid;
+  gap: 10px;
+  padding: 4px 20px 20px;
+}
+
+.list {
+  display: grid;
+  gap: 2px;
+  max-height: min(52vh, 420px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--console-text-primary, #1f2328);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease;
+  animation: candidateIn 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.item:hover:not(:disabled),
+.item:focus-visible {
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 7%, transparent);
+  outline: none;
+}
+
+.item:active:not(:disabled) {
+  transform: scale(0.995);
+}
+
+.item:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.glyph {
+  color: var(--console-accent-strong, #0d9488);
+}
+
+.itemText {
+  display: grid;
+  min-width: 0;
+}
+
+.itemText b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemText span {
+  overflow: hidden;
+  color: var(--console-text-muted, #71827f);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.added {
+  color: var(--console-text-muted, #71827f);
+  font-size: 12px;
+}
+
+.empty {
+  padding: 14px 10px;
+  color: var(--console-text-muted, #71827f);
+  font-size: 13px;
+}
+
+@keyframes candidateIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* the new-event card's "Calendar": the person's own, or a database (a new row of it) */
+.target {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 4%, transparent);
+  color: var(--console-text-primary, #1f2328);
+  font-size: 13px;
+}
+
+.target > span:first-child {
+  color: var(--console-text-muted, #71827f);
+  font-weight: 600;
+}
+
+.targetField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.targetField > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.targetDot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  transition: background 160ms ease;
+}
+
+.toast {
+  position: fixed;
+  inset-inline-start: 50%;
+  bottom: 28px;
+  z-index: 1300;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--console-text-primary, #1f2328) 88%, transparent);
+  color: var(--console-surface, #fff);
+  font-size: 13px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.24);
+  transform: translateX(-50%);
+  animation: toastIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+
+.viewName {
+  color: var(--console-text-muted, #71827f);
+  font-weight: 500;
+  animation: viewNameIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes viewNameIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewName { animation: none; }
+}
+
+/* the rows without a date (the database calendar view's drawer, in the sidebar): dragged onto a day to date them */
+.unscheduled {
+  margin-top: 14px;
+  animation: viewNameIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.unscheduled .unscheduledDrawer {
+  width: auto;
+  max-height: 280px;
+  border: 1px solid var(--calendar-border, var(--db-line));
+  border-radius: 14px;
+  padding: 8px;
+  background: color-mix(in srgb, var(--console-surface, #ffffff) 46%, transparent);
+}
+
+.unscheduled .unscheduledDrawer button {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease, box-shadow 160ms ease;
+}
+
+.unscheduled .unscheduledDrawer button:hover {
+  box-shadow: 0 4px 12px rgba(10, 24, 21, 0.08);
+  transform: translateY(-1px);
+}
+
+.unscheduled .unscheduledDrawer button[data-dragging] {
+  opacity: 0.4;
+}
+
+.unscheduledGhost {
+  position: fixed;
+  z-index: 1300;
+  display: flex;
+  max-width: 220px;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--db-line);
+  border-inline-start: 3px solid var(--db-accent);
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: var(--db-surface);
+  box-shadow: 0 12px 30px rgba(10, 24, 21, 0.22);
+  color: var(--db-ink);
+  font-size: 12px;
+  pointer-events: none;
+  transform: translate(10px, 10px) rotate(-1.5deg);
+  animation: unscheduledGhostIn 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.unscheduledGhost span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.unscheduledGhost small {
+  color: var(--console-accent, #0d9488);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+@keyframes unscheduledGhostIn {
+  from { opacity: 0; transform: translate(10px, 10px) scale(0.92); }
+}
+
+/* the day a dragged row would be dated: styles/globals.css ([data-db-drop-day]; a module selector needs a local class) */
+
+@media (prefers-reduced-motion: reduce) {
+  .unscheduled, .unscheduledGhost { animation: none; }
+  .unscheduled .unscheduledDrawer button { transition: none; }
+}
+
+/*
+   outranks SubscribedCalendars.module.css .more / .toggle whatever order the two sheets load in) */
+.nameHit {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 33px;
+  inset-inline-end: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+  transition: box-shadow 160ms ease;
+}
+
+.nameHit:focus-visible {
+  outline: 2px solid var(--console-accent, #14b8a6);
+  outline-offset: -2px;
+}
+
+.nameHit[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--console-accent, #14b8a6) 45%, transparent);
+}
+
+/* the candidates while the first page comes (a quiet row each), and the list's end that asks for the next page */
+.skeleton {
+  height: 44px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(118, 118, 128, 0.08), rgba(118, 118, 128, 0.16), rgba(118, 118, 128, 0.08));
+  background-size: 200% 100%;
+  animation: candidateShimmer 1.2s ease-in-out infinite;
+}
+@keyframes candidateShimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}
+.more {
+  display: flex;
+  justify-content: center;
+  min-height: 24px;
+  color: var(--console-text-muted, #71827f);
+}
