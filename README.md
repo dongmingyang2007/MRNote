@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="README.md">English</a> · <a href="i18n/README.en-GB.md">English (UK)</a> · <a href="i18n/README.zh.md">简体中文</a> · <a href="i18n/README.zh-TW.md">繁體中文</a> · <a href="i18n/README.ja.md">日本語</a> · <a href="i18n/README.ko.md">한국어</a> · <a href="i18n/README.de.md">Deutsch</a> · <a href="i18n/README.fr.md">Français</a> · <a href="i18n/README.es.md">Español</a> · <a href="i18n/README.es-419.md">Español (Latinoamérica)</a> · <a href="i18n/README.pt-BR.md">Português (Brasil)</a> · <a href="i18n/README.it.md">Italiano</a> · <a href="i18n/README.nl.md">Nederlands</a> · <a href="i18n/README.sv.md">Svenska</a> · <a href="i18n/README.da.md">Dansk</a> · <a href="i18n/README.no.md">Norsk</a> · <a href="i18n/README.fi.md">Suomi</a> · <a href="i18n/README.id.md">Bahasa Indonesia</a> · <a href="i18n/README.th.md">ไทย</a> · <a href="i18n/README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>The AI workspace with real office editors: notebooks, documents, spreadsheets, presentations, PDF and code, a canvas, databases and a calendar — and an AI that works inside your files, with you.</b></p>
+<h3 align="center">Write, Draw, Plan and Edit Office Files All at Once</h3>
+
+<p align="center">An open-source, ready-to-use alternative for Notion, Miro &amp; Microsoft Office.<br>One AI workspace for notes, a canvas, databases and real Word, Excel, PowerPoint and PDF files.</p>
 
 <p align="center"><a href="https://mr-note.com/en"><b>▶ Try online</b></a> · <a href="https://mr-note.com/en/office/download"><b>⬇ Download</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/en/developers">🧑‍💻 Developers</a> · <a href="https://mr-note.com/en/developers/embed">🧩 Embed</a> · <a href="https://mr-note.com/en/developers/mcp">🤖 MCP for AI apps</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 npm SDK</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote is an AI workspace for real work: notebooks that hold Word, Excel, PowerPoint and PDF files beside notes, a canvas, databases and a calendar, with an AI beside every page and live co-editing. **MR Office is now part of MRNote**: its editors, its desktop app and its developer platform continue here, and mroffice.ai moves to mr-note.com. This repository publishes the source of MRNote's editors and of its workspace front-end.
+<p align="center"><em>Docs, a canvas, databases and office files in one workspace, with an AI that works inside them.</em></p>
 
-## What is in MRNote
+## What is MRNote
 
-- **Office editors** — documents, spreadsheets, presentations, PDF and code, built to open and save real Word, Excel and PowerPoint files the way Microsoft Office lays them out.
-- **Notebooks and a canvas** — pages, files and windows on an infinite canvas with ink, shapes, sticky notes, SmartArt and embedded editors; share a notebook and edit together.
-- **Databases** — tables with typed properties and table, board, calendar, timeline, gallery and list views, forms, relations and automations.
-- **Calendar** — plans, events and what the AI remembers on one calendar.
-- **AI that works inside your files** — select or circle what you mean and say what you want: the AI edits paragraphs, cells, formulas, shapes and slides in place, shows you the change before it lands, and every change can be undone. Answers come with charts, tables, checklists and small tools you can use right in the conversation.
-- **Agents and memory** — agents that carry out multi-step work in your notebooks, and a memory graph of the people, projects and decisions that matter, so the AI does not start from zero.
+[MRNote](https://mr-note.com) is an open-source, all-in-one AI workspace for the building blocks of real work: notes and wikis, an edgeless canvas, databases, a calendar, and documents, spreadsheets, presentations and PDFs that open and save as real Word, Excel and PowerPoint files. It is an alternative to Notion, Miro and Microsoft Office in one place. **MR Office is now part of MRNote**: its editors, its desktop app and its developer platform continue here, and mroffice.ai moves to mr-note.com. This repository publishes the source of MRNote's editors and of its workspace front-end.
+
+## Features
+
+**A true canvas for files in any form. Notes, whiteboard and office editors are merged.**
+
+- Put pages, files and live editor windows on an infinite canvas next to ink, shapes, sticky notes and SmartArt. A Word document, a spreadsheet, a deck and a PDF can sit side by side with your notes, each one fully editable where it stands.
+
+**Real office editors, not look-alikes**
+
+- Documents, spreadsheets, presentations, PDF and code, built to open and save real Word, Excel and PowerPoint files the way Microsoft Office lays them out.
+
+**Databases and a calendar for planning**
+
+- Tables with typed properties and table, board, calendar, timeline, gallery and list views, forms, relations and automations. Plans, events and what the AI remembers share one calendar.
+
+**An AI partner that works inside your files**
+
+- Select or circle what you mean and say what you want: the AI edits paragraphs, cells, formulas, shapes and slides in place, shows you the change before it lands, and every change can be undone. Answers come with charts, tables, checklists and small tools you can use right in the conversation. Agents carry out multi-step work in your notebooks, and a memory graph of the people, projects and decisions that matter means the AI does not start from zero.
+
+**Real-time collaborative**
+
+- Share a notebook and edit together: pages, canvas and office files, with live presence.
+
+**Open to your own tools**
+
+- Embed the editors in your web app, or let Claude, ChatGPT, Cursor and Codex edit Office files through the MCP server. See below.
 
 **[Try MRNote free →](https://mr-note.com/en)** · [Plans and pricing](https://mr-note.com/en/pricing)
 

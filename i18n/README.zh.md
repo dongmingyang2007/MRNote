@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>带真正办公编辑器的 AI 工作空间：笔记本、文档、表格、演示、PDF 和代码，加上画布、数据库和日历；AI 直接在你的文件里和你一起干活。</b></p>
+<h3 align="center">写作、绘图、规划、编辑 Office 文件，一处完成</h3>
+
+<p align="center">开源、开箱即用的 Notion、Miro 与 Microsoft Office 替代方案。<br>一个 AI 工作空间，放得下笔记、画布、数据库，以及真正的 Word、Excel、PowerPoint 和 PDF 文件。</p>
 
 <p align="center"><a href="https://mr-note.com/zh"><b>▶ 在线试用</b></a> · <a href="https://mr-note.com/zh/office/download"><b>⬇ 下载</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/zh/developers">🧑‍💻 开发者</a> · <a href="https://mr-note.com/zh/developers/embed">🧩 嵌入</a> · <a href="https://mr-note.com/zh/developers/mcp">🤖 给 AI 应用的 MCP</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 npm SDK</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote 是为真实工作做的 AI 工作空间：笔记本里既能放 Word、Excel、PowerPoint 和 PDF 文件，也能放笔记、画布、数据库和日历；每个页面旁边都有 AI，还能多人实时协作。**MR Office 现在是 MRNote 的一部分**：它的编辑器、桌面版和开发者平台都在这里继续，mroffice.ai 迁移到 mr-note.com。本仓库公开 MRNote 编辑器和工作区前端的源代码。
+<p align="center"><em>文档、画布、数据库和办公文件合在一个工作空间里，AI 直接在其中干活。</em></p>
 
-## MRNote 有什么
+## MRNote 是什么
 
-- **办公编辑器**：文档、表格、演示、PDF 和代码，按微软 Office 的排版打开和保存真正的 Word、Excel、PowerPoint 文件。
-- **笔记本和画布**：页面、文件和窗口放在无限画布上，支持手写墨迹、形状、便签、SmartArt 和嵌入的编辑器；共享笔记本，一起编辑。
-- **数据库**：带类型属性的表格，有表格、看板、日历、时间线、画廊、列表等视图，还有表单、关联和自动化。
-- **日历**：计划、事件和 AI 记住的事放在同一张日历上。
-- **在文件里干活的 AI**：选中或圈出要改的地方，说出想要的结果。AI 直接改段落、单元格、公式、形状和幻灯片，落下之前先给你看改动，每一处都能撤销。回答里还能带图表、表格、清单和可以直接操作的小工具。
-- **智能体和记忆**：智能体在笔记本里完成多步工作；记忆图谱记住重要的人、项目和决定，AI 不用每次从零开始。
+[MRNote](https://mr-note.com/zh) 是开源的一体化 AI 工作空间，把真实工作要用的东西放在一起：笔记与知识库、无边界画布、数据库、日历，以及能按真正的 Word、Excel、PowerPoint 文件打开和保存的文档、表格、演示和 PDF。它在一个地方替代 Notion、Miro 和 Microsoft Office。**MR Office 现在是 MRNote 的一部分**：它的编辑器、桌面版和开发者平台都在这里继续，mroffice.ai 迁移到 mr-note.com。本仓库公开 MRNote 编辑器和工作区前端的源代码。
+
+## 功能
+
+**真正的画布，任何形式的文件都能放。笔记、白板和办公编辑器合为一体。**
+
+- 页面、文件和可编辑的窗口放在无限画布上，旁边是手写墨迹、形状、便签和 SmartArt。Word 文档、表格、演示和 PDF 可以和笔记并排，每一个都能原地编辑。
+
+**真正的办公编辑器，不是长得像而已**
+
+- 文档、表格、演示、PDF 和代码，按微软 Office 的排版打开和保存真正的 Word、Excel、PowerPoint 文件。
+
+**用来规划的数据库和日历**
+
+- 带类型属性的表格，有表格、看板、日历、时间线、画廊、列表等视图，还有表单、关联和自动化。计划、事件和 AI 记住的事放在同一张日历上。
+
+**在文件里干活的 AI 伙伴**
+
+- 选中或圈出要改的地方，说出想要的结果。AI 直接改段落、单元格、公式、形状和幻灯片，落下之前先给你看改动，每一处都能撤销。回答里还能带图表、表格、清单和可以直接操作的小工具。智能体在笔记本里完成多步工作；记忆图谱记住重要的人、项目和决定，AI 不用每次从零开始。
+
+**实时协作**
+
+- 共享笔记本，一起编辑页面、画布和办公文件，能看到彼此在哪里。
+
+**向你自己的工具开放**
+
+- 把编辑器嵌入你的网页应用，或者让 Claude、ChatGPT、Cursor 和 Codex 通过 MCP 服务器编辑 Office 文件，见下文。
 
 **[免费试用 MRNote →](https://mr-note.com/zh)** · [方案与价格](https://mr-note.com/zh/pricing)
 
