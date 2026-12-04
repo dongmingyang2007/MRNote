@@ -56,7 +56,7 @@
 
 **Avoin omille työkaluillesi**
 
-- Upota editorit verkkosovellukseesi tai anna Clauden, ChatGPT:n, Cursorin ja Codexin muokata Office-tiedostoja MCP-palvelimen kautta. Katso alta.
+- Upota editorit verkkosovellukseesi tai anna tekoälysovellusten (Claude, ChatGPT, Cursor ja Codex) muokata Office-tiedostoja MCP-palvelimen kautta. Katso alta.
 
 **[Kokeile MRNotea ilmaiseksi →](https://mr-note.com/fi)** · [Paketit ja hinnat](https://mr-note.com/fi/pricing)
 
