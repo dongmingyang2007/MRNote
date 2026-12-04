@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>De AI-werkruimte met echte kantooreditors: notitieboeken, documenten, spreadsheets, presentaties, pdf en code, met een canvas, databases en een agenda — en een AI die in je bestanden met je meewerkt.</b></p>
+<h3 align="center">Schrijven, tekenen, plannen en Office-bestanden bewerken, alles op één plek</h3>
+
+<p align="center">Een open-source, direct bruikbaar alternatief voor Notion, Miro &amp; Microsoft Office.<br>Eén AI-werkruimte voor notities, een canvas, databases en echte Word-, Excel-, PowerPoint- en pdf-bestanden.</p>
 
 <p align="center"><a href="https://mr-note.com/nl"><b>▶ Online proberen</b></a> · <a href="https://mr-note.com/nl/office/download"><b>⬇ Downloaden</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/nl/developers">🧑‍💻 Ontwikkelaars</a> · <a href="https://mr-note.com/nl/developers/embed">🧩 Insluiten</a> · <a href="https://mr-note.com/nl/developers/mcp">🤖 MCP voor AI-apps</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 npm-SDK</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote is een AI-werkruimte voor echt werk: notitieboeken met Word-, Excel-, PowerPoint- en pdf-bestanden naast notities, een canvas, databases en een agenda, met een AI naast elke pagina en realtime samen bewerken. **MR Office is nu onderdeel van MRNote**: de editors, de desktop-app en het ontwikkelaarsplatform gaan hier verder, en mroffice.ai verhuist naar mr-note.com. Deze repository publiceert de broncode van de editors van MRNote en van de front-end van de werkruimte.
+<p align="center"><em>Documenten, canvas, databases en kantoorbestanden in één werkruimte, met een AI die erin meewerkt.</em></p>
 
-## Wat MRNote biedt
+## Wat is MRNote
 
-- **Kantooreditors** — documenten, spreadsheets, presentaties, pdf en code, gemaakt om echte Word-, Excel- en PowerPoint-bestanden te openen en op te slaan met de opmaak van Microsoft Office.
-- **Notitieboeken en een canvas** — pagina's, bestanden en vensters op een oneindig canvas met handgeschreven inkt, vormen, plaknotities, SmartArt en ingesloten editors; deel een notitieboek en bewerk het samen.
-- **Databases** — tabellen met getypeerde eigenschappen en tabel-, bord-, agenda-, tijdlijn-, galerij- en lijstweergaven, met formulieren, relaties en automatiseringen.
-- **Agenda** — plannen, afspraken en wat de AI onthoudt, in één agenda.
-- **AI die in je bestanden werkt** — selecteer of omcirkel wat je bedoelt en zeg wat je wilt: de AI bewerkt alinea's, cellen, formules, vormen en dia's ter plekke, laat de wijziging zien voordat die wordt toegepast, en elke wijziging kan ongedaan worden gemaakt. Antwoorden bevatten grafieken, tabellen, checklists en kleine hulpmiddelen die je direct in het gesprek gebruikt.
-- **Agents en geheugen** — agents die werk in meerdere stappen in je notitieboeken uitvoeren, en een geheugengraaf van de mensen, projecten en beslissingen die ertoe doen, zodat de AI niet bij nul begint.
+[MRNote](https://mr-note.com) is een open-source, alles-in-één AI-werkruimte voor de bouwstenen van echt werk: notities en wiki’s, een randloos canvas, databases, een agenda en documenten, spreadsheets, presentaties en pdf’s die als echte Word-, Excel- en PowerPoint-bestanden worden geopend en opgeslagen. Het is een alternatief voor Notion, Miro en Microsoft Office op één plek. **MR Office is nu onderdeel van MRNote**: de editors, de desktop-app en het ontwikkelaarsplatform gaan hier verder, en mroffice.ai verhuist naar mr-note.com. Deze repository publiceert de broncode van de editors van MRNote en van de front-end van de werkruimte.
+
+## Functies
+
+**Een echt canvas voor bestanden in elke vorm. Notities, whiteboard en kantooreditors zijn samengevoegd.**
+
+- Pagina's, bestanden en vensters op een oneindig canvas met handgeschreven inkt, vormen, plaknotities, SmartArt en ingesloten editors; deel een notitieboek en bewerk het samen.
+
+**Echte kantooreditors, geen nabootsingen**
+
+- Documenten, spreadsheets, presentaties, pdf en code, gemaakt om echte Word-, Excel- en PowerPoint-bestanden te openen en op te slaan met de opmaak van Microsoft Office.
+
+**Databases en een agenda om te plannen**
+
+- Tabellen met getypeerde eigenschappen en tabel-, bord-, agenda-, tijdlijn-, galerij- en lijstweergaven, met formulieren, relaties en automatiseringen. Plannen, afspraken en wat de AI onthoudt, in één agenda.
+
+**Een AI-partner die in je bestanden werkt**
+
+- Selecteer of omcirkel wat je bedoelt en zeg wat je wilt: de AI bewerkt alinea's, cellen, formules, vormen en dia's ter plekke, laat de wijziging zien voordat die wordt toegepast, en elke wijziging kan ongedaan worden gemaakt. Antwoorden bevatten grafieken, tabellen, checklists en kleine hulpmiddelen die je direct in het gesprek gebruikt. Agents die werk in meerdere stappen in je notitieboeken uitvoeren, en een geheugengraaf van de mensen, projecten en beslissingen die ertoe doen, zodat de AI niet bij nul begint.
+
+**Realtime samenwerken**
+
+- Deel een notitieboek en bewerk samen pagina’s, canvas en kantoorbestanden, terwijl je ziet waar de anderen zijn.
+
+**Open voor je eigen tools**
+
+- Sluit de editors in je webapp in, of laat Claude, ChatGPT, Cursor en Codex Office-bestanden bewerken via de MCP-server. Zie hieronder.
 
 **[Probeer MRNote gratis →](https://mr-note.com/nl)** · [Abonnementen en prijzen](https://mr-note.com/nl/pricing)
 

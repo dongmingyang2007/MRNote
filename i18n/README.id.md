@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>Ruang kerja AI dengan editor perkantoran sungguhan: buku catatan, dokumen, spreadsheet, presentasi, PDF, dan kode, plus kanvas, basis data, dan kalender — serta AI yang bekerja bersama Anda langsung di dalam file Anda.</b></p>
+<h3 align="center">Menulis, menggambar, merencanakan, dan mengedit file Office, semuanya di satu tempat</h3>
+
+<p align="center">Alternatif sumber terbuka yang siap pakai untuk Notion, Miro, dan Microsoft Office.<br>Satu ruang kerja AI untuk catatan, kanvas, basis data, serta file Word, Excel, PowerPoint, dan PDF yang sesungguhnya.</p>
 
 <p align="center"><a href="https://mr-note.com/id"><b>▶ Coba online</b></a> · <a href="https://mr-note.com/id/office/download"><b>⬇ Unduh</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/id/developers">🧑‍💻 Pengembang</a> · <a href="https://mr-note.com/id/developers/embed">🧩 Sematkan</a> · <a href="https://mr-note.com/id/developers/mcp">🤖 MCP untuk aplikasi AI</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 SDK npm</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote adalah ruang kerja AI untuk pekerjaan sungguhan: buku catatan yang memuat file Word, Excel, PowerPoint, dan PDF di samping catatan, kanvas, basis data, dan kalender, dengan AI di samping setiap halaman dan penyuntingan bersama secara waktu nyata. **MR Office kini menjadi bagian dari MRNote**: editornya, aplikasi desktopnya, dan platform pengembangnya berlanjut di sini, dan mroffice.ai pindah ke mr-note.com. Repositori ini menerbitkan kode sumber editor MRNote dan antarmuka ruang kerjanya.
+<p align="center"><em>Dokumen, kanvas, basis data, dan file perkantoran dalam satu ruang kerja, dengan AI yang bekerja di dalamnya.</em></p>
 
-## Apa saja yang ada di MRNote
+## Apa itu MRNote
 
-- **Editor perkantoran** — dokumen, spreadsheet, presentasi, PDF, dan kode, dibuat untuk membuka dan menyimpan file Word, Excel, dan PowerPoint sungguhan dengan tata letak Microsoft Office.
-- **Buku catatan dan kanvas** — halaman, file, dan jendela di kanvas tak terbatas dengan tinta tulisan tangan, bentuk, catatan tempel, SmartArt, dan editor tersemat; bagikan buku catatan dan sunting bersama.
-- **Basis data** — tabel dengan properti bertipe dan tampilan tabel, papan, kalender, lini masa, galeri, dan daftar, dengan formulir, relasi, dan otomatisasi.
-- **Kalender** — rencana, acara, dan hal yang diingat AI dalam satu kalender.
-- **AI yang bekerja di dalam file Anda** — pilih atau lingkari bagian yang Anda maksud, lalu katakan yang Anda inginkan: AI menyunting paragraf, sel, rumus, bentuk, dan slide di tempat, menunjukkan perubahan sebelum diterapkan, dan setiap perubahan bisa dibatalkan. Jawabannya dilengkapi grafik, tabel, daftar periksa, dan alat kecil yang bisa langsung dipakai dalam percakapan.
-- **Agen dan memori** — agen yang mengerjakan tugas bertahap di buku catatan Anda, dan grafik memori berisi orang, proyek, dan keputusan penting, sehingga AI tidak mulai dari nol.
+[MRNote](https://mr-note.com) adalah ruang kerja AI serba ada dan bersumber terbuka untuk unsur-unsur pekerjaan nyata: catatan dan wiki, kanvas tanpa batas, basis data, kalender, serta dokumen, spreadsheet, presentasi, dan PDF yang dibuka dan disimpan sebagai file Word, Excel, dan PowerPoint yang sesungguhnya. MRNote adalah alternatif untuk Notion, Miro, dan Microsoft Office di satu tempat. **MR Office kini menjadi bagian dari MRNote**: editornya, aplikasi desktopnya, dan platform pengembangnya berlanjut di sini, dan mroffice.ai pindah ke mr-note.com. Repositori ini menerbitkan kode sumber editor MRNote dan antarmuka ruang kerjanya.
+
+## Fitur
+
+**Kanvas sungguhan untuk file dalam bentuk apa pun. Catatan, papan tulis, dan editor perkantoran telah menyatu.**
+
+- Halaman, file, dan jendela di kanvas tak terbatas dengan tinta tulisan tangan, bentuk, catatan tempel, SmartArt, dan editor tersemat; bagikan buku catatan dan sunting bersama.
+
+**Editor perkantoran sungguhan, bukan tiruan**
+
+- Dokumen, spreadsheet, presentasi, PDF, dan kode, dibuat untuk membuka dan menyimpan file Word, Excel, dan PowerPoint sungguhan dengan tata letak Microsoft Office.
+
+**Basis data dan kalender untuk perencanaan**
+
+- Tabel dengan properti bertipe dan tampilan tabel, papan, kalender, lini masa, galeri, dan daftar, dengan formulir, relasi, dan otomatisasi. Rencana, acara, dan hal yang diingat AI dalam satu kalender.
+
+**Mitra AI yang bekerja di dalam file Anda**
+
+- Pilih atau lingkari bagian yang Anda maksud, lalu katakan yang Anda inginkan: AI menyunting paragraf, sel, rumus, bentuk, dan slide di tempat, menunjukkan perubahan sebelum diterapkan, dan setiap perubahan bisa dibatalkan. Jawabannya dilengkapi grafik, tabel, daftar periksa, dan alat kecil yang bisa langsung dipakai dalam percakapan. Agen yang mengerjakan tugas bertahap di buku catatan Anda, dan grafik memori berisi orang, proyek, dan keputusan penting, sehingga AI tidak mulai dari nol.
+
+**Kolaborasi waktu nyata**
+
+- Bagikan buku catatan dan edit halaman, kanvas, dan file perkantoran bersama-sama, sambil melihat posisi rekan Anda.
+
+**Terbuka untuk alat Anda sendiri**
+
+- Sematkan editor di aplikasi web Anda, atau biarkan Claude, ChatGPT, Cursor, dan Codex mengedit file Office melalui server MCP. Lihat di bawah.
 
 **[Coba MRNote gratis →](https://mr-note.com/id)** · [Paket dan harga](https://mr-note.com/id/pricing)
 

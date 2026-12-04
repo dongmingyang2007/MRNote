@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>Không gian làm việc AI với trình soạn thảo văn phòng thực thụ: sổ ghi chép, tài liệu, bảng tính, bản trình bày, PDF và mã, cùng bảng vẽ, cơ sở dữ liệu và lịch — và một AI làm việc cùng bạn ngay trong tệp của bạn.</b></p>
+<h3 align="center">Viết, vẽ, lập kế hoạch và chỉnh sửa tệp Office, tất cả ở một nơi</h3>
+
+<p align="center">Một lựa chọn mã nguồn mở, dùng được ngay, thay thế cho Notion, Miro và Microsoft Office.<br>Một không gian làm việc AI cho ghi chú, canvas, cơ sở dữ liệu và các tệp Word, Excel, PowerPoint, PDF thật.</p>
 
 <p align="center"><a href="https://mr-note.com/vi"><b>▶ Dùng thử trực tuyến</b></a> · <a href="https://mr-note.com/vi/office/download"><b>⬇ Tải xuống</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/vi/developers">🧑‍💻 Nhà phát triển</a> · <a href="https://mr-note.com/vi/developers/embed">🧩 Nhúng</a> · <a href="https://mr-note.com/vi/developers/mcp">🤖 MCP cho ứng dụng AI</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 SDK npm</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote là không gian làm việc AI cho công việc thực tế: sổ ghi chép chứa tệp Word, Excel, PowerPoint và PDF bên cạnh ghi chú, bảng vẽ, cơ sở dữ liệu và lịch, có AI bên cạnh mỗi trang và cùng chỉnh sửa theo thời gian thực. **MR Office giờ là một phần của MRNote**: các trình soạn thảo, ứng dụng máy tính và nền tảng nhà phát triển tiếp tục tại đây, và mroffice.ai chuyển sang mr-note.com. Kho mã này công bố mã nguồn của các trình soạn thảo MRNote và giao diện của không gian làm việc.
+<p align="center"><em>Tài liệu, canvas, cơ sở dữ liệu và tệp văn phòng trong một không gian làm việc, với AI làm việc ngay bên trong.</em></p>
 
-## MRNote có gì
+## MRNote là gì
 
-- **Trình soạn thảo văn phòng** — tài liệu, bảng tính, bản trình bày, PDF và mã, được tạo để mở và lưu tệp Word, Excel, PowerPoint thật theo bố cục của Microsoft Office.
-- **Sổ ghi chép và bảng vẽ** — trang, tệp và cửa sổ trên bảng vẽ vô hạn với nét mực viết tay, hình khối, ghi chú dán, SmartArt và trình soạn thảo nhúng; chia sẻ sổ ghi chép và cùng chỉnh sửa.
-- **Cơ sở dữ liệu** — bảng với các thuộc tính có kiểu, các chế độ xem bảng, bảng Kanban, lịch, dòng thời gian, thư viện ảnh và danh sách, cùng biểu mẫu, quan hệ và tự động hóa.
-- **Lịch** — kế hoạch, sự kiện và những gì AI ghi nhớ, trong cùng một lịch.
-- **AI làm việc trong tệp của bạn** — chọn hoặc khoanh vùng điều bạn muốn và nói kết quả bạn cần: AI sửa đoạn văn, ô, công thức, hình khối và trang chiếu ngay tại chỗ, cho bạn xem thay đổi trước khi áp dụng, và mọi thay đổi đều có thể hoàn tác. Câu trả lời đi kèm biểu đồ, bảng, danh sách kiểm tra và công cụ nhỏ dùng ngay trong cuộc trò chuyện.
-- **Tác tử và trí nhớ** — tác tử làm việc nhiều bước trong sổ ghi chép của bạn, và đồ thị trí nhớ lưu những người, dự án và quyết định quan trọng, để AI không phải bắt đầu lại từ đầu.
+[MRNote](https://mr-note.com) là không gian làm việc AI tất cả trong một, mã nguồn mở, dành cho những thành phần của công việc thực tế: ghi chú và wiki, canvas không viền, cơ sở dữ liệu, lịch, cùng tài liệu, bảng tính, bản trình chiếu và PDF được mở và lưu dưới dạng tệp Word, Excel và PowerPoint thật. Đây là lựa chọn thay thế cho Notion, Miro và Microsoft Office ở một nơi. **MR Office giờ là một phần của MRNote**: các trình soạn thảo, ứng dụng máy tính và nền tảng nhà phát triển tiếp tục tại đây, và mroffice.ai chuyển sang mr-note.com. Kho mã này công bố mã nguồn của các trình soạn thảo MRNote và giao diện của không gian làm việc.
+
+## Tính năng
+
+**Một canvas đúng nghĩa cho tệp ở mọi dạng. Ghi chú, bảng trắng và trình soạn thảo văn phòng đã hợp nhất.**
+
+- Trang, tệp và cửa sổ trên bảng vẽ vô hạn với nét mực viết tay, hình khối, ghi chú dán, SmartArt và trình soạn thảo nhúng; chia sẻ sổ ghi chép và cùng chỉnh sửa.
+
+**Trình soạn thảo văn phòng thật, không phải bản nhái**
+
+- Tài liệu, bảng tính, bản trình bày, PDF và mã, được tạo để mở và lưu tệp Word, Excel, PowerPoint thật theo bố cục của Microsoft Office.
+
+**Cơ sở dữ liệu và lịch để lập kế hoạch**
+
+- Bảng với các thuộc tính có kiểu, các chế độ xem bảng, bảng Kanban, lịch, dòng thời gian, thư viện ảnh và danh sách, cùng biểu mẫu, quan hệ và tự động hóa. Kế hoạch, sự kiện và những gì AI ghi nhớ, trong cùng một lịch.
+
+**Một cộng sự AI làm việc ngay trong tệp của bạn**
+
+- Chọn hoặc khoanh vùng điều bạn muốn và nói kết quả bạn cần: AI sửa đoạn văn, ô, công thức, hình khối và trang chiếu ngay tại chỗ, cho bạn xem thay đổi trước khi áp dụng, và mọi thay đổi đều có thể hoàn tác. Câu trả lời đi kèm biểu đồ, bảng, danh sách kiểm tra và công cụ nhỏ dùng ngay trong cuộc trò chuyện. Tác tử làm việc nhiều bước trong sổ ghi chép của bạn, và đồ thị trí nhớ lưu những người, dự án và quyết định quan trọng, để AI không phải bắt đầu lại từ đầu.
+
+**Cộng tác theo thời gian thực**
+
+- Chia sẻ sổ tay và cùng chỉnh sửa trang, canvas và tệp văn phòng, đồng thời thấy mọi người đang ở đâu.
+
+**Mở cho công cụ của riêng bạn**
+
+- Nhúng các trình soạn thảo vào ứng dụng web của bạn, hoặc để Claude, ChatGPT, Cursor và Codex chỉnh sửa tệp Office qua máy chủ MCP. Xem bên dưới.
 
 **[Dùng thử MRNote miễn phí →](https://mr-note.com/vi)** · [Gói và giá](https://mr-note.com/vi/pricing)
 

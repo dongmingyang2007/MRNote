@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>本物のオフィスエディターを備えた AI ワークスペース。ノートブック、文書、スプレッドシート、プレゼンテーション、PDF、コードに、キャンバス、データベース、カレンダー。AI があなたのファイルの中で一緒に作業します。</b></p>
+<h3 align="center">書く、描く、計画する、Office ファイルを編集する。すべてを一か所で</h3>
+
+<p align="center">Notion、Miro、Microsoft Office に代わる、オープンソースですぐに使える選択肢。<br>ノート、キャンバス、データベース、そして本物の Word、Excel、PowerPoint、PDF ファイルのための AI ワークスペース。</p>
 
 <p align="center"><a href="https://mr-note.com/ja"><b>▶ オンラインで試す</b></a> · <a href="https://mr-note.com/ja/office/download"><b>⬇ ダウンロード</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/ja/developers">🧑‍💻 開発者向け</a> · <a href="https://mr-note.com/ja/developers/embed">🧩 埋め込み</a> · <a href="https://mr-note.com/ja/developers/mcp">🤖 AI アプリ向け MCP</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 npm SDK</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote は実際の仕事のための AI ワークスペースです。ノートブックには Word、Excel、PowerPoint、PDF のファイルと、メモ、キャンバス、データベース、カレンダーを一緒に置けます。どのページにも AI がいて、リアルタイムで共同編集できます。**MR Office は MRNote の一部になりました**。エディター、デスクトップアプリ、開発者プラットフォームはここで引き続き提供され、mroffice.ai は mr-note.com に移ります。このリポジトリでは、MRNote のエディターとワークスペースのフロントエンドのソースコードを公開しています。
+<p align="center"><em>文書、キャンバス、データベース、オフィスファイルを一つのワークスペースに。AI がその中で作業します。</em></p>
 
-## MRNote でできること
+## MRNote とは
 
-- **オフィスエディター** — 文書、スプレッドシート、プレゼンテーション、PDF、コード。本物の Word、Excel、PowerPoint ファイルを、Microsoft Office と同じレイアウトで開いて保存します。
-- **ノートブックとキャンバス** — ページ、ファイル、ウィンドウを無限キャンバスに配置。手書きインク、図形、付箋、SmartArt、埋め込みエディターに対応し、ノートブックを共有して一緒に編集できます。
-- **データベース** — 型付きプロパティを持つテーブル。表、ボード、カレンダー、タイムライン、ギャラリー、リストのビュー、フォーム、リレーション、オートメーション。
-- **カレンダー** — 予定、イベント、AI が覚えていることを一つのカレンダーに。
-- **ファイルの中で働く AI** — 変えたい部分を選択するか丸で囲み、望む結果を伝えるだけ。AI が段落、セル、数式、図形、スライドをその場で編集し、反映前に変更を見せ、どの変更も元に戻せます。回答にはグラフ、表、チェックリスト、その場で使える小さなツールも付きます。
-- **エージェントとメモリ** — ノートブックで複数ステップの作業をこなすエージェントと、大事な人、プロジェクト、決定を覚えておくメモリグラフ。AI が毎回ゼロから始めることはありません。
+[MRNote](https://mr-note.com) は、実際の仕事に必要な要素を一つにまとめたオープンソースのオールインワン AI ワークスペースです。ノートと Wiki、無限キャンバス、データベース、カレンダー、そして本物の Word、Excel、PowerPoint ファイルとして開いて保存できる文書、スプレッドシート、プレゼンテーション、PDF。Notion、Miro、Microsoft Office の代わりを一か所で担います。**MR Office は MRNote の一部になりました**。エディター、デスクトップアプリ、開発者プラットフォームはここで引き続き提供され、mroffice.ai は mr-note.com に移ります。このリポジトリでは、MRNote のエディターとワークスペースのフロントエンドのソースコードを公開しています。
+
+## 機能
+
+**あらゆる形のファイルを置ける本物のキャンバス。ノート、ホワイトボード、オフィスエディターが一体に。**
+
+- ページ、ファイル、ウィンドウを無限キャンバスに配置。手書きインク、図形、付箋、SmartArt、埋め込みエディターに対応し、ノートブックを共有して一緒に編集できます。
+
+**見た目だけではない、本物のオフィスエディター**
+
+- 文書、スプレッドシート、プレゼンテーション、PDF、コード。本物の Word、Excel、PowerPoint ファイルを、Microsoft Office と同じレイアウトで開いて保存します。
+
+**計画のためのデータベースとカレンダー**
+
+- 型付きプロパティを持つテーブル。表、ボード、カレンダー、タイムライン、ギャラリー、リストのビュー、フォーム、リレーション、オートメーション。予定、イベント、AI が覚えていることを一つのカレンダーに。
+
+**ファイルの中で作業する AI パートナー**
+
+- 変えたい部分を選択するか丸で囲み、望む結果を伝えるだけ。AI が段落、セル、数式、図形、スライドをその場で編集し、反映前に変更を見せ、どの変更も元に戻せます。回答にはグラフ、表、チェックリスト、その場で使える小さなツールも付きます。ノートブックで複数ステップの作業をこなすエージェントと、大事な人、プロジェクト、決定を覚えておくメモリグラフ。AI が毎回ゼロから始めることはありません。
+
+**リアルタイム共同編集**
+
+- ノートブックを共有して、ページ、キャンバス、オフィスファイルを一緒に編集できます。相手の居場所も見えます。
+
+**あなたのツールに開かれています**
+
+- エディターを自分の Web アプリに埋め込んだり、Claude、ChatGPT、Cursor、Codex に MCP サーバー経由で Office ファイルを編集させたりできます。詳しくは下記をご覧ください。
 
 **[MRNote を無料で試す →](https://mr-note.com/ja)** · [プランと料金](https://mr-note.com/ja/pricing)
 

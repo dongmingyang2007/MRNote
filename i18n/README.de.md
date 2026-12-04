@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>Der KI-Arbeitsbereich mit echten Office-Editoren: Notizbücher, Dokumente, Tabellen, Präsentationen, PDF und Code, dazu ein Canvas, Datenbanken und ein Kalender – und eine KI, die direkt in Ihren Dateien mit Ihnen arbeitet.</b></p>
+<h3 align="center">Schreiben, zeichnen, planen und Office-Dateien bearbeiten – alles an einem Ort</h3>
+
+<p align="center">Eine quelloffene, sofort einsatzbereite Alternative zu Notion, Miro &amp; Microsoft Office.<br>Ein KI-Arbeitsbereich für Notizen, eine Leinwand, Datenbanken und echte Word-, Excel-, PowerPoint- und PDF-Dateien.</p>
 
 <p align="center"><a href="https://mr-note.com/de"><b>▶ Online ausprobieren</b></a> · <a href="https://mr-note.com/de/office/download"><b>⬇ Herunterladen</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/de/developers">🧑‍💻 Entwickler</a> · <a href="https://mr-note.com/de/developers/embed">🧩 Einbetten</a> · <a href="https://mr-note.com/de/developers/mcp">🤖 MCP für KI-Apps</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 npm-SDK</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote ist ein KI-Arbeitsbereich für echte Arbeit: Notizbücher, die Word-, Excel-, PowerPoint- und PDF-Dateien neben Notizen, einem Canvas, Datenbanken und einem Kalender enthalten, mit einer KI neben jeder Seite und gemeinsamer Bearbeitung in Echtzeit. **MR Office ist jetzt Teil von MRNote**: Die Editoren, die Desktop-App und die Entwicklerplattform gehen hier weiter, und mroffice.ai zieht nach mr-note.com um. Dieses Repository veröffentlicht den Quellcode der MRNote-Editoren und des Frontends des Arbeitsbereichs.
+<p align="center"><em>Dokumente, Leinwand, Datenbanken und Office-Dateien in einem Arbeitsbereich – mit einer KI, die direkt darin arbeitet.</em></p>
 
-## Was MRNote bietet
+## Was ist MRNote
 
-- **Office-Editoren** – Dokumente, Tabellen, Präsentationen, PDF und Code, gebaut, um echte Word-, Excel- und PowerPoint-Dateien so zu öffnen und zu speichern, wie Microsoft Office sie setzt.
-- **Notizbücher und ein Canvas** – Seiten, Dateien und Fenster auf einem unendlichen Canvas mit Freihand-Tinte, Formen, Haftnotizen, SmartArt und eingebetteten Editoren; Notizbücher teilen und gemeinsam bearbeiten.
-- **Datenbanken** – Tabellen mit typisierten Eigenschaften und Tabellen-, Board-, Kalender-, Zeitleisten-, Galerie- und Listenansicht, Formularen, Verknüpfungen und Automationen.
-- **Kalender** – Pläne, Termine und das, woran sich die KI erinnert, in einem Kalender.
-- **KI, die in Ihren Dateien arbeitet** – markieren oder umkreisen Sie, was Sie meinen, und sagen Sie, was Sie wollen: Die KI bearbeitet Absätze, Zellen, Formeln, Formen und Folien an Ort und Stelle, zeigt die Änderung, bevor sie übernommen wird, und jede Änderung lässt sich rückgängig machen. Antworten enthalten Diagramme, Tabellen, Checklisten und kleine Werkzeuge, die Sie direkt im Gespräch nutzen.
-- **Agenten und Gedächtnis** – Agenten erledigen mehrstufige Arbeit in Ihren Notizbüchern, und ein Gedächtnisgraph behält Personen, Projekte und Entscheidungen, damit die KI nicht bei null anfängt.
+[MRNote](https://mr-note.com) ist ein quelloffener All-in-one-KI-Arbeitsbereich für die Bausteine echter Arbeit: Notizen und Wikis, eine grenzenlose Leinwand, Datenbanken, ein Kalender sowie Dokumente, Tabellen, Präsentationen und PDFs, die sich als echte Word-, Excel- und PowerPoint-Dateien öffnen und speichern lassen. Es ist eine Alternative zu Notion, Miro und Microsoft Office an einem Ort. **MR Office ist jetzt Teil von MRNote**: Die Editoren, die Desktop-App und die Entwicklerplattform gehen hier weiter, und mroffice.ai zieht nach mr-note.com um. Dieses Repository veröffentlicht den Quellcode der MRNote-Editoren und des Frontends des Arbeitsbereichs.
+
+## Funktionen
+
+**Eine echte Leinwand für Dateien in jeder Form. Notizen, Whiteboard und Office-Editoren sind verschmolzen.**
+
+- Seiten, Dateien und Fenster auf einem unendlichen Canvas mit Freihand-Tinte, Formen, Haftnotizen, SmartArt und eingebetteten Editoren; Notizbücher teilen und gemeinsam bearbeiten.
+
+**Echte Office-Editoren, keine Nachbildungen**
+
+- Dokumente, Tabellen, Präsentationen, PDF und Code, gebaut, um echte Word-, Excel- und PowerPoint-Dateien so zu öffnen und zu speichern, wie Microsoft Office sie setzt.
+
+**Datenbanken und ein Kalender für die Planung**
+
+- Tabellen mit typisierten Eigenschaften und Tabellen-, Board-, Kalender-, Zeitleisten-, Galerie- und Listenansicht, Formularen, Verknüpfungen und Automationen. Pläne, Termine und das, woran sich die KI erinnert, in einem Kalender.
+
+**Ein KI-Partner, der in Ihren Dateien arbeitet**
+
+- Markieren oder umkreisen Sie, was Sie meinen, und sagen Sie, was Sie wollen: Die KI bearbeitet Absätze, Zellen, Formeln, Formen und Folien an Ort und Stelle, zeigt die Änderung, bevor sie übernommen wird, und jede Änderung lässt sich rückgängig machen. Antworten enthalten Diagramme, Tabellen, Checklisten und kleine Werkzeuge, die Sie direkt im Gespräch nutzen. Agenten erledigen mehrstufige Arbeit in Ihren Notizbüchern, und ein Gedächtnisgraph behält Personen, Projekte und Entscheidungen, damit die KI nicht bei null anfängt.
+
+**Zusammenarbeit in Echtzeit**
+
+- Teilen Sie ein Notizbuch und bearbeiten Sie Seiten, Leinwand und Office-Dateien gemeinsam – Sie sehen, wo die anderen gerade sind.
+
+**Offen für Ihre eigenen Werkzeuge**
+
+- Betten Sie die Editoren in Ihre Web-App ein oder lassen Sie Claude, ChatGPT, Cursor und Codex Office-Dateien über den MCP-Server bearbeiten. Siehe unten.
 
 **[MRNote kostenlos ausprobieren →](https://mr-note.com/de)** · [Pläne und Preise](https://mr-note.com/de/pricing)
 

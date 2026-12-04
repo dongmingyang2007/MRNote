@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>El espacio de trabajo con IA y editores ofimáticos de verdad: cuadernos, documentos, hojas de cálculo, presentaciones, PDF y código, con un lienzo, bases de datos y un calendario, y una IA que trabaja contigo dentro de tus archivos.</b></p>
+<h3 align="center">Escribe, dibuja, planifica y edita archivos de Office, todo en un mismo lugar</h3>
+
+<p align="center">Una alternativa de código abierto y lista para usar a Notion, Miro y Microsoft Office.<br>Un espacio de trabajo con IA para notas, un lienzo, bases de datos y archivos reales de Word, Excel, PowerPoint y PDF.</p>
 
 <p align="center"><a href="https://mr-note.com/es-419"><b>▶ Probar en línea</b></a> · <a href="https://mr-note.com/es-419/office/download"><b>⬇ Descargar</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/es-419/developers">🧑‍💻 Desarrolladores</a> · <a href="https://mr-note.com/es-419/developers/embed">🧩 Incrustar</a> · <a href="https://mr-note.com/es-419/developers/mcp">🤖 MCP para apps de IA</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 SDK de npm</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote es un espacio de trabajo con IA para el trabajo real: cuadernos que reúnen archivos de Word, Excel, PowerPoint y PDF junto a notas, un lienzo, bases de datos y un calendario, con una IA al lado de cada página y edición conjunta en tiempo real. **MR Office ahora forma parte de MRNote**: sus editores, su aplicación de escritorio y su plataforma para desarrolladores continúan aquí, y mroffice.ai se traslada a mr-note.com. Este repositorio publica el código fuente de los editores de MRNote y de la interfaz de su espacio de trabajo.
+<p align="center"><em>Documentos, lienzo, bases de datos y archivos de oficina en un solo espacio de trabajo, con una IA que trabaja dentro de ellos.</em></p>
 
-## Qué ofrece MRNote
+## Qué es MRNote
 
-- **Editores ofimáticos**: documentos, hojas de cálculo, presentaciones, PDF y código, hechos para abrir y guardar archivos reales de Word, Excel y PowerPoint con el diseño de Microsoft Office.
-- **Cuadernos y lienzo**: páginas, archivos y ventanas en un lienzo infinito con tinta a mano alzada, formas, notas adhesivas, SmartArt y editores incrustados; comparte un cuaderno y edítenlo juntos.
-- **Bases de datos**: tablas con propiedades tipadas y vistas de tabla, tablero, calendario, cronología, galería y lista, con formularios, relaciones y automatizaciones.
-- **Calendario**: planes, eventos y lo que recuerda la IA, en un solo calendario.
-- **IA que trabaja dentro de tus archivos**: selecciona o rodea lo que quieres cambiar y di lo que buscas. La IA edita párrafos, celdas, fórmulas, formas y diapositivas en el lugar, te muestra el cambio antes de aplicarlo y cualquier cambio se puede deshacer. Sus respuestas incluyen gráficos, tablas, listas de comprobación y pequeñas herramientas que se usan dentro de la conversación.
-- **Agentes y memoria**: agentes que hacen trabajo de varios pasos en tus cuadernos y un grafo de memoria con las personas, proyectos y decisiones importantes, para que la IA no empiece de cero.
+[MRNote](https://mr-note.com) es un espacio de trabajo con IA, todo en uno y de código abierto, para las piezas del trabajo real: notas y wikis, un lienzo sin bordes, bases de datos, un calendario y documentos, hojas de cálculo, presentaciones y PDF que se abren y se guardan como archivos reales de Word, Excel y PowerPoint. Es una alternativa a Notion, Miro y Microsoft Office en un solo lugar. **MR Office ahora forma parte de MRNote**: sus editores, su aplicación de escritorio y su plataforma para desarrolladores continúan aquí, y mroffice.ai se traslada a mr-note.com. Este repositorio publica el código fuente de los editores de MRNote y de la interfaz de su espacio de trabajo.
+
+## Funciones
+
+**Un lienzo de verdad para archivos de cualquier tipo. Notas, pizarra y editores ofimáticos se fusionaron.**
+
+- Páginas, archivos y ventanas en un lienzo infinito con tinta a mano alzada, formas, notas adhesivas, SmartArt y editores incrustados; comparte un cuaderno y edítenlo juntos.
+
+**Editores ofimáticos de verdad, no imitaciones**
+
+- Documentos, hojas de cálculo, presentaciones, PDF y código, hechos para abrir y guardar archivos reales de Word, Excel y PowerPoint con el diseño de Microsoft Office.
+
+**Bases de datos y un calendario para planificar**
+
+- Tablas con propiedades tipadas y vistas de tabla, tablero, calendario, cronología, galería y lista, con formularios, relaciones y automatizaciones. Planes, eventos y lo que recuerda la IA, en un solo calendario.
+
+**Un compañero de IA que trabaja dentro de tus archivos**
+
+- Selecciona o rodea lo que quieres cambiar y di lo que buscas. La IA edita párrafos, celdas, fórmulas, formas y diapositivas en el lugar, te muestra el cambio antes de aplicarlo y cualquier cambio se puede deshacer. Sus respuestas incluyen gráficos, tablas, listas de comprobación y pequeñas herramientas que se usan dentro de la conversación. Agentes que hacen trabajo de varios pasos en tus cuadernos y un grafo de memoria con las personas, proyectos y decisiones importantes, para que la IA no empiece de cero.
+
+**Colaboración en tiempo real**
+
+- Comparte un cuaderno y editen juntos páginas, lienzo y archivos de oficina, viendo dónde está cada persona.
+
+**Abierto a tus propias herramientas**
+
+- Integra los editores en tu aplicación web, o deja que Claude, ChatGPT, Cursor y Codex editen archivos de Office mediante el servidor MCP. Consulta más abajo.
 
 **[Prueba MRNote gratis →](https://mr-note.com/es)** · [Planes y precios](https://mr-note.com/es-419/pricing)
 

@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>L’espace de travail IA avec de vrais éditeurs bureautiques : carnets, documents, tableurs, présentations, PDF et code, avec un canevas, des bases de données et un calendrier — et une IA qui travaille avec vous, directement dans vos fichiers.</b></p>
+<h3 align="center">Écrire, dessiner, planifier et modifier des fichiers Office, au même endroit</h3>
+
+<p align="center">Une alternative open source et prête à l’emploi à Notion, Miro et Microsoft Office.<br>Un espace de travail IA pour les notes, un canevas, des bases de données et de vrais fichiers Word, Excel, PowerPoint et PDF.</p>
 
 <p align="center"><a href="https://mr-note.com/fr"><b>▶ Essayer en ligne</b></a> · <a href="https://mr-note.com/fr/office/download"><b>⬇ Télécharger</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/fr/developers">🧑‍💻 Développeurs</a> · <a href="https://mr-note.com/fr/developers/embed">🧩 Intégration</a> · <a href="https://mr-note.com/fr/developers/mcp">🤖 MCP pour les apps d’IA</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 SDK npm</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote est un espace de travail IA pour le vrai travail : des carnets qui réunissent des fichiers Word, Excel, PowerPoint et PDF, des notes, un canevas, des bases de données et un calendrier, avec une IA à côté de chaque page et la coédition en temps réel. **MR Office fait désormais partie de MRNote** : ses éditeurs, son application de bureau et sa plateforme développeurs continuent ici, et mroffice.ai déménage vers mr-note.com. Ce dépôt publie le code source des éditeurs de MRNote et de l’interface de son espace de travail.
+<p align="center"><em>Documents, canevas, bases de données et fichiers bureautiques dans un seul espace de travail, avec une IA qui travaille à l’intérieur.</em></p>
 
-## Ce que propose MRNote
+## Qu’est-ce que MRNote
 
-- **Éditeurs bureautiques** — documents, tableurs, présentations, PDF et code, conçus pour ouvrir et enregistrer de vrais fichiers Word, Excel et PowerPoint avec la mise en page de Microsoft Office.
-- **Carnets et canevas** — pages, fichiers et fenêtres sur un canevas infini, avec encre manuscrite, formes, notes adhésives, SmartArt et éditeurs intégrés ; partagez un carnet et éditez-le à plusieurs.
-- **Bases de données** — des tables aux propriétés typées, avec vues tableau, tableau Kanban, calendrier, chronologie, galerie et liste, formulaires, relations et automatisations.
-- **Calendrier** — plans, événements et ce dont l’IA se souvient, dans un seul calendrier.
-- **Une IA qui travaille dans vos fichiers** — sélectionnez ou entourez ce que vous visez et dites ce que vous voulez : l’IA modifie paragraphes, cellules, formules, formes et diapositives sur place, vous montre la modification avant de l’appliquer, et chaque modification peut être annulée. Ses réponses incluent graphiques, tableaux, listes de contrôle et petits outils utilisables directement dans la conversation.
-- **Agents et mémoire** — des agents qui mènent un travail en plusieurs étapes dans vos carnets, et un graphe de mémoire des personnes, projets et décisions qui comptent, pour que l’IA ne reparte jamais de zéro.
+[MRNote](https://mr-note.com) est un espace de travail IA tout-en-un et open source pour les éléments du travail réel : notes et wikis, canevas sans bords, bases de données, calendrier, ainsi que documents, feuilles de calcul, présentations et PDF qui s’ouvrent et s’enregistrent comme de vrais fichiers Word, Excel et PowerPoint. C’est une alternative à Notion, Miro et Microsoft Office en un seul endroit. **MR Office fait désormais partie de MRNote** : ses éditeurs, son application de bureau et sa plateforme développeurs continuent ici, et mroffice.ai déménage vers mr-note.com. Ce dépôt publie le code source des éditeurs de MRNote et de l’interface de son espace de travail.
+
+## Fonctionnalités
+
+**Un vrai canevas pour des fichiers de toute forme. Notes, tableau blanc et éditeurs bureautiques ne font plus qu’un.**
+
+- Pages, fichiers et fenêtres sur un canevas infini, avec encre manuscrite, formes, notes adhésives, SmartArt et éditeurs intégrés ; partagez un carnet et éditez-le à plusieurs.
+
+**De vrais éditeurs bureautiques, pas des imitations**
+
+- Documents, tableurs, présentations, PDF et code, conçus pour ouvrir et enregistrer de vrais fichiers Word, Excel et PowerPoint avec la mise en page de Microsoft Office.
+
+**Des bases de données et un calendrier pour planifier**
+
+- Des tables aux propriétés typées, avec vues tableau, tableau Kanban, calendrier, chronologie, galerie et liste, formulaires, relations et automatisations. Plans, événements et ce dont l’IA se souvient, dans un seul calendrier.
+
+**Un partenaire IA qui travaille dans vos fichiers**
+
+- Sélectionnez ou entourez ce que vous visez et dites ce que vous voulez : l’IA modifie paragraphes, cellules, formules, formes et diapositives sur place, vous montre la modification avant de l’appliquer, et chaque modification peut être annulée. Ses réponses incluent graphiques, tableaux, listes de contrôle et petits outils utilisables directement dans la conversation. Des agents qui mènent un travail en plusieurs étapes dans vos carnets, et un graphe de mémoire des personnes, projets et décisions qui comptent, pour que l’IA ne reparte jamais de zéro.
+
+**Collaboration en temps réel**
+
+- Partagez un carnet et modifiez ensemble pages, canevas et fichiers bureautiques, en voyant où se trouve chacun.
+
+**Ouvert à vos propres outils**
+
+- Intégrez les éditeurs à votre application web, ou laissez Claude, ChatGPT, Cursor et Codex modifier des fichiers Office via le serveur MCP. Voir ci-dessous.
 
 **[Essayer MRNote gratuitement →](https://mr-note.com/fr)** · [Offres et tarifs](https://mr-note.com/fr/pricing)
 

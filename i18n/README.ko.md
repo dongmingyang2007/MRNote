@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>진짜 오피스 편집기를 갖춘 AI 워크스페이스: 노트북, 문서, 스프레드시트, 프레젠테이션, PDF, 코드에 캔버스, 데이터베이스, 캘린더까지. AI가 파일 안에서 함께 작업합니다.</b></p>
+<h3 align="center">쓰기, 그리기, 계획, Office 파일 편집을 한곳에서</h3>
+
+<p align="center">Notion, Miro, Microsoft Office를 대신하는, 바로 쓸 수 있는 오픈 소스 대안.<br>노트, 캔버스, 데이터베이스, 그리고 실제 Word, Excel, PowerPoint, PDF 파일을 위한 하나의 AI 워크스페이스.</p>
 
 <p align="center"><a href="https://mr-note.com/ko"><b>▶ 온라인으로 사용해 보기</b></a> · <a href="https://mr-note.com/ko/office/download"><b>⬇ 다운로드</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/ko/developers">🧑‍💻 개발자</a> · <a href="https://mr-note.com/ko/developers/embed">🧩 임베드</a> · <a href="https://mr-note.com/ko/developers/mcp">🤖 AI 앱용 MCP</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 npm SDK</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote는 실제 업무를 위한 AI 워크스페이스입니다. 노트북 안에 Word, Excel, PowerPoint, PDF 파일과 메모, 캔버스, 데이터베이스, 캘린더를 함께 둘 수 있고, 모든 페이지 옆에 AI가 있으며 실시간으로 공동 편집할 수 있습니다. **MR Office는 이제 MRNote의 일부입니다.** 편집기, 데스크톱 앱, 개발자 플랫폼은 여기서 계속되며 mroffice.ai는 mr-note.com으로 옮겨갑니다. 이 저장소는 MRNote 편집기와 워크스페이스 프런트엔드의 소스 코드를 공개합니다.
+<p align="center"><em>문서, 캔버스, 데이터베이스, 오피스 파일이 하나의 워크스페이스에. AI가 그 안에서 함께 작업합니다.</em></p>
 
-## MRNote에 있는 것
+## MRNote란
 
-- **오피스 편집기** — 문서, 스프레드시트, 프레젠테이션, PDF, 코드. 진짜 Word, Excel, PowerPoint 파일을 Microsoft Office와 같은 레이아웃으로 열고 저장합니다.
-- **노트북과 캔버스** — 페이지, 파일, 창을 무한 캔버스에 배치하고 손글씨 잉크, 도형, 스티커 메모, SmartArt, 내장 편집기를 쓸 수 있습니다. 노트북을 공유해 함께 편집하세요.
-- **데이터베이스** — 유형이 있는 속성의 테이블과 표, 보드, 캘린더, 타임라인, 갤러리, 목록 보기, 양식, 관계, 자동화.
-- **캘린더** — 계획, 일정, AI가 기억하는 내용을 하나의 캘린더에.
-- **파일 안에서 일하는 AI** — 바꿀 부분을 선택하거나 동그라미로 표시하고 원하는 결과를 말하세요. AI가 단락, 셀, 수식, 도형, 슬라이드를 그 자리에서 수정하고, 적용 전에 변경 내용을 보여 주며, 모든 변경은 되돌릴 수 있습니다. 답변에는 차트, 표, 체크리스트, 대화 안에서 바로 쓰는 작은 도구도 함께 나옵니다.
-- **에이전트와 메모리** — 노트북에서 여러 단계의 작업을 수행하는 에이전트, 중요한 사람과 프로젝트와 결정을 기억하는 메모리 그래프. AI가 매번 처음부터 시작하지 않습니다.
+[MRNote](https://mr-note.com)는 실제 업무에 필요한 요소를 한데 모은 오픈 소스 올인원 AI 워크스페이스입니다. 노트와 위키, 무한 캔버스, 데이터베이스, 캘린더, 그리고 실제 Word, Excel, PowerPoint 파일로 열고 저장하는 문서, 스프레드시트, 프레젠테이션, PDF를 담습니다. Notion, Miro, Microsoft Office를 한곳에서 대신합니다. **MR Office는 이제 MRNote의 일부입니다.** 편집기, 데스크톱 앱, 개발자 플랫폼은 여기서 계속되며 mroffice.ai는 mr-note.com으로 옮겨갑니다. 이 저장소는 MRNote 편집기와 워크스페이스 프런트엔드의 소스 코드를 공개합니다.
+
+## 기능
+
+**어떤 형태의 파일이든 올릴 수 있는 진짜 캔버스. 노트, 화이트보드, 오피스 편집기가 하나로 합쳐졌습니다.**
+
+- 페이지, 파일, 창을 무한 캔버스에 배치하고 손글씨 잉크, 도형, 스티커 메모, SmartArt, 내장 편집기를 쓸 수 있습니다. 노트북을 공유해 함께 편집하세요.
+
+**흉내가 아닌 진짜 오피스 편집기**
+
+- 문서, 스프레드시트, 프레젠테이션, PDF, 코드. 진짜 Word, Excel, PowerPoint 파일을 Microsoft Office와 같은 레이아웃으로 열고 저장합니다.
+
+**계획을 위한 데이터베이스와 캘린더**
+
+- 유형이 있는 속성의 테이블과 표, 보드, 캘린더, 타임라인, 갤러리, 목록 보기, 양식, 관계, 자동화. 계획, 일정, AI가 기억하는 내용을 하나의 캘린더에.
+
+**파일 안에서 일하는 AI 파트너**
+
+- 바꿀 부분을 선택하거나 동그라미로 표시하고 원하는 결과를 말하세요. AI가 단락, 셀, 수식, 도형, 슬라이드를 그 자리에서 수정하고, 적용 전에 변경 내용을 보여 주며, 모든 변경은 되돌릴 수 있습니다. 답변에는 차트, 표, 체크리스트, 대화 안에서 바로 쓰는 작은 도구도 함께 나옵니다. 노트북에서 여러 단계의 작업을 수행하는 에이전트, 중요한 사람과 프로젝트와 결정을 기억하는 메모리 그래프. AI가 매번 처음부터 시작하지 않습니다.
+
+**실시간 공동 작업**
+
+- 노트북을 공유하고 페이지, 캔버스, 오피스 파일을 함께 편집하세요. 서로의 위치도 보입니다.
+
+**내 도구에 열려 있습니다**
+
+- 편집기를 내 웹 앱에 임베드하거나, Claude, ChatGPT, Cursor, Codex가 MCP 서버를 통해 Office 파일을 편집하게 할 수 있습니다. 아래를 참고하세요.
 
 **[MRNote 무료로 사용해 보기 →](https://mr-note.com/ko)** · [요금제와 가격](https://mr-note.com/ko/pricing)
 

@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>AI-arbetsytan med riktiga kontorsredigerare: anteckningsböcker, dokument, kalkylblad, presentationer, PDF och kod, med en canvas, databaser och en kalender — och en AI som arbetar med dig direkt i dina filer.</b></p>
+<h3 align="center">Skriv, rita, planera och redigera Office-filer, allt på ett ställe</h3>
+
+<p align="center">Ett färdigt alternativ med öppen källkod till Notion, Miro och Microsoft Office.<br>En AI-arbetsyta för anteckningar, en canvas, databaser och riktiga Word-, Excel-, PowerPoint- och PDF-filer.</p>
 
 <p align="center"><a href="https://mr-note.com/sv"><b>▶ Prova online</b></a> · <a href="https://mr-note.com/sv/office/download"><b>⬇ Ladda ned</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/sv/developers">🧑‍💻 Utvecklare</a> · <a href="https://mr-note.com/sv/developers/embed">🧩 Bädda in</a> · <a href="https://mr-note.com/sv/developers/mcp">🤖 MCP för AI-appar</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 npm-SDK</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote är en AI-arbetsyta för riktigt arbete: anteckningsböcker som rymmer Word-, Excel-, PowerPoint- och PDF-filer bredvid anteckningar, en canvas, databaser och en kalender, med en AI bredvid varje sida och samredigering i realtid. **MR Office är nu en del av MRNote**: redigerarna, skrivbordsappen och utvecklarplattformen fortsätter här, och mroffice.ai flyttar till mr-note.com. Det här repot publicerar källkoden till MRNotes redigerare och arbetsytans frontend.
+<p align="center"><em>Dokument, canvas, databaser och kontorsfiler i en arbetsyta, med en AI som arbetar i dem.</em></p>
 
-## Det här finns i MRNote
+## Vad är MRNote
 
-- **Kontorsredigerare** — dokument, kalkylblad, presentationer, PDF och kod, byggda för att öppna och spara riktiga Word-, Excel- och PowerPoint-filer med Microsoft Offices layout.
-- **Anteckningsböcker och canvas** — sidor, filer och fönster på en oändlig canvas med handskrivet bläck, former, lappar, SmartArt och inbäddade redigerare; dela en anteckningsbok och redigera tillsammans.
-- **Databaser** — tabeller med typade egenskaper och vyer som tabell, tavla, kalender, tidslinje, galleri och lista, med formulär, relationer och automatiseringar.
-- **Kalender** — planer, händelser och det AI:n minns, i en och samma kalender.
-- **AI som arbetar i dina filer** — markera eller ringa in det du menar och säg vad du vill: AI:n redigerar stycken, celler, formler, former och bilder på plats, visar ändringen innan den tillämpas, och varje ändring kan ångras. Svaren innehåller diagram, tabeller, checklistor och små verktyg som du använder direkt i samtalet.
-- **Agenter och minne** — agenter som utför arbete i flera steg i dina anteckningsböcker, och en minnesgraf över de personer, projekt och beslut som spelar roll, så att AI:n inte börjar från noll.
+[MRNote](https://mr-note.com) är en allt-i-ett-arbetsyta med AI och öppen källkod för det riktiga arbetets byggstenar: anteckningar och wikier, en kantlös canvas, databaser, en kalender samt dokument, kalkylblad, presentationer och PDF-filer som öppnas och sparas som riktiga Word-, Excel- och PowerPoint-filer. Det är ett alternativ till Notion, Miro och Microsoft Office på ett ställe. **MR Office är nu en del av MRNote**: redigerarna, skrivbordsappen och utvecklarplattformen fortsätter här, och mroffice.ai flyttar till mr-note.com. Det här repot publicerar källkoden till MRNotes redigerare och arbetsytans frontend.
+
+## Funktioner
+
+**En riktig canvas för filer i alla former. Anteckningar, whiteboard och kontorsredigerare har smält samman.**
+
+- Sidor, filer och fönster på en oändlig canvas med handskrivet bläck, former, lappar, SmartArt och inbäddade redigerare; dela en anteckningsbok och redigera tillsammans.
+
+**Riktiga kontorsredigerare, inga efterapningar**
+
+- Dokument, kalkylblad, presentationer, PDF och kod, byggda för att öppna och spara riktiga Word-, Excel- och PowerPoint-filer med Microsoft Offices layout.
+
+**Databaser och en kalender för planering**
+
+- Tabeller med typade egenskaper och vyer som tabell, tavla, kalender, tidslinje, galleri och lista, med formulär, relationer och automatiseringar. Planer, händelser och det AI:n minns, i en och samma kalender.
+
+**En AI-partner som arbetar i dina filer**
+
+- Markera eller ringa in det du menar och säg vad du vill: AI:n redigerar stycken, celler, formler, former och bilder på plats, visar ändringen innan den tillämpas, och varje ändring kan ångras. Svaren innehåller diagram, tabeller, checklistor och små verktyg som du använder direkt i samtalet. Agenter som utför arbete i flera steg i dina anteckningsböcker, och en minnesgraf över de personer, projekt och beslut som spelar roll, så att AI:n inte börjar från noll.
+
+**Samarbete i realtid**
+
+- Dela en anteckningsbok och redigera sidor, canvas och kontorsfiler tillsammans, och se var de andra befinner sig.
+
+**Öppet för dina egna verktyg**
+
+- Bädda in redigerarna i din webbapp, eller låt Claude, ChatGPT, Cursor och Codex redigera Office-filer via MCP-servern. Se nedan.
 
 **[Prova MRNote gratis →](https://mr-note.com/sv)** · [Planer och priser](https://mr-note.com/sv/pricing)
 

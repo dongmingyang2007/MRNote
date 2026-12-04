@@ -2,7 +2,9 @@
 
 <p align="center"><sub>🌐 <a href="../README.md">English</a> · <a href="README.en-GB.md">English (UK)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.it.md">Italiano</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.sv.md">Svenska</a> · <a href="README.da.md">Dansk</a> · <a href="README.no.md">Norsk</a> · <a href="README.fi.md">Suomi</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a></sub></p>
 
-<p align="center"><b>Tekoälytyötila, jossa on oikeat toimistoeditorit: muistikirjat, asiakirjat, laskentataulukot, esitykset, PDF ja koodi, sekä kangas, tietokannat ja kalenteri — ja tekoäly, joka työskentelee kanssasi suoraan tiedostoissasi.</b></p>
+<h3 align="center">Kirjoita, piirrä, suunnittele ja muokkaa Office-tiedostoja, kaikki yhdessä paikassa</h3>
+
+<p align="center">Avoimen lähdekoodin käyttövalmis vaihtoehto Notionille, Mirolle ja Microsoft Officelle.<br>Yksi tekoälytyötila muistiinpanoille, piirtoalustalle, tietokannoille ja aidoille Word-, Excel-, PowerPoint- ja PDF-tiedostoille.</p>
 
 <p align="center"><a href="https://mr-note.com/fi"><b>▶ Kokeile verkossa</b></a> · <a href="https://mr-note.com/fi/office/download"><b>⬇ Lataa</b></a> · <a href="https://mr-note.com">🌐 mr-note.com</a><br><a href="https://mr-note.com/fi/developers">🧑‍💻 Kehittäjät</a> · <a href="https://mr-note.com/fi/developers/embed">🧩 Upotus</a> · <a href="https://mr-note.com/fi/developers/mcp">🤖 MCP tekoälysovelluksille</a> · <a href="https://www.npmjs.com/package/mroffice-embed">📦 npm-SDK</a></p>
 
@@ -24,16 +26,37 @@
 </tr>
 </table>
 
-MRNote on tekoälytyötila oikeaan työhön: muistikirjoissa on Word-, Excel-, PowerPoint- ja PDF-tiedostoja muistiinpanojen, kankaan, tietokantojen ja kalenterin rinnalla, tekoäly jokaisen sivun vieressä ja reaaliaikainen yhteismuokkaus. **MR Office on nyt osa MRNotea**: sen editorit, työpöytäsovellus ja kehittäjäalusta jatkuvat täällä, ja mroffice.ai siirtyy osoitteeseen mr-note.com. Tämä repositorio julkaisee MRNoten editorien ja työtilan käyttöliittymän lähdekoodin.
+<p align="center"><em>Asiakirjat, piirtoalusta, tietokannat ja toimistotiedostot yhdessä työtilassa, jossa tekoäly työskentelee niiden sisällä.</em></p>
 
-## Mitä MRNotessa on
+## Mikä MRNote on
 
-- **Toimistoeditorit** — asiakirjat, laskentataulukot, esitykset, PDF ja koodi, tehty avaamaan ja tallentamaan oikeita Word-, Excel- ja PowerPoint-tiedostoja Microsoft Officen asettelulla.
-- **Muistikirjat ja kangas** — sivut, tiedostot ja ikkunat loputtomalla kankaalla käsinkirjoituksen, muotojen, muistilappujen, SmartArtin ja upotettujen editorien kanssa; jaa muistikirja ja muokatkaa yhdessä.
-- **Tietokannat** — taulukot tyypitetyillä ominaisuuksilla sekä taulukko-, taulu-, kalenteri-, aikajana-, galleria- ja luettelonäkymät, lomakkeet, suhteet ja automaatiot.
-- **Kalenteri** — suunnitelmat, tapahtumat ja se, mitä tekoäly muistaa, yhdessä kalenterissa.
-- **Tekoäly, joka työskentelee tiedostoissasi** — valitse tai ympyröi tarkoittamasi kohta ja kerro, mitä haluat: tekoäly muokkaa kappaleita, soluja, kaavoja, muotoja ja dioja paikallaan, näyttää muutoksen ennen kuin se otetaan käyttöön, ja jokaisen muutoksen voi kumota. Vastauksissa on kaavioita, taulukoita, tarkistuslistoja ja pieniä työkaluja, joita käytät suoraan keskustelussa.
-- **Agentit ja muisti** — agentit tekevät monivaiheista työtä muistikirjoissasi, ja muistigraafi pitää tallessa tärkeät ihmiset, projektit ja päätökset, joten tekoäly ei aloita tyhjästä.
+[MRNote](https://mr-note.com) on avoimen lähdekoodin kaikki yhdessä -tekoälytyötila todellisen työn rakennuspalikoille: muistiinpanot ja wikit, reunaton piirtoalusta, tietokannat, kalenteri sekä asiakirjat, laskentataulukot, esitykset ja PDF-tiedostot, jotka avautuvat ja tallentuvat aitoina Word-, Excel- ja PowerPoint-tiedostoina. Se on vaihtoehto Notionille, Mirolle ja Microsoft Officelle yhdessä paikassa. **MR Office on nyt osa MRNotea**: sen editorit, työpöytäsovellus ja kehittäjäalusta jatkuvat täällä, ja mroffice.ai siirtyy osoitteeseen mr-note.com. Tämä repositorio julkaisee MRNoten editorien ja työtilan käyttöliittymän lähdekoodin.
+
+## Ominaisuudet
+
+**Aito piirtoalusta kaikenmuotoisille tiedostoille. Muistiinpanot, valkotaulu ja toimistoeditorit on yhdistetty.**
+
+- Sivut, tiedostot ja ikkunat loputtomalla kankaalla käsinkirjoituksen, muotojen, muistilappujen, SmartArtin ja upotettujen editorien kanssa; jaa muistikirja ja muokatkaa yhdessä.
+
+**Aidot toimistoeditorit, ei jäljitelmiä**
+
+- Asiakirjat, laskentataulukot, esitykset, PDF ja koodi, tehty avaamaan ja tallentamaan oikeita Word-, Excel- ja PowerPoint-tiedostoja Microsoft Officen asettelulla.
+
+**Tietokannat ja kalenteri suunnitteluun**
+
+- Taulukot tyypitetyillä ominaisuuksilla sekä taulukko-, taulu-, kalenteri-, aikajana-, galleria- ja luettelonäkymät, lomakkeet, suhteet ja automaatiot. Suunnitelmat, tapahtumat ja se, mitä tekoäly muistaa, yhdessä kalenterissa.
+
+**Tekoälykumppani, joka työskentelee tiedostoissasi**
+
+- Valitse tai ympyröi tarkoittamasi kohta ja kerro, mitä haluat: tekoäly muokkaa kappaleita, soluja, kaavoja, muotoja ja dioja paikallaan, näyttää muutoksen ennen kuin se otetaan käyttöön, ja jokaisen muutoksen voi kumota. Vastauksissa on kaavioita, taulukoita, tarkistuslistoja ja pieniä työkaluja, joita käytät suoraan keskustelussa. Agentit tekevät monivaiheista työtä muistikirjoissasi, ja muistigraafi pitää tallessa tärkeät ihmiset, projektit ja päätökset, joten tekoäly ei aloita tyhjästä.
+
+**Reaaliaikainen yhteistyö**
+
+- Jaa muistikirja ja muokatkaa sivuja, piirtoalustaa ja toimistotiedostoja yhdessä niin, että näette, missä muut ovat.
+
+**Avoin omille työkaluillesi**
+
+- Upota editorit verkkosovellukseesi tai anna Clauden, ChatGPT:n, Cursorin ja Codexin muokata Office-tiedostoja MCP-palvelimen kautta. Katso alta.
 
 **[Kokeile MRNotea ilmaiseksi →](https://mr-note.com/fi)** · [Paketit ja hinnat](https://mr-note.com/fi/pricing)
 
